@@ -18,7 +18,7 @@ FUZZ_MINUTES ?= 5
 
 .PHONY: build test lint fmt bench perf-guard test-fuzz test-grammars mutants \
         ci-setup ci-fuzz ci-basic ci-nightly \
-        cross-compile-from-linux-to-macos yo-build-and-fetch
+        cross-compile-from-linux-to-macos yo-build-and-fetch nix-build
 
 SDK_CACHE := $(HOME)/.cache/rune/MacOSX14.5.sdk
 MAC_BIN := target/aarch64-apple-darwin/release/rune
@@ -118,3 +118,7 @@ yo-build-and-fetch:
 	limactl copy $(YO):$(YO_REPO)/$(MAC_BIN) $(MAC_BIN)
 	chmod +x $(MAC_BIN)
 	@echo "fetched $(MAC_BIN)"
+
+# The flake build, the same command .github/workflows/nix.yml runs.
+nix-build:
+	nix build -L .#rune

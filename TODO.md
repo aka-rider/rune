@@ -337,3 +337,18 @@ Failed twice in about ten full `cargo test -p rune-tui` runs while other cargo b
 in isolation: the final `rig.history() == ["beta"]` assertion saw a different history. `settle_history` runs the
 `SearchHistory` cmds inline, so the race is between those and the store thread's own writes. Find the unordered
 step and make the test wait on the event it needs, not on timing.
+
+## Forge CI never builds the flake
+
+Nothing on the forge installs Nix. `.forgejo/workflows/` and `scripts/ci/setup.sh` build only with cargo, so
+no forge job runs `make nix-build`. The only flake build is `.github/workflows/nix.yml`, and it runs after a
+release is published. A drift between `rust-toolchain.toml` and what nix builds ships unnoticed until then: the
+flake once used the nixpkgs rustc instead of the pinned toolchain, and that drift shipped in 1.5.3. Fix: install
+Nix on the forge runner in `scripts/ci/setup.sh`, then add `make nix-build` to `ci-nightly` in the Makefile.
+
+## Cargo manifest warns: `package.homepage` is redundant with `package.repository`
+
+`cargo` prints `cargo::redundant_homepage` on every build and lint run, from `crates/rune-cli/Cargo.toml`
+(`homepage` and `repository` are both `https://github.com/aka-rider/rune`). It is a warning, not an error, so
+`make lint` passes. Fix: drop `homepage` from that manifest, or keep it and drop `repository`, after checking
+that the release tooling (`cargo-dist`, the Homebrew formula) does not read the one that goes.

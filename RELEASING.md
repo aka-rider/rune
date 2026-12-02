@@ -48,13 +48,14 @@ at plan time, so adding a target means editing that file and running `dist gener
 
 ## Nix
 
-The in-repo `flake.nix` needs no per-release action: it pins `cargoLock.lockFile` and
-builds from source, so every tag is installable immediately —
+The in-repo `flake.nix` needs no per-release action. It builds from source with the
+toolchain that `rust-toolchain.toml` pins, through rust-overlay. Bumping the pin needs no
+flake edit. Every tag is installable immediately:
 `nix run github:aka-rider/rune`, pinned as `nix run github:aka-rider/rune/v1.3.0`. Do
 not add a Nix publish step to the release pipeline.
 
 `.github/workflows/nix.yml` builds the flake after each published release as a smoke
-check that it still evaluates and builds; it can also be run manually via
+check that it still builds. It runs `make nix-build`, and it can also be run manually via
 `workflow_dispatch`.
 
 ## Linux Packages
