@@ -41,12 +41,14 @@ pub(crate) fn handle_prepare_ack(
         crate::db_enqueue::probe(app, id);
         return;
     }
+    let position = prep.position();
     let (expect_hash, bound_path) = match prep {
-        rune_db::MaterializePrep::Create => (String::new(), None),
+        rune_db::MaterializePrep::Create { .. } => (String::new(), None),
         rune_db::MaterializePrep::Overwrite {
             bound_path,
             expect_hash,
             sync,
+            ..
         } => {
             if sync.is_disk_divergent()
                 && app
@@ -71,9 +73,18 @@ pub(crate) fn handle_prepare_ack(
         vfs,
         content,
         params,
-        expect_hash,
-        bound_path,
+        Verdict {
+            expect_hash,
+            bound_path,
+            position,
+        },
     ));
+}
+
+struct Verdict {
+    expect_hash: String,
+    bound_path: Option<String>,
+    position: rune_db::Seq,
 }
 
 fn refuse_divergent_publish(app: &mut App, id: DocumentId, kind: SyncKind, effects: &mut Effects) {
@@ -97,8 +108,7 @@ fn materialize_vfs_cmd(
     vfs: Arc<dyn Vfs + Send + Sync>,
     content: Arc<str>,
     params: PublishParams,
-    expect_hash: String,
-    bound_path: Option<String>,
+    verdict: Verdict,
 ) -> Cmd {
     Cmd::save(move || {
         let outcome = save::run_materialize_vfs(
@@ -106,15 +116,15 @@ fn materialize_vfs_cmd(
             &params.path,
             params.publish_mode,
             &content,
-            &expect_hash,
-            bound_path.as_deref(),
+            &verdict.expect_hash,
+            verdict.bound_path.as_deref(),
             params.mode,
         );
         Some(Msg::MaterializeVfsDone {
             id,
             ticket,
             db_id: params.db_id,
-            seq: params.seq,
+            seq: verdict.position.0,
             content,
             outcome,
         })

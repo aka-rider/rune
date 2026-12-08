@@ -107,6 +107,10 @@ fn report_losses(app: &mut App, losses: &[HistoryLoss]) {
                 app,
                 "the stored undo position was out of range \u{2014} showing the latest text",
             ),
+            HistoryLoss::Truncated => messages::warn(
+                app,
+                "the undo history was too long \u{2014} only the latest steps around your position were kept",
+            ),
             HistoryLoss::RedoTailDropped => messages::info(
                 app,
                 "the file changed on disk \u{2014} earlier redo steps no longer apply",

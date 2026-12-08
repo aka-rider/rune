@@ -75,7 +75,13 @@ pub(crate) fn prepare_materialize(
     pending_rebaseline_hash: Option<BlobHash>,
 ) -> Result<MaterializePrep, Error> {
     let expect = match target {
-        MaterializeTarget::BindNew => return Ok(MaterializePrep::Create),
+        MaterializeTarget::BindNew => {
+            return retry::with_retry(conn, |tx| {
+                Ok(MaterializePrep::Create {
+                    position: crate::journal::current_seq(tx, ds.session_id, ds.doc_id)?,
+                })
+            });
+        }
         MaterializeTarget::Existing { expect } => expect,
     };
 
@@ -100,6 +106,7 @@ pub(crate) fn prepare_materialize(
             bound_path: db_path,
             expect_hash,
             sync: sync.kind,
+            position: crate::journal::current_seq(tx, ds.session_id, ds.doc_id)?,
         })
     })
 }

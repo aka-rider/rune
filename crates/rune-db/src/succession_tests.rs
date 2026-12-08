@@ -329,6 +329,7 @@ fn adopting_a_dead_lineage_trims_it_to_the_cap_and_stays_recoverable_at_every_po
 
     assert_eq!(result.recovered.content, reversed(&typed));
     assert_eq!(result.history.done.len(), 1000);
+    assert_eq!(result.history_losses, vec![HistoryLoss::Truncated]);
     assert_eq!(w.events_of(b), 1000, "the oldest five steps are trimmed");
     w.undo_to(b, doc, result.history.base_seq);
     let at_floor = crate::snapshot::recover_document(&w.conn, b, doc).expect("recover");
@@ -337,6 +338,44 @@ fn adopting_a_dead_lineage_trims_it_to_the_cap_and_stays_recoverable_at_every_po
         w.undo_to(b, doc, step.seq);
         crate::snapshot::recover_document(&w.conn, b, doc).expect("every kept position recovers");
     }
+}
+
+#[test]
+fn adopting_a_lineage_whose_undo_position_is_deep_keeps_a_window_of_done_steps_around_it() {
+    let mut w = World::new("");
+    let a = w.session();
+    let doc = w.load(a, &alive).doc_id;
+    let typed: String = ('a'..='z').cycle().take(2100).collect();
+    let seqs: Vec<Seq> = typed
+        .chars()
+        .map(|ch| w.type_at_start(a, doc, &ch.to_string()))
+        .collect();
+    w.undo_to(a, doc, seqs[1499]);
+
+    let b = w.session();
+    let result = w.load(b, &always_dead);
+
+    assert_eq!(result.history.done.len(), 1000);
+    assert_eq!(result.history.undone.len(), 600);
+    assert_eq!(result.history.position_seq(), seqs[1499]);
+    assert_eq!(result.history.base_seq, seqs[499]);
+    assert_eq!(result.history_losses, vec![HistoryLoss::Truncated]);
+}
+
+#[test]
+fn adopting_a_lineage_within_the_cap_reports_no_truncation() {
+    let mut w = World::new("");
+    let a = w.session();
+    let doc = w.load(a, &alive).doc_id;
+    for ch in ('a'..='z').cycle().take(1000) {
+        w.type_at_start(a, doc, &ch.to_string());
+    }
+
+    let b = w.session();
+    let result = w.load(b, &always_dead);
+
+    assert_eq!(result.history.done.len(), 1000);
+    assert_eq!(result.history_losses, vec![]);
 }
 
 #[test]

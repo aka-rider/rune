@@ -18,6 +18,13 @@ const SUP: Mods = Mods {
     sup: true,
 };
 
+const SHIFT: Mods = Mods {
+    shift: true,
+    alt: false,
+    ctrl: false,
+    sup: false,
+};
+
 const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(20);
 
 pub(super) struct Launch {
@@ -148,6 +155,10 @@ impl Launch {
         self.press(KeyCode::Down, SUP);
     }
 
+    pub(super) fn select_one_char_left(&mut self) {
+        self.press(KeyCode::Left, SHIFT);
+    }
+
     pub(super) fn undo(&mut self) {
         self.press(KeyCode::Char('z'), CTRL);
     }
@@ -230,6 +241,14 @@ impl Launch {
 
     pub(super) fn active_text(&mut self) -> String {
         self.app().active_doc().buffer().content().to_string()
+    }
+
+    pub(super) fn active_is_dirty(&mut self) -> bool {
+        self.app().active_doc().is_dirty()
+    }
+
+    pub(super) fn active_sync(&mut self) -> Option<rune_db::SyncKind> {
+        self.app().active_doc().last_sync
     }
 
     pub(super) fn save(&mut self) {

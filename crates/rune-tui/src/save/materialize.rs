@@ -28,10 +28,7 @@ pub(super) fn materialize_now(
     let Some(doc) = app.doc(id) else {
         return SaveStart::Refused;
     };
-    let Some((db_id, last_known_seq, publish_mode)) = doc
-        .doc_db()
-        .map(|d| (d.db_id, d.last_known_seq, d.publish_mode))
-    else {
+    let Some((db_id, publish_mode)) = doc.doc_db().map(|d| (d.db_id, d.publish_mode)) else {
         return SaveStart::Refused;
     };
     let content: Arc<str> = Arc::from(doc.buffer().content());
@@ -67,7 +64,6 @@ pub(super) fn materialize_now(
                         path,
                         publish_mode,
                         db_id,
-                        seq: last_known_seq.0,
                         mode,
                         bind_target: None,
                     },
@@ -138,10 +134,6 @@ pub(crate) fn bind_new_now(
     let Some(db) = app.db.as_ref() else {
         return Commit::Accepted;
     };
-    let seq = app
-        .doc(id)
-        .and_then(|d| d.doc_db())
-        .map_or(0, |d| d.last_known_seq.0);
     let result = db.store.materialize_prepare(
         rune_db::DocId(db_id),
         rune_db::MaterializeTarget::BindNew,
@@ -159,7 +151,6 @@ pub(crate) fn bind_new_now(
                         path: path.clone().into_path_buf(),
                         publish_mode: crate::db::PublishMode::CreateOnly,
                         db_id,
-                        seq,
                         mode: SaveMode::Normal,
                         bind_target: Some(path),
                     },

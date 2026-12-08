@@ -24,6 +24,11 @@ pub struct DocDb {
     /// `token` is minted and never grow — see `db_ack::bind_document_row`.
     pub(crate) undo_offset: i64,
     pub(crate) undo_floor: i64,
+    /// The largest resolved position `token` can answer after a rebase: the
+    /// local redo tail above the bridge was never sent under `token`, so a
+    /// move past it re-bridges instead. `None` once an append has truncated
+    /// that tail, and on a freshly minted token.
+    pub(crate) undo_ceiling: Option<i64>,
     /// Whether this binding has ever had to send an edit whose coordinates
     /// were computed against a buffer that no longer matches what the row
     /// actually durably reconstructs to (`db_enqueue::resolve_drift`'s own
@@ -92,6 +97,7 @@ impl DocDb {
             token_origin: TokenOrigin::at(last_known_seq),
             undo_offset: 0,
             undo_floor: 0,
+            undo_ceiling: None,
             diverged: false,
             synced_content: String::new(),
             pending_rebase: None,

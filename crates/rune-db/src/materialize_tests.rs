@@ -66,7 +66,7 @@ fn prepare_materialize_is_vfs_free_and_returns_the_bound_path_and_expect_hash() 
             expect_hash,
             ..
         } => (bound_path, expect_hash),
-        MaterializePrep::Create => unreachable!("expected Overwrite, got Create"),
+        MaterializePrep::Create { .. } => unreachable!("expected Overwrite, got Create"),
     };
     assert_eq!(bound_path, "/doc.md");
     assert_eq!(
@@ -97,7 +97,7 @@ fn prepare_materialize_pending_rebaseline_hash_overrides_expects_own_stored_hash
     .expect("prepare");
     let expect_hash = match prep {
         MaterializePrep::Overwrite { expect_hash, .. } => expect_hash,
-        MaterializePrep::Create => unreachable!("expected Overwrite, got Create"),
+        MaterializePrep::Create { .. } => unreachable!("expected Overwrite, got Create"),
     };
     assert_eq!(expect_hash, override_hash);
 }
@@ -105,7 +105,7 @@ fn prepare_materialize_pending_rebaseline_hash_overrides_expects_own_stored_hash
 /// `BindNew` skips the bound-path/CAS-baseline lookup entirely —
 /// `materialize_create`'s original shape never consulted `expect`.
 #[test]
-fn prepare_materialize_create_target_is_a_pure_no_query() {
+fn prepare_materialize_create_target_needs_no_document_row() {
     let mut conn = open();
     // No document row at all — if `prepare_materialize` tried to read
     // one for `BindNew`, this would error instead of returning
@@ -120,7 +120,12 @@ fn prepare_materialize_create_target_is_a_pure_no_query() {
         None,
     )
     .expect("prepare BindNew");
-    assert_eq!(prep, MaterializePrep::Create);
+    assert_eq!(
+        prep,
+        MaterializePrep::Create {
+            position: crate::ids::Seq(0)
+        }
+    );
 }
 
 /// An untitled document (empty bound path) must refuse rather than
@@ -349,4 +354,58 @@ fn record_materialize_outcome_conflict_with_non_utf8_bytes_captures_them_byte_ex
     })
     .expect("non-utf8 bytes must still be durably stored as a blob");
     assert_eq!(blob, racer_bytes);
+}
+
+fn type_text(
+    conn: &mut Connection,
+    session_id: SessionId,
+    doc_id: DocId,
+    text: &str,
+) -> crate::ids::Seq {
+    let tx = conn.transaction().expect("tx");
+    let end = crate::snapshot::recover_document(&tx, session_id, doc_id)
+        .expect("recover")
+        .content
+        .len();
+    let seq = crate::journal::append_edit(
+        &tx,
+        session_id,
+        SystemTime::now(),
+        doc_id,
+        &rune_core::undo::Step {
+            edits: vec![rune_core::buffer::AppliedEdit {
+                start: end,
+                end,
+                deleted: String::new(),
+                insert: text.to_string(),
+            }],
+            ..rune_core::undo::Step::default()
+        },
+    )
+    .expect("append");
+    tx.commit().expect("commit");
+    seq
+}
+
+#[test]
+fn prepare_materialize_reports_the_undo_pointer_not_the_journal_head() {
+    let mut conn = open();
+    let session_id = crate::session::establish_session(&conn, SystemTime::now()).expect("session");
+    let doc_id = seed_doc_with_path(&conn, "/doc.md");
+    let expect = record_obs(&conn, doc_id, session_id, "original");
+    let first = type_text(&mut conn, session_id, doc_id, "a");
+    type_text(&mut conn, session_id, doc_id, "b");
+    let tx = conn.transaction().expect("tx");
+    crate::journal::move_undo_pos(&tx, session_id, doc_id, first).expect("undo");
+    tx.commit().expect("commit");
+
+    let prep = prepare_materialize(
+        &mut conn,
+        DocSession { doc_id, session_id },
+        MaterializeTarget::Existing { expect },
+        None,
+    )
+    .expect("prepare");
+
+    assert_eq!(prep.position(), first);
 }

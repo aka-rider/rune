@@ -210,7 +210,9 @@ fn close_mid_save_leaves_no_state() {
             Msg::Db(DbEvent::Ok {
                 id: prep_op,
                 result: rune_db::OpOutcome::MaterializePrep(Box::new(
-                    rune_db::MaterializePrep::Create,
+                    rune_db::MaterializePrep::Create {
+                        position: rune_db::Seq(0),
+                    },
                 )),
             }),
         );

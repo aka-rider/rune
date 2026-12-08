@@ -4,10 +4,7 @@ use crate::db::DocDb;
 
 pub(crate) enum PendingStep {
     Edit(Step),
-    Move {
-        local_pos: usize,
-        content_changed: bool,
-    },
+    Move { local_pos: usize },
 }
 
 pub(crate) enum Replica {
@@ -43,12 +40,9 @@ impl Replica {
         }
     }
 
-    pub(crate) fn record_move(&mut self, local_pos: usize, content_changed: bool) {
+    pub(crate) fn record_move(&mut self, local_pos: usize) {
         if let Replica::Binding { pending, .. } = self {
-            pending.push(PendingStep::Move {
-                local_pos,
-                content_changed,
-            });
+            pending.push(PendingStep::Move { local_pos });
         }
     }
 
@@ -107,7 +101,7 @@ impl ReplicaWindow {
     fn depth_after_replay(&self) -> usize {
         self.pending.iter().fold(0, |depth, step| match step {
             PendingStep::Edit(_) => depth + 1,
-            PendingStep::Move { local_pos, .. } => *local_pos,
+            PendingStep::Move { local_pos } => *local_pos,
         })
     }
 }

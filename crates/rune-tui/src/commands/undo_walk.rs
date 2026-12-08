@@ -94,7 +94,6 @@ fn walk(app: &mut App, id: DocumentId, way: &Way) {
         messages::warn(app, format!("nothing to {}", way.verb));
         return;
     }
-    let pre_content = doc.buffer().content().to_string();
     let Walked {
         buffer,
         landed,
@@ -112,7 +111,7 @@ fn walk(app: &mut App, id: DocumentId, way: &Way) {
             Some(deltas) => ranges::rederive_after_jump(app, id, &deltas),
             None => db::probe(app, id),
         }
-        db::move_undo_pos(app, id, commit.target(), &pre_content);
+        db::move_undo_pos(app, id, commit.target());
     }
     if let Some(e) = failure {
         messages::error(app, format!("{} failed: {e}", way.verb));

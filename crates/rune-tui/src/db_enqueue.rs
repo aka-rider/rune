@@ -46,7 +46,7 @@ pub(crate) fn catch_up(app: &mut App, id: DocumentId) -> CaughtUp {
     };
     if doc_db.journal == JournalSync::NeedsBridge {
         doc_db.pending_rebase = None;
-        rebase(app, id, true);
+        rebase(app, id);
         return CaughtUp::Bridged;
     }
     flush_pending_rebase(app, id);
@@ -108,6 +108,12 @@ fn send_append(app: &mut App, id: DocumentId, step: &Step) {
     match result {
         Ok(op_id) => {
             app.db_ops.insert(op_id, PendingOp::append(id, token));
+            if let Some(doc_db) = app
+                .doc_mut(id)
+                .and_then(crate::document::Document::doc_db_mut)
+            {
+                doc_db.undo_ceiling = None;
+            }
         }
         Err(e) => enqueue_failed(app, PendingOp::append(id, token), &e),
     }
@@ -208,10 +214,7 @@ pub(crate) fn replay_pending(app: &mut App, id: DocumentId, pending: Vec<Pending
     for step in pending {
         match step {
             PendingStep::Edit(step) => append_edit_bound(app, id, &step),
-            PendingStep::Move {
-                local_pos,
-                content_changed,
-            } => move_undo_pos_bound(app, id, local_pos, |_| content_changed),
+            PendingStep::Move { local_pos } => move_undo_pos_bound(app, id, local_pos),
         }
     }
 }
@@ -224,28 +227,18 @@ pub(crate) fn replay_pending(app: &mut App, id: DocumentId, pending: Vec<Pending
 // mis-resolving it would land `current_seq` on another lineage's seq and
 // silently truncate or resurrect content on recovery. Such a move is
 // journaled as a forward re-base instead (`rebase_move`).
-pub fn move_undo_pos(app: &mut App, id: DocumentId, local_pos: usize, pre_content: &str) {
+pub fn move_undo_pos(app: &mut App, id: DocumentId, local_pos: usize) {
     let Ok(_) = app.store() else { return };
-    let content_changed = |app: &App| {
-        app.doc(id)
-            .is_some_and(|doc| doc.buffer().content() != pre_content)
-    };
     if let Some(doc) = app.doc_mut(id)
         && doc.replica.is_binding()
     {
-        let content_changed = doc.buffer().content() != pre_content;
-        doc.replica.record_move(local_pos, content_changed);
+        doc.replica.record_move(local_pos);
         return;
     }
-    move_undo_pos_bound(app, id, local_pos, content_changed);
+    move_undo_pos_bound(app, id, local_pos);
 }
 
-fn move_undo_pos_bound(
-    app: &mut App,
-    id: DocumentId,
-    local_pos: usize,
-    content_changed: impl FnOnce(&App) -> bool,
-) {
+fn move_undo_pos_bound(app: &mut App, id: DocumentId, local_pos: usize) {
     if app.doc_db_id(id).is_none() {
         return;
     }
@@ -259,9 +252,8 @@ fn move_undo_pos_bound(
     let token = doc_db.token;
     let token_origin = doc_db.token_origin.clone();
     let resolved_pos = journal_i64(local_pos) - doc_db.undo_offset;
-    if resolved_pos < doc_db.undo_floor {
-        let bridged = content_changed(app);
-        rebase(app, id, bridged);
+    if resolved_pos < doc_db.undo_floor || doc_db.undo_ceiling.is_some_and(|c| resolved_pos > c) {
+        rebase(app, id);
         return;
     }
     let Ok(store) = app.store() else { return };
@@ -275,13 +267,7 @@ fn move_undo_pos_bound(
     }
 }
 
-// Mints a fresh `BindingToken` for `id`'s binding — the same "start
-// numbering over" a rebind performs — sends the bridge as that token's own
-// first append when the journal has to change, then re-anchors
-// `undo_offset`/`undo_floor` on the position the replica now sits at: every
-// position at or above it resolves exactly from here on under the new
-// token, and any later move back below lands here again.
-fn rebase(app: &mut App, id: DocumentId, bridged: bool) {
+fn rebase(app: &mut App, id: DocumentId) {
     let Some(doc_db) = app
         .doc_mut(id)
         .and_then(crate::document::Document::doc_db_mut)
@@ -291,17 +277,16 @@ fn rebase(app: &mut App, id: DocumentId, bridged: bool) {
     doc_db.token = rune_db::BindingToken::next();
     doc_db.token_origin = rune_db::TokenOrigin::at(doc_db.last_known_seq);
     doc_db.diverged = false;
-    if bridged {
-        doc_db.journal = JournalSync::BridgeSent;
-        send_bridge(app, id);
-    }
+    doc_db.journal = JournalSync::BridgeSent;
+    send_bridge(app, id);
     let Some(doc) = app.doc_mut(id) else { return };
     let pos = journal_i64(doc.journal.pos());
     let Some(doc_db) = doc.doc_db_mut() else {
         return;
     };
-    doc_db.undo_floor = i64::from(bridged);
-    doc_db.undo_offset = pos - doc_db.undo_floor;
+    doc_db.undo_floor = 1;
+    doc_db.undo_ceiling = Some(1);
+    doc_db.undo_offset = pos - 1;
 }
 
 fn send_bridge(app: &mut App, id: DocumentId) {

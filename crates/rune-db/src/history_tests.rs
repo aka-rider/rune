@@ -350,7 +350,22 @@ fn a_history_past_the_cap_shows_its_newest_steps_and_deletes_nothing() {
 }
 
 #[test]
-fn the_cap_never_drops_a_step_at_or_after_the_undo_position() {
+fn the_cap_counts_done_steps_from_the_undo_position_and_never_drops_the_redo_tail() {
+    let text: String = ('a'..='z').cycle().take(2100).collect();
+    let mut f = fixture("");
+    let seqs = f.type_text(0, &text);
+    f.undo_to(seqs[1499]);
+
+    let (lineage, loss) = f.read(&text[..1500]);
+
+    assert_eq!(loss, None);
+    assert_eq!(lineage.base_seq, seqs[499]);
+    assert_eq!(lineage.done.len(), 1000);
+    assert_eq!(lineage.undone.len(), 600);
+}
+
+#[test]
+fn a_shallow_undo_position_keeps_every_done_step() {
     let text: String = ('a'..='z').cycle().take(1005).collect();
     let mut f = fixture("");
     let seqs = f.type_text(0, &text);
@@ -359,8 +374,8 @@ fn the_cap_never_drops_a_step_at_or_after_the_undo_position() {
     let (lineage, loss) = f.read(&text[..3]);
 
     assert_eq!(loss, None);
-    assert_eq!(lineage.base_seq, seqs[2]);
-    assert!(lineage.done.is_empty());
+    assert_eq!(lineage.base_seq, Seq(0));
+    assert_eq!(lineage.done.len(), 3);
     assert_eq!(lineage.undone.len(), 1002);
 }
 

@@ -19,7 +19,7 @@ use crate::journal_append::claim_document;
 use crate::retry;
 use crate::session::format_rfc3339_nanos;
 use crate::snapshot::Recovered;
-use crate::succession::take_over_lineage;
+use crate::succession::{Takeover, take_over_lineage};
 
 pub fn is_blank(content: &str) -> bool {
     content.trim().is_empty()
@@ -226,7 +226,7 @@ pub fn reconstruct_scratch(
             return Ok(None);
         }
         let recovered = crate::snapshot::recover_document(tx, other_session_id, doc_id)?;
-        let declined = take_over_lineage(
+        let takeover = take_over_lineage(
             tx,
             other_session_id,
             session_id,
@@ -235,12 +235,14 @@ pub fn reconstruct_scratch(
             now,
         )?;
         claim_document(tx, session_id, doc_id)?;
-        let (history, history_losses) = match declined {
-            Some(loss) => (None, vec![loss]),
-            None => {
+        let (history, history_losses) = match takeover {
+            Takeover::Damaged(loss) => (None, vec![loss]),
+            Takeover::Whole | Takeover::Trimmed => {
                 let (lineage, loss) =
                     read_lineage(tx, session_id, doc_id, &recovered.content, now)?;
-                (Some(lineage), loss.into_iter().collect())
+                let truncated =
+                    matches!(takeover, Takeover::Trimmed).then_some(HistoryLoss::Truncated);
+                (Some(lineage), truncated.into_iter().chain(loss).collect())
             }
         };
         Ok(Some(ScratchRecovery {

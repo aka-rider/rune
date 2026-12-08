@@ -154,10 +154,11 @@ pub fn load_from_read(
     } else {
         adopt_dead_lineage(conn, liveness_check, session_id, doc_id, now)?
     };
-    let has_hist = had_history || matches!(adoption, Adoption::Adopted);
-    let declined_loss = match adoption {
+    let has_hist = had_history || matches!(adoption, Adoption::Adopted { .. });
+    let adoption_loss = match adoption {
         Adoption::Lost(loss) => Some(loss),
-        Adoption::Adopted | Adoption::NothingToAdopt => None,
+        Adoption::Adopted { truncated: true } => Some(HistoryLoss::Truncated),
+        Adoption::Adopted { truncated: false } | Adoption::NothingToAdopt => None,
     };
     let position_repaired = has_hist
         && retry::with_retry(conn, |tx| {
@@ -274,7 +275,7 @@ pub fn load_from_read(
         read_lineage(tx, session_id, doc_id, &recovered.content, now)
     })?;
     let history_losses: Vec<HistoryLoss> = [
-        declined_loss,
+        adoption_loss,
         lineage_loss,
         position_repaired.then_some(HistoryLoss::PositionRepaired),
         redo_tail_dropped.then_some(HistoryLoss::RedoTailDropped),

@@ -11,7 +11,7 @@ use crate::retry;
 use crate::snapshot;
 
 pub(crate) enum Adoption {
-    Adopted,
+    Adopted { truncated: bool },
     NothingToAdopt,
     Lost(HistoryLoss),
 }
@@ -50,16 +50,20 @@ pub(crate) fn adopt_dead_lineage(
         };
         Ok(
             match take_over_lineage(tx, dead, session_id, doc_id, &shown, now)? {
-                Some(loss) => Adoption::Lost(loss),
-                None => Adoption::Adopted,
+                Takeover::Damaged(loss) => Adoption::Lost(loss),
+                Takeover::Whole => Adoption::Adopted { truncated: false },
+                Takeover::Trimmed => Adoption::Adopted { truncated: true },
             },
         )
     })
 }
 
-/// Moves `dead`'s lineage for `doc_id` onto `to`, trimmed to the history
-/// cap, after proving it replays to `shown`. `Some(loss)` means the stored
-/// history is damaged and nothing moved.
+pub(crate) enum Takeover {
+    Whole,
+    Trimmed,
+    Damaged(HistoryLoss),
+}
+
 pub(crate) fn take_over_lineage(
     tx: &Transaction<'_>,
     dead: SessionId,
@@ -67,14 +71,16 @@ pub(crate) fn take_over_lineage(
     doc_id: DocId,
     shown: &str,
     now: SystemTime,
-) -> Result<Option<HistoryLoss>, Error> {
+) -> Result<Takeover, Error> {
     let replay = history::replay(tx, dead, doc_id, shown)?;
     if let Some(loss) = replay.loss {
-        return Ok(Some(loss));
+        return Ok(Takeover::Damaged(loss));
     }
     transfer(tx, dead, to, doc_id)?;
-    history::trim_to_cap(tx, to, doc_id, &replay, now)?;
-    Ok(None)
+    if history::trim_to_cap(tx, to, doc_id, &replay, now)? {
+        return Ok(Takeover::Trimmed);
+    }
+    Ok(Takeover::Whole)
 }
 
 fn transfer(

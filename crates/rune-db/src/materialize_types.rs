@@ -5,7 +5,7 @@
 //! [`prepare_materialize`]: crate::materialize::prepare_materialize
 //! [`record_materialize_outcome`]: crate::materialize::record_materialize_outcome
 
-use crate::ids::{BlobHash, DocId, ObsId, SessionId};
+use crate::ids::{BlobHash, DocId, ObsId, Seq, SessionId};
 use crate::obs_origin::ObsOrigin;
 use crate::observation::{Observation, StatFacts};
 use crate::sync::SyncKind;
@@ -44,12 +44,25 @@ pub enum MaterializeTarget {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum MaterializePrep {
-    Create,
+    Create {
+        position: Seq,
+    },
     Overwrite {
         bound_path: String,
         expect_hash: BlobHash,
         sync: SyncKind,
+        position: Seq,
     },
+}
+
+impl MaterializePrep {
+    pub fn position(&self) -> Seq {
+        match self {
+            MaterializePrep::Create { position } | MaterializePrep::Overwrite { position, .. } => {
+                *position
+            }
+        }
+    }
 }
 
 /// What the caller's own `vfs` work concluded, carrying every disk-sourced

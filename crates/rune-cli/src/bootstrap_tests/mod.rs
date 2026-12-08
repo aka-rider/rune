@@ -16,6 +16,7 @@ mod named_draft;
 mod panic_and_diff;
 mod restart_undo;
 mod save_path;
+mod save_undo;
 
 struct CountingReadVfs {
     inner: Mem,

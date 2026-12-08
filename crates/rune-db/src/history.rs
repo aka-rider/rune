@@ -33,6 +33,7 @@ pub enum HistoryLoss {
     Unreadable,
     PositionRepaired,
     RedoTailDropped,
+    Truncated,
 }
 
 impl Lineage {
@@ -154,9 +155,9 @@ pub(crate) fn trim_to_cap(
     doc_id: DocId,
     replay: &Replay,
     now: SystemTime,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     let Some(floor) = &replay.floor else {
-        return Ok(());
+        return Ok(false);
     };
     tx.execute(
         "DELETE FROM events WHERE doc_id=?1 AND session_id=?2 AND seq <= ?3",
@@ -167,12 +168,9 @@ pub(crate) fn trim_to_cap(
         params![doc_id, session_id, floor.seq],
     )?;
     snapshot::create_snapshot(tx, session_id, now, doc_id, &floor.content, floor.seq)?;
-    Ok(())
+    Ok(true)
 }
 
-/// The seq of the newest row the cap trims, if any. Never reaches past the
-/// undo position: a step at or after it is the user's redo tail or current
-/// state, not old history.
 fn capped_floor(
     tx: &Transaction<'_>,
     session_id: SessionId,
@@ -180,16 +178,15 @@ fn capped_floor(
     position: Seq,
     base: Seq,
 ) -> Result<Option<Seq>, Error> {
-    let oldest_kept_candidate: Option<Seq> = tx
-        .query_row(
-            "SELECT seq FROM events WHERE doc_id=?1 AND session_id=?2 \
-             AND seq > ?4 \
-             ORDER BY seq DESC LIMIT 1 OFFSET ?3",
-            params![doc_id, session_id, MAX_STEPS, base],
-            |r| r.get(0),
-        )
-        .optional()?;
-    Ok(oldest_kept_candidate.map(|seq| seq.min(position)))
+    tx.query_row(
+        "SELECT seq FROM events WHERE doc_id=?1 AND session_id=?2 \
+         AND seq > ?4 AND seq <= ?5 \
+         ORDER BY seq DESC LIMIT 1 OFFSET ?3",
+        params![doc_id, session_id, MAX_STEPS, base, position],
+        |r| r.get(0),
+    )
+    .optional()
+    .map_err(Error::from)
 }
 
 fn read_window(

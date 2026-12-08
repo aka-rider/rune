@@ -186,6 +186,7 @@ struct PriorBinding {
     token_origin: rune_db::TokenOrigin,
     undo_offset: i64,
     undo_floor: i64,
+    undo_ceiling: Option<i64>,
     diverged: bool,
     journal: JournalSync,
     synced_content: String,
@@ -252,6 +253,7 @@ fn bind_document_row(
         token_origin: db.token_origin.clone(),
         undo_offset: db.undo_offset,
         undo_floor: db.undo_floor,
+        undo_ceiling: db.undo_ceiling,
         diverged: db.diverged,
         journal: db.journal,
         synced_content: db.synced_content.clone(),
@@ -269,6 +271,7 @@ fn bind_document_row(
                     doc_db.token_origin = prior.token_origin;
                     doc_db.undo_offset = prior.undo_offset;
                     doc_db.undo_floor = prior.undo_floor;
+                    doc_db.undo_ceiling = prior.undo_ceiling;
                     doc_db.diverged = prior.diverged;
                     doc_db.journal = prior.journal;
                     doc_db.synced_content = prior.synced_content;

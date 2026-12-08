@@ -41,6 +41,7 @@ fn prepare_ack(sync: SyncKind) -> Msg {
             bound_path: String::new(),
             expect_hash: rune_db::BlobHash(String::new()),
             sync,
+            position: rune_db::Seq(0),
         })),
     })
 }

@@ -6,7 +6,7 @@ fn window(journal_len: usize, edits: usize, moves: &[usize]) -> ReplicaWindow {
         replica.record_edit(Step::default());
     }
     for &local_pos in moves {
-        replica.record_move(local_pos, true);
+        replica.record_move(local_pos);
     }
     replica.take_window()
 }
