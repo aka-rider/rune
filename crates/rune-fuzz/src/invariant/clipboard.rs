@@ -94,32 +94,34 @@ fn append_violation(
     ))
 }
 
-// Unlike the file-search/palette queries below (append-only), the find and
-// replace fields are full `TextField` line editors now: a paste lands at
+// Unlike the file-search/palette queries below (append-only), the find, replace
+// and glob fields are full `TextField` line editors now: a paste lands at
 // the caret, replacing any selection, so the expected text is computed
 // from `prev`'s cursor rather than assumed to land at the end.
-// `replace_field_focused` is the exact same test `find::keys::paste` uses
-// to decide which of the two fields a paste targets, so this checks
-// against whichever one production actually wrote to.
 fn find_paste_violation(prev: &Snapshot, next: &Snapshot, text: &str) -> Option<Violation> {
     let sanitized = strip_control(text);
-    if prev.replace_field_focused {
-        field_insertion_violation(
-            "replace field",
-            &prev.replace_draft,
-            &next.replace_draft,
-            prev.replace_cursor,
-            &sanitized,
-        )
-    } else {
-        field_insertion_violation(
-            "find field",
-            &prev.find_draft,
-            &next.find_draft,
-            prev.find_cursor,
-            &sanitized,
-        )
+    let (Some(before), Some(after)) = (&prev.find_paste_field, &next.find_paste_field) else {
+        return Some(Violation::new(
+            "PASTE-VERBATIM",
+            "the find panel owned the paste but exposed no field to receive it".to_string(),
+        ));
+    };
+    if before.name != after.name {
+        return Some(Violation::new(
+            "PASTE-VERBATIM",
+            format!(
+                "a paste moved the find panel focus from the {} to the {}",
+                before.name, after.name
+            ),
+        ));
     }
+    field_insertion_violation(
+        before.name,
+        &before.text,
+        &after.text,
+        before.cursor,
+        &sanitized,
+    )
 }
 
 fn selection_bounds(cursor: Cursor) -> (usize, usize) {
@@ -133,14 +135,11 @@ fn selection_bounds(cursor: Cursor) -> (usize, usize) {
 
 fn field_insertion_violation(
     field: &str,
-    prev_text: &Option<String>,
-    next_text: &Option<String>,
-    cursor: Option<Cursor>,
+    prev_text: &str,
+    next_text: &str,
+    cursor: Cursor,
     sanitized: &str,
 ) -> Option<Violation> {
-    let prev_text = prev_text.clone().unwrap_or_default();
-    let next_text = next_text.clone().unwrap_or_default();
-    let cursor = cursor?;
     let (raw_start, raw_end) = selection_bounds(cursor);
     let len = prev_text.len();
     let start = prev_text.floor_char_boundary(raw_start.min(len));
@@ -150,9 +149,13 @@ fn field_insertion_violation(
     }
 
     let mut expected = String::with_capacity(len + sanitized.len());
-    expected.push_str(&prev_text[..start]);
-    expected.push_str(sanitized);
-    expected.push_str(&prev_text[end..]);
+    if sanitized.is_empty() {
+        expected.push_str(prev_text);
+    } else {
+        expected.push_str(&prev_text[..start]);
+        expected.push_str(sanitized);
+        expected.push_str(&prev_text[end..]);
+    }
 
     if next_text == expected {
         return None;
@@ -162,7 +165,7 @@ fn field_insertion_violation(
         format!(
             "pasted text not inserted into the {field} at [{start}, {end}): expected={:?} got={:?}",
             trunc(&expected, 120),
-            trunc(&next_text, 120)
+            trunc(next_text, 120)
         ),
     ))
 }

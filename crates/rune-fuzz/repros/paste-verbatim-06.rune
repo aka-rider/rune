@@ -1,0 +1,6 @@
+content 
+key char:p --c-
+key down ----
+type \n\n\n
+key tab ----
+paste hello world

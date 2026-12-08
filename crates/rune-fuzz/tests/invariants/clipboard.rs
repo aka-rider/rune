@@ -1,9 +1,11 @@
 //! WP6.S5 detection tests: `PASTE-VERBATIM`, `CLIP-OSC52`.
 
 use rune_fuzz::invariant::{clip_osc52, paste_verbatim};
-use rune_fuzz::step::MsgTag;
+use rune_fuzz::snapshot::Snapshot;
+use rune_fuzz::step::{MsgTag, StepCtx};
 use rune_tui::focus::FocusTarget;
 use rune_tui::keymap::{Command, KeyCode};
+use rune_tui::overlay::FindFieldFacts;
 use rune_tui::pane::Pane;
 use rune_tui::runtime::PasteTarget;
 
@@ -148,32 +150,35 @@ fn paste_verbatim_detects_a_mismatched_selection_replace() {
     assert_eq!(v.id, "PASTE-VERBATIM");
 }
 
+fn find_snapshot(name: &'static str, text: &str, cursor: rune_core::cursor::Cursor) -> Snapshot {
+    let mut snap = base_snapshot("ac");
+    snap.focus_target = FocusTarget::Find;
+    snap.find_paste_field = Some(FindFieldFacts {
+        name,
+        text: text.to_string(),
+        cursor,
+    });
+    snap
+}
+
+fn paste_ctx(text: &str) -> StepCtx {
+    let mut ctx = base_ctx();
+    ctx.msg = MsgTag::Paste(text.to_string());
+    ctx
+}
+
 #[test]
 fn paste_verbatim_checks_a_paste_landing_in_the_search_field() {
-    let mut prev = base_snapshot("ac");
-    prev.focus_target = FocusTarget::Find;
-    prev.find_draft = Some("q".to_string());
-    prev.find_cursor = Some(collapsed_cursor(1, 1)); // caret at the end of "q"
-    let mut next = base_snapshot("ac");
-    next.focus_target = FocusTarget::Find;
-    next.find_draft = Some("qb".to_string());
-    let mut ctx = base_ctx();
-    ctx.msg = MsgTag::Paste("b".to_string());
-    assert_eq!(paste_verbatim(&prev, &next, &ctx), None);
+    let prev = find_snapshot("find field", "q", collapsed_cursor(1, 1));
+    let next = find_snapshot("find field", "qb", collapsed_cursor(1, 2));
+    assert_eq!(paste_verbatim(&prev, &next, &paste_ctx("b")), None);
 }
 
 #[test]
 fn paste_verbatim_detects_a_swallowed_search_field_paste() {
-    let mut prev = base_snapshot("ac");
-    prev.focus_target = FocusTarget::Find;
-    prev.find_draft = Some("q".to_string());
-    prev.find_cursor = Some(collapsed_cursor(1, 1));
-    let mut next = base_snapshot("ac");
-    next.focus_target = FocusTarget::Find;
-    next.find_draft = Some("q".to_string()); // wrong: never appended
-    let mut ctx = base_ctx();
-    ctx.msg = MsgTag::Paste("b".to_string());
-    let v = paste_verbatim(&prev, &next, &ctx)
+    let prev = find_snapshot("find field", "q", collapsed_cursor(1, 1));
+    let next = find_snapshot("find field", "q", collapsed_cursor(1, 1));
+    let v = paste_verbatim(&prev, &next, &paste_ctx("b"))
         .expect("a search-field paste that never appends must trip PASTE-VERBATIM");
     assert_eq!(v.id, "PASTE-VERBATIM");
 }
@@ -182,66 +187,59 @@ fn paste_verbatim_detects_a_swallowed_search_field_paste() {
 /// caret parked mid-text must insert there, not tack onto the end.
 #[test]
 fn paste_verbatim_checks_a_paste_landing_mid_text_in_the_search_field() {
-    let mut prev = base_snapshot("ac");
-    prev.focus_target = FocusTarget::Find;
-    prev.find_draft = Some("hlo".to_string());
-    prev.find_cursor = Some(collapsed_cursor(1, 1)); // caret between 'h' and "lo"
-    let mut next = base_snapshot("ac");
-    next.focus_target = FocusTarget::Find;
-    next.find_draft = Some("hello".to_string());
-    let mut ctx = base_ctx();
-    ctx.msg = MsgTag::Paste("el".to_string());
-    assert_eq!(paste_verbatim(&prev, &next, &ctx), None);
+    let prev = find_snapshot("find field", "hlo", collapsed_cursor(1, 1));
+    let next = find_snapshot("find field", "hello", collapsed_cursor(1, 3));
+    assert_eq!(paste_verbatim(&prev, &next, &paste_ctx("el")), None);
 }
 
 /// A paste over a selected span in the find field must replace it, the
 /// same byte-displacing path the document and title fields already cover.
 #[test]
 fn paste_verbatim_checks_a_paste_replacing_a_search_field_selection() {
-    let mut prev = base_snapshot("ac");
-    prev.focus_target = FocusTarget::Find;
-    prev.find_draft = Some("hello".to_string());
-    prev.find_cursor = Some(selection_cursor(1, 0, 5)); // "hello" selected
-    let mut next = base_snapshot("ac");
-    next.focus_target = FocusTarget::Find;
-    next.find_draft = Some("bye".to_string());
-    let mut ctx = base_ctx();
-    ctx.msg = MsgTag::Paste("bye".to_string());
-    assert_eq!(paste_verbatim(&prev, &next, &ctx), None);
+    let prev = find_snapshot("find field", "hello", selection_cursor(1, 0, 5));
+    let next = find_snapshot("find field", "bye", collapsed_cursor(1, 3));
+    assert_eq!(paste_verbatim(&prev, &next, &paste_ctx("bye")), None);
+}
+
+/// A paste that sanitizes to nothing is refused, so the selected text it
+/// would have replaced stays.
+#[test]
+fn paste_verbatim_requires_a_search_field_paste_that_sanitizes_to_nothing_to_keep_the_selection() {
+    let prev = find_snapshot("find field", " ", selection_cursor(1, 0, 1));
+    let kept = find_snapshot("find field", " ", selection_cursor(1, 0, 1));
+    let wiped = find_snapshot("find field", "", collapsed_cursor(1, 0));
+    assert_eq!(paste_verbatim(&prev, &kept, &paste_ctx("\n\n\n")), None);
+    assert!(paste_verbatim(&prev, &wiped, &paste_ctx("\n\n\n")).is_some());
 }
 
 #[test]
 fn paste_verbatim_checks_a_paste_landing_in_the_replace_field() {
-    let mut prev = base_snapshot("ac");
-    prev.focus_target = FocusTarget::Find;
-    prev.replace_field_focused = true;
-    prev.replace_draft = Some("q".to_string());
-    prev.replace_cursor = Some(collapsed_cursor(1, 1));
-    let mut next = base_snapshot("ac");
-    next.focus_target = FocusTarget::Find;
-    next.replace_field_focused = true;
-    next.replace_draft = Some("qb".to_string());
-    let mut ctx = base_ctx();
-    ctx.msg = MsgTag::Paste("b".to_string());
-    assert_eq!(paste_verbatim(&prev, &next, &ctx), None);
+    let prev = find_snapshot("replace field", "q", collapsed_cursor(1, 1));
+    let next = find_snapshot("replace field", "qb", collapsed_cursor(1, 2));
+    assert_eq!(paste_verbatim(&prev, &next, &paste_ctx("b")), None);
 }
 
 #[test]
 fn paste_verbatim_detects_a_swallowed_replace_field_paste() {
-    let mut prev = base_snapshot("ac");
-    prev.focus_target = FocusTarget::Find;
-    prev.replace_field_focused = true;
-    prev.replace_draft = Some("q".to_string());
-    prev.replace_cursor = Some(collapsed_cursor(1, 1));
-    let mut next = base_snapshot("ac");
-    next.focus_target = FocusTarget::Find;
-    next.replace_field_focused = true;
-    next.replace_draft = Some("q".to_string()); // wrong: never appended
-    let mut ctx = base_ctx();
-    ctx.msg = MsgTag::Paste("b".to_string());
-    let v = paste_verbatim(&prev, &next, &ctx)
+    let prev = find_snapshot("replace field", "q", collapsed_cursor(1, 1));
+    let next = find_snapshot("replace field", "q", collapsed_cursor(1, 1));
+    let v = paste_verbatim(&prev, &next, &paste_ctx("b"))
         .expect("a replace-field paste that never lands must trip PASTE-VERBATIM");
     assert_eq!(v.id, "PASTE-VERBATIM");
+}
+
+#[test]
+fn paste_verbatim_checks_a_paste_landing_in_a_glob_field() {
+    let prev = find_snapshot("include glob field", "*.m", collapsed_cursor(1, 3));
+    let next = find_snapshot("include glob field", "*.md", collapsed_cursor(1, 4));
+    assert_eq!(paste_verbatim(&prev, &next, &paste_ctx("d")), None);
+}
+
+#[test]
+fn paste_verbatim_detects_a_paste_that_moved_the_find_panel_to_another_field() {
+    let prev = find_snapshot("include glob field", "", collapsed_cursor(1, 0));
+    let next = find_snapshot("find field", "d", collapsed_cursor(1, 1));
+    assert!(paste_verbatim(&prev, &next, &paste_ctx("d")).is_some());
 }
 
 /// The file-search paste handler takes only the first line and strips

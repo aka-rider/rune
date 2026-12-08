@@ -155,6 +155,25 @@ impl FindState {
         }
     }
 
+    pub(crate) fn paste_target(&self) -> Control {
+        if self.focus.is_field() {
+            self.focus
+        } else {
+            Control::Find
+        }
+    }
+
+    pub(crate) fn field(&self, control: Control) -> Option<&FieldState> {
+        let workspace = self.filter_kind() == FilterKind::Workspace;
+        match control {
+            Control::Find => Some(&self.find),
+            Control::Replace => self.replace.as_ref(),
+            Control::Include if workspace => Some(&self.glob_fields.include),
+            Control::Exclude if workspace => Some(&self.glob_fields.exclude),
+            Control::Include | Control::Exclude | Control::Results => None,
+        }
+    }
+
     pub(crate) fn field_mut(&mut self, control: Control) -> Option<&mut FieldState> {
         let workspace = self.filter_kind() == FilterKind::Workspace;
         match control {

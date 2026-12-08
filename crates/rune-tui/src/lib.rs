@@ -54,7 +54,7 @@ pub mod messages;
 pub(crate) mod navhistory;
 pub(crate) mod navigate;
 pub mod opentabs;
-mod overlay;
+pub mod overlay;
 mod palette;
 pub mod pane;
 mod pane_bar_policy;

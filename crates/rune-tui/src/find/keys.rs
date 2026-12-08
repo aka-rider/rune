@@ -249,17 +249,17 @@ pub(crate) fn click(
 // Targets the focused text field; Results has no text field of its own to
 // receive a paste, so it lands in Find.
 pub(crate) fn paste(app: &mut App, text: &str) {
-    if app.find().is_none_or(|state| !state.focused) {
+    let Some(target) = app
+        .find()
+        .filter(|state| state.focused)
+        .map(FindState::paste_target)
+    else {
         return;
-    }
+    };
     let sanitized = queryline::sanitize_pasted_line(text);
     if sanitized.is_empty() {
         return;
     }
-    let target = match app.find().map(|state| state.focus) {
-        Some(focus) if focus.is_field() => focus,
-        Some(_) | None => Control::Find,
-    };
     commit_field_edit(app, target, |field| {
         let window = 0..field.editor.len();
         let _ = field.editor.insert(&sanitized, window);

@@ -18,6 +18,13 @@ pub(crate) enum Overlay {
     ExplorerFind(String),
 }
 
+#[derive(Clone, Debug)]
+pub struct FindFieldFacts {
+    pub name: &'static str,
+    pub text: String,
+    pub cursor: rune_core::cursor::Cursor,
+}
+
 pub(crate) struct OverlayClearance(());
 
 macro_rules! overlay_get {
@@ -156,19 +163,27 @@ impl App {
             .map(|field| field.editor.text())
     }
 
-    pub fn find_cursor(&self) -> Option<rune_core::cursor::Cursor> {
-        self.find().map(|state| state.find.editor.cursor())
-    }
-
-    pub fn replace_cursor(&self) -> Option<rune_core::cursor::Cursor> {
-        self.find()
-            .and_then(|state| state.replace.as_ref())
-            .map(|field| field.editor.cursor())
-    }
-
     pub fn replace_field_focused(&self) -> bool {
         self.find()
             .is_some_and(|state| state.focused && state.focus == crate::find::Control::Replace)
+    }
+
+    pub fn find_paste_field(&self) -> Option<FindFieldFacts> {
+        let state = self.find()?;
+        let control = state.paste_target();
+        let field = state.field(control)?;
+        let name = match control {
+            crate::find::Control::Find => "find field",
+            crate::find::Control::Replace => "replace field",
+            crate::find::Control::Include => "include glob field",
+            crate::find::Control::Exclude => "exclude glob field",
+            crate::find::Control::Results => return None,
+        };
+        Some(FindFieldFacts {
+            name,
+            text: field.editor.text().to_string(),
+            cursor: field.editor.cursor(),
+        })
     }
 
     pub fn find_open(&self) -> bool {
