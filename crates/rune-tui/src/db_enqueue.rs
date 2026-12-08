@@ -4,18 +4,18 @@ use rune_core::undo::Step;
 use crate::app::App;
 use crate::db::{JournalSync, LoadIssue, LoadPurpose, PendingOp, Refused};
 use crate::db_failure::enqueue_failed;
-use crate::document::{DocumentId, Replica};
+use crate::document::{DocumentId, PendingStep, Replica};
 
-// While a `Load`/`CreateScratch` op is still in flight (`Binding`), an edit
-// batch is buffered as a pending `Step` rather than dropped, and replayed in
-// order once the binding completes: silently dropping a pre-bind edit would
-// break the 1:1 correspondence between local journal positions and durable
-// `events` rows.
 pub fn append_edit(app: &mut App, id: DocumentId, step: &Step) {
     let Ok(_) = app.store() else { return };
     let Some(doc) = app.doc_mut(id) else { return };
-    if let Replica::Binding { pending, .. } = &mut doc.replica {
-        pending.push(step.clone());
+    if doc.replica.is_binding() {
+        doc.replica
+            .record_edit(step.clone());
+        return;
+    }
+    if doc.replica.is_detached() && doc.path().is_none() {
+        create_scratch(app, id);
         return;
     }
     if !doc.replica.is_bound() {
@@ -204,9 +204,15 @@ pub(crate) fn journal_i64(n: usize) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
-pub(crate) fn replay_pending(app: &mut App, id: DocumentId, pending: Vec<Step>) {
+pub(crate) fn replay_pending(app: &mut App, id: DocumentId, pending: Vec<PendingStep>) {
     for step in pending {
-        append_edit_bound(app, id, &step);
+        match step {
+            PendingStep::Edit(step) => append_edit_bound(app, id, &step),
+            PendingStep::Move {
+                local_pos,
+                content_changed,
+            } => move_undo_pos_bound(app, id, local_pos, |_| content_changed),
+        }
     }
 }
 
@@ -220,6 +226,26 @@ pub(crate) fn replay_pending(app: &mut App, id: DocumentId, pending: Vec<Step>) 
 // journaled as a forward re-base instead (`rebase_move`).
 pub fn move_undo_pos(app: &mut App, id: DocumentId, local_pos: usize, pre_content: &str) {
     let Ok(_) = app.store() else { return };
+    let content_changed = |app: &App| {
+        app.doc(id)
+            .is_some_and(|doc| doc.buffer().content() != pre_content)
+    };
+    if let Some(doc) = app.doc_mut(id)
+        && doc.replica.is_binding()
+    {
+        let content_changed = doc.buffer().content() != pre_content;
+        doc.replica.record_move(local_pos, content_changed);
+        return;
+    }
+    move_undo_pos_bound(app, id, local_pos, content_changed);
+}
+
+fn move_undo_pos_bound(
+    app: &mut App,
+    id: DocumentId,
+    local_pos: usize,
+    content_changed: impl FnOnce(&App) -> bool,
+) {
     if app.doc_db_id(id).is_none() {
         return;
     }
@@ -234,9 +260,7 @@ pub fn move_undo_pos(app: &mut App, id: DocumentId, local_pos: usize, pre_conten
     let token_origin = doc_db.token_origin.clone();
     let resolved_pos = journal_i64(local_pos) - doc_db.undo_offset;
     if resolved_pos < doc_db.undo_floor {
-        let bridged = app
-            .doc(id)
-            .is_some_and(|doc| doc.buffer().content() != pre_content);
+        let bridged = content_changed(app);
         rebase(app, id, bridged);
         return;
     }

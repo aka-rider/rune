@@ -51,7 +51,6 @@ fn a_store_error_on_one_draft_never_stops_closing_other_drafts_from_forgetting_t
 }
 
 #[test]
-#[ignore = "repro H2: closing a named draft never forgets its row"]
 fn a_named_draft_discarded_on_close_is_not_recovered_by_a_bare_launch() {
     let home = ScratchHome::new("named-discard");
     let vfs: Arc<dyn Vfs + Send + Sync> = Arc::new(Mem::new());

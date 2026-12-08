@@ -4,6 +4,7 @@ use super::*;
 use rune_vfs::{Mem, VfsTestExt};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+mod binding;
 mod dead_session_recovery;
 mod draft_lifecycle;
 mod draft_undo;
@@ -11,6 +12,7 @@ mod hangup;
 mod harness;
 mod image_first;
 mod launch_basics;
+mod named_draft;
 mod panic_and_diff;
 mod restart_undo;
 mod save_path;

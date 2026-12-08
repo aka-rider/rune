@@ -325,10 +325,7 @@ fn an_unreadable_or_unknown_stored_scope_is_reported_and_the_default_stays() {
 }
 
 fn binding() -> Replica {
-    Replica::Binding {
-        base: String::new(),
-        pending: Vec::new(),
-    }
+    Replica::binding(String::new(), 0)
 }
 
 fn switch_tab_via_the_tabs_pane(rig: &mut Rig, target: DocumentId) {

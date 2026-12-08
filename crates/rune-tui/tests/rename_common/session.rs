@@ -222,7 +222,6 @@ pub fn assert_refused(session: &mut Session, mem: &Arc<Mem>, before_content: &st
 pub fn unsaved_named_session(mem: &Arc<Mem>) -> Session {
     let mut session = store_session(mem, "/root/nope.md");
     let id = session.app().active;
-    assert!(session.type_(UNPUBLISHED_BODY).is_none());
 
     let bridge = {
         let db = session.app().db.as_ref().expect("store wired");
@@ -244,6 +243,8 @@ pub fn unsaved_named_session(mem: &Arc<Mem>) -> Session {
     )
     .expect("Mem resolves a path that does not exist yet");
     app.rebind_document_path(id, nowhere);
+    assert!(session.type_(UNPUBLISHED_BODY).is_none());
+    let app = session.app_mut();
     app.doc_mut(id).unwrap().set_doc_db_for_test(DocDb::new(
         row_id,
         PublishMode::CreateOnly,

@@ -283,6 +283,7 @@ impl PublishMode {
     }
 }
 
+pub use crate::db_types::DraftRow;
 pub use crate::db_types::{DocDb, FileBinding};
 pub(crate) use crate::db_types::{JournalSync, Refused};
 

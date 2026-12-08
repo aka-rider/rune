@@ -91,9 +91,8 @@ pub fn close_now(app: &mut App, id: DocumentId, effects: &mut Effects) -> CloseO
     let was_only = app.documents.len() == 1;
     let forget = app
         .doc(id)
-        .filter(|doc| doc.path().is_none())
         .and_then(|doc| doc.doc_db())
-        .map(|db| db.db_id);
+        .and_then(crate::db::DocDb::draft_row);
     let mut active_changed = false;
     if was_only {
         new_untitled_document_excluding(app, Some(id));
@@ -107,8 +106,8 @@ pub fn close_now(app: &mut App, id: DocumentId, effects: &mut Effects) -> CloseO
         app.active = neighbor;
         active_changed = true;
     }
-    if let Some(db_id) = forget {
-        crate::db_enqueue::forget_scratch(app, id, db_id);
+    if let Some(row) = forget {
+        crate::db_enqueue::forget_scratch(app, id, row);
     }
     if app.pending_close_on_save == Some(id) {
         app.pending_close_on_save = None;

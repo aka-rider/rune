@@ -44,15 +44,6 @@ the fuzzer's own `CLIP-OSC52` invariant needs a documented read-only carve-out i
 is intentional product behavior. Not investigated further — out of scope for the viewport-clamp
 fix this TODO was filed alongside.
 
-## Named drafts left behind on discard
-
-A launch positional that does not exist on disk yet is opened as a named scratch row
-(`bootstrap_new_file` in crates/rune-cli/src/db_bootstrap.rs, `create_named_scratch`). Closing
-it with ^W and answering discard leaves that row in the recovery store, so it is offered back
-on the next launch of the same path. Untitled drafts now go through `Store::forget_scratch` on
-close; named drafts should too once it is decided whether a discarded named draft must still be
-offered back.
-
 ## Double adoption of a dead session's draft
 
 Adopting a recovered scratch row at launch claims nothing in `session_documents` until the first
@@ -402,7 +393,6 @@ PROPTEST_CASES=512 cargo test -p rune-fuzz --test human_session -- --ignored --e
 That path skips the nextest profiles in `.config/nextest.toml`, including the `ci` profile's timeout. Fix: add
 `cargo-nextest` to `devbox.json`, or have the Makefile fail with a clear message when it is missing.
 
-## A draft whose recovery row could not be created stays unrecoverable
+## rune-vfs `mem/mod.rs` is over the 500-line limit
 
-A non-fatal failure of `CreateScratch` (busy, rejected) detaches that draft with a message, and nothing retries the
-row. The draft's edits are never journaled. Fix: retry `create_scratch` on the draft's next edit while it is detached.
+`crates/rune-vfs/src/mem/mod.rs` is 530 lines: the in-memory `Mem` filesystem (lines 1-400) and its `#[cfg(test)] mod tests` (lines 401-530). Split candidate: move the test module into `crates/rune-vfs/src/mem/tests.rs` and register it as `#[cfg(test)] mod tests;`, which leaves `mod.rs` near 400 lines.

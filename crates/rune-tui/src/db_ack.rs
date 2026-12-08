@@ -1,6 +1,6 @@
 use crate::app::App;
 use crate::db::{DocDb, JournalSync, LoadIssue, LoadPurpose, PublishMode};
-use crate::document::{DocumentId, Replica};
+use crate::document::{DocumentId, PendingStep, Replica};
 use crate::messages;
 use rune_core::buffer::AppliedEdit;
 use rune_core::undo::{EditKind, Step};
@@ -152,7 +152,7 @@ fn install_doc_db(
     id: DocumentId,
     load_result: &LoadResult,
     mode: BindMode,
-) -> Vec<Step> {
+) -> Vec<PendingStep> {
     let doc_db = doc_db_for(
         load_result.doc_id.0,
         PublishMode::OverwriteExisting,
@@ -238,7 +238,7 @@ fn bind_document_row(
     mut doc_db: DocDb,
     row_content: &str,
     mode: BindMode,
-) -> Vec<Step> {
+) -> Vec<PendingStep> {
     let new_db_id = doc_db.db_id;
     app.set_shared_content(new_db_id, row_content);
     let Some(doc) = app.doc_mut(id) else {
@@ -257,8 +257,10 @@ fn bind_document_row(
         synced_content: db.synced_content.clone(),
     });
     let window = doc.replica.take_window();
+    let journal_pos = doc.journal.pos();
+    let window_intact = window.mirrors_journal_at(journal_pos);
     let mut pending = window.pending;
-    let pos = crate::db_enqueue::journal_i64(doc.journal.pos());
+    let pos = crate::db_enqueue::journal_i64(journal_pos);
     match prior {
         Some(prior) if prior.db_id == new_db_id => {
             match mode {
@@ -285,9 +287,6 @@ fn bind_document_row(
             pending
         }
         prior => {
-            let window_intact = !pending.is_empty()
-                && crate::db_enqueue::journal_i64(pending.len()) == pos
-                && window.base.is_some();
             let flush_now = !pending.is_empty() && !window_intact;
             let base = match (window.base, window_intact) {
                 (Some(base), true) => base,
@@ -312,7 +311,7 @@ fn bind_document_row(
                 bridged = 1;
             }
             doc_db.synced_content = row_content.to_string();
-            let replayed = crate::db_enqueue::journal_i64(pending.len());
+            let replayed = if window_intact { pos } else { 0 };
             doc_db.undo_offset = pos - replayed - bridged - mode.seeded_len();
             doc.replica = Replica::Bound(doc_db);
             if let Some(prior) = prior {
@@ -369,12 +368,15 @@ pub fn resolve_append_ack(app: &mut App, id: DocumentId, seq: rune_db::Seq) {
 }
 
 pub fn handle_create_scratch_ack(app: &mut App, id: DocumentId, row_id: i64) {
-    let Some(doc) = app.doc(id) else { return };
+    let Some(doc) = app.doc(id) else {
+        crate::db_enqueue::forget_scratch(app, id, crate::db::DraftRow::just_created(row_id));
+        return;
+    };
     let Some(path) = doc.path().map(std::path::Path::to_path_buf) else {
         bind_scratch_doc(app, id, row_id);
         return;
     };
-    crate::db_enqueue::forget_scratch(app, id, row_id);
+    crate::db_enqueue::forget_scratch(app, id, crate::db::DraftRow::just_created(row_id));
     messages::error(
         app,
         format!(
@@ -408,6 +410,7 @@ fn bind_scratch_row(
     }
     let doc_db = doc_db_for(row_id, PublishMode::CreateOnly, history, mode);
     let pending = bind_document_row(app, id, doc_db, row_content, mode);
+    crate::db_enqueue::flush_pending_rebase(app, id);
     app.install_or_join_file_binding(row_id, None);
     crate::db_enqueue::replay_pending(app, id, pending);
 }

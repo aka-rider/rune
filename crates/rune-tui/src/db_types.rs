@@ -62,7 +62,26 @@ pub(crate) enum Refused {
     Disabled,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DraftRow(i64);
+
+impl DraftRow {
+    pub(crate) fn just_created(db_id: i64) -> DraftRow {
+        DraftRow(db_id)
+    }
+
+    pub(crate) fn db_id(self) -> i64 {
+        self.0
+    }
+}
+
 impl DocDb {
+    pub(crate) fn draft_row(&self) -> Option<DraftRow> {
+        self.publish_mode
+            .is_create_only()
+            .then_some(DraftRow(self.db_id))
+    }
+
     pub fn new(db_id: i64, publish_mode: PublishMode, last_known_seq: Seq) -> DocDb {
         DocDb {
             db_id,

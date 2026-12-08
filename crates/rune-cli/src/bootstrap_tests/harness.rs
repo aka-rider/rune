@@ -82,6 +82,17 @@ impl Launch {
         db_path_under(&self.home)
     }
 
+    pub(super) fn scratch_row_count(&self) -> i64 {
+        let conn =
+            rune_db::open_raw_connection_at_path_for_test(&self.db_path()).expect("open db file");
+        conn.query_row(
+            "SELECT COUNT(*) FROM documents WHERE kind = 'scratch'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("count the draft rows")
+    }
+
     fn send(&mut self, msg: Msg) {
         let mut effects = std::mem::take(&mut self.effects);
         update(self.app(), msg, &mut effects);
@@ -99,7 +110,7 @@ impl Launch {
         self.effects = effects;
     }
 
-    fn settle(&mut self) {
+    pub(super) fn settle(&mut self) {
         let bridge = {
             let app = self.app();
             if app.db_ops.is_empty() {
@@ -122,6 +133,15 @@ impl Launch {
     pub(super) fn new_draft(&mut self) {
         self.press(KeyCode::Char('n'), CTRL);
         self.press(KeyCode::Enter, Mods::NONE);
+    }
+
+    pub(super) fn new_draft_unsettled(&mut self) {
+        self.press_unsettled(KeyCode::Char('n'), CTRL);
+        self.press_unsettled(KeyCode::Enter, Mods::NONE);
+    }
+
+    pub(super) fn undo_unsettled(&mut self) {
+        self.press_unsettled(KeyCode::Char('z'), CTRL);
     }
 
     pub(super) fn caret_to_end(&mut self) {
@@ -216,6 +236,21 @@ impl Launch {
         self.press(KeyCode::Char('s'), CTRL);
     }
 
+    pub(super) fn save_and_settle(&mut self) {
+        self.save();
+        loop {
+            let cmds = std::mem::take(&mut self.effects.cmds);
+            if cmds.is_empty() {
+                break;
+            }
+            for cmd in cmds {
+                if let Some(msg) = cmd.run() {
+                    self.send(msg);
+                }
+            }
+        }
+    }
+
     pub(super) fn switch_to_tab(&mut self, index: u8) {
         self.press(KeyCode::Char(char::from(b'1' + index)), CTRL);
     }
@@ -247,6 +282,13 @@ impl Launch {
             .to_string()
     }
 
+    pub(super) fn error_messages(&mut self) -> Vec<String> {
+        rune_tui::messages::errors_since(self.app(), 0)
+            .into_iter()
+            .map(str::to_string)
+            .collect()
+    }
+
     pub(super) fn quit(&mut self) {
         self.press(KeyCode::Char('c'), CTRL);
         if self.app().guard.is_some() {
@@ -265,6 +307,11 @@ impl Launch {
         self.quit();
         mark_every_session_dead(&self.db_path());
         self.boot();
+    }
+
+    pub(super) fn relaunch_named(&mut self, path: &str) {
+        self.args = vec![OsString::from(path)];
+        self.relaunch();
     }
 
     pub(super) fn relaunch_bare(&mut self) {

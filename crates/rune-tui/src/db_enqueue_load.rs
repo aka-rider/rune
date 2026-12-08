@@ -85,14 +85,7 @@ fn load_document_inner(
             // A document with no binding yet starts buffering: every edit
             // committed before this op's ack lands must reach the store
             // eventually, not be dropped.
-            if let Some(doc) = app.doc_mut(id)
-                && matches!(doc.replica, Replica::Detached)
-            {
-                doc.replica = Replica::Binding {
-                    base: doc.buffer().content().to_string(),
-                    pending: Vec::new(),
-                };
-            }
+            open_binding_window(app, id);
             true
         }
         Err(e) => {
@@ -188,25 +181,26 @@ fn enqueue_probe(app: &mut App, id: DocumentId) -> Result<(), Unschedulable> {
     Ok(())
 }
 
+fn open_binding_window(app: &mut App, id: DocumentId) {
+    if let Some(doc) = app.doc_mut(id)
+        && matches!(doc.replica, Replica::Detached)
+    {
+        doc.replica = Replica::binding(doc.buffer().content().to_string(), doc.journal.len());
+    }
+}
+
 pub fn create_scratch(app: &mut App, id: DocumentId) {
     let Ok(store) = app.store() else { return };
     match store.create_scratch() {
         Ok(op_id) => {
             app.db_ops.insert(op_id, PendingOp::new(id));
-            if let Some(doc) = app.doc_mut(id)
-                && matches!(doc.replica, Replica::Detached)
-            {
-                doc.replica = Replica::Binding {
-                    base: doc.buffer().content().to_string(),
-                    pending: Vec::new(),
-                };
-            }
+            open_binding_window(app, id);
         }
         Err(e) => enqueue_failed(app, PendingOp::new(id), &e),
     }
 }
 
-pub fn forget_scratch(app: &mut App, id: DocumentId, db_id: i64) {
+pub fn forget_scratch(app: &mut App, id: DocumentId, row: crate::db::DraftRow) {
     let store = match app.store() {
         Ok(store) => store,
         Err(Refused::NoStore) => return,
@@ -218,7 +212,7 @@ pub fn forget_scratch(app: &mut App, id: DocumentId, db_id: i64) {
             return;
         }
     };
-    match store.forget_scratch(rune_db::DocId(db_id)) {
+    match store.forget_scratch(rune_db::DocId(row.db_id())) {
         Ok(op_id) => {
             app.db_ops.insert(op_id, PendingOp::housekeeping(id));
         }

@@ -6,7 +6,7 @@ pub(crate) mod sync;
 mod tests;
 
 pub use crate::read_only::ReadOnly;
-pub(crate) use replica::Replica;
+pub(crate) use replica::{PendingStep, Replica};
 pub(crate) use save_state::PublishParams;
 pub use save_state::{SaveCapture, SavePhase, SaveTicket};
 use save_state::{SaveState, SaveTicketMint};
