@@ -3,7 +3,7 @@ use crate::app::App;
 use crate::document::{DocumentId, Hydration};
 use crate::messages;
 use rune_core::undo::Journal;
-use rune_db::{HistoryLoss, LoadResult};
+use rune_db::{HistoryLoss, Lineage, LoadResult, ScratchRecovery};
 
 #[derive(Clone, Copy)]
 pub(super) enum Declined {
@@ -64,15 +64,11 @@ pub(super) fn restore(
     let doc = app.doc_mut(id)?;
     let history = &load_result.history;
     if verdict.is_ok() {
-        let journal = Journal::from_parts(
-            history.done.iter().map(|s| s.step.clone()).collect(),
-            history.undone.iter().map(|s| s.step.clone()).collect(),
-        );
         let hydration = doc.restore_lineage(
             &load_result.disk_content,
             &load_result.recovered.content,
             &load_result.recovered.cursors,
-            journal,
+            journal_of(history),
         );
         return Some(Restored {
             hydration: Some(hydration),
@@ -96,8 +92,8 @@ pub(super) fn restore(
     })
 }
 
-pub(super) fn report_history(app: &mut App, load_result: &LoadResult, declined: Option<Declined>) {
-    for loss in &load_result.history_losses {
+fn report_losses(app: &mut App, losses: &[HistoryLoss]) {
+    for loss in losses {
         match loss {
             HistoryLoss::Unreplayable => messages::warn(
                 app,
@@ -117,6 +113,10 @@ pub(super) fn report_history(app: &mut App, load_result: &LoadResult, declined: 
             ),
         }
     }
+}
+
+pub(super) fn report_history(app: &mut App, load_result: &LoadResult, declined: Option<Declined>) {
+    report_losses(app, &load_result.history_losses);
     let history = &load_result.history;
     let discarded = !history.done.is_empty() || !history.undone.is_empty();
     if let Some(reason) = declined
@@ -124,4 +124,49 @@ pub(super) fn report_history(app: &mut App, load_result: &LoadResult, declined: 
     {
         messages::info(app, reason.text());
     }
+}
+
+fn journal_of(history: &Lineage) -> Journal {
+    Journal::from_parts(
+        history.done.iter().map(|s| s.step.clone()).collect(),
+        history.undone.iter().map(|s| s.step.clone()).collect(),
+    )
+}
+
+pub(super) fn adopt_scratch(
+    app: &mut App,
+    id: DocumentId,
+    row_id: i64,
+    recovery: &ScratchRecovery,
+) {
+    let Some(doc) = app.doc_mut(id) else { return };
+    let recovered = &recovery.recovered;
+    let blank = doc.buffer().content().to_string();
+    let no_history = Lineage::default();
+    let (history, row_content, mode, hydration) = match &recovery.history {
+        Some(history) => {
+            let hydration = doc.restore_lineage(
+                &blank,
+                &recovered.content,
+                &recovered.cursors,
+                journal_of(history),
+            );
+            let mode = match hydration {
+                Hydration::Refused(_) => BindMode::Restarted,
+                Hydration::Adopted | Hydration::NoChange => BindMode::Seeded {
+                    pos: history.done.len(),
+                },
+            };
+            (history, recovered.content.as_str(), mode, hydration)
+        }
+        None => {
+            let hydration = doc.hydrate(&blank, &recovered.content, &recovered.cursors);
+            (&no_history, "", BindMode::Restarted, hydration)
+        }
+    };
+    if let Hydration::Refused(reason) = hydration {
+        messages::error(app, format!("crash recovery: {reason}"));
+    }
+    report_losses(app, &recovery.history_losses);
+    super::bind_scratch_row(app, id, row_id, history, row_content, mode);
 }

@@ -416,7 +416,8 @@ fn execute_op(
             liveness_check,
             session_id,
             doc_id,
-        } => exec_scratch::reconstruct_scratch(conn, &liveness_check, session_id, doc_id),
+            now,
+        } => exec_scratch::reconstruct_scratch(conn, &liveness_check, session_id, doc_id, now),
         OpKind::ForgetScratch {
             session_id,
             doc_id,

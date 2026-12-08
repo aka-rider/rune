@@ -52,10 +52,16 @@ pub(crate) fn reconstruct_scratch(
     liveness_check: &LivenessCheckFn,
     session_id: SessionId,
     doc_id: DocId,
+    now: SystemTime,
 ) -> Result<OpOutcome, Error> {
-    let content =
-        crate::scratch::reconstruct_scratch(conn, liveness_check.as_ref(), session_id, doc_id)?;
-    Ok(OpOutcome::Reconstructed(content))
+    let recovery = crate::scratch::reconstruct_scratch(
+        conn,
+        liveness_check.as_ref(),
+        session_id,
+        doc_id,
+        now,
+    )?;
+    Ok(OpOutcome::Reconstructed(recovery))
 }
 
 pub(crate) fn forget_scratch(

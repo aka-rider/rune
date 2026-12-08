@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rune_db::{DbEvent, LoadResult, OpOutcome, Store};
-use rune_tui::db::{Db, DbBridge, DocDb, PublishMode};
+use rune_tui::db::{Db, DbBridge};
 use rune_vfs::Vfs;
 
 #[derive(Default)]
@@ -11,10 +11,7 @@ pub(crate) struct DbBootstrap {
     /// The first positional's store load, bound to its tab through
     /// `rune_tui::db_ack::adopt_load` like any in-app open.
     pub(crate) loaded: Option<Box<LoadResult>>,
-    /// A named-but-not-yet-created first positional: its scratch row and the
-    /// text a dead session left in it.
-    pub(crate) doc_db: Option<DocDb>,
-    pub(crate) recovered_content: Option<rune_db::Recovered>,
+    pub(crate) draft: Option<ScratchDoc>,
     pub(crate) banner: Option<String>,
 }
 
@@ -152,7 +149,7 @@ pub(crate) fn bootstrap_db(
 
 pub(crate) struct ScratchDoc {
     pub(crate) db_id: i64,
-    pub(crate) recovered: rune_db::Recovered,
+    pub(crate) recovery: rune_db::ScratchRecovery,
 }
 
 #[derive(Default)]
@@ -215,11 +212,11 @@ pub(crate) fn bootstrap_untitled_db(
     let mut scratch_docs = Vec::new();
     for db_id in recoverable_ids {
         match blocking_call(&bridge, || store.reconstruct_scratch(rune_db::DocId(db_id))) {
-            Ok(OpOutcome::Reconstructed(Some(recovered))) => {
-                if rune_db::is_blank(&recovered.content) {
+            Ok(OpOutcome::Reconstructed(Some(recovery))) => {
+                if rune_db::is_blank(&recovery.recovered.content) {
                     forget_blank_scratch(&bridge, &store, db_id);
                 } else {
-                    scratch_docs.push(ScratchDoc { db_id, recovered });
+                    scratch_docs.push(ScratchDoc { db_id, recovery });
                 }
             }
             Ok(OpOutcome::Reconstructed(None)) => {}
@@ -237,7 +234,7 @@ pub(crate) fn bootstrap_untitled_db(
         match blocking_call(&bridge, || store.create_scratch()) {
             Ok(OpOutcome::ScratchDocId(id)) => scratch_docs.push(ScratchDoc {
                 db_id: id.0,
-                recovered: rune_db::Recovered::default(),
+                recovery: rune_db::ScratchRecovery::default(),
             }),
             Ok(_) => {
                 return degrade_untitled(
@@ -290,8 +287,8 @@ pub(crate) fn bootstrap_new_file(
         Err(e) => return degrade(store, e),
     };
 
-    let (db_id, recovered_content) = match inherited {
-        Some((db_id, content)) => (db_id, Some(content)),
+    let draft = match inherited {
+        Some(draft) => draft,
         None => {
             let db_id = match blocking_call(&bridge, || store.create_named_scratch(&intended_path))
             {
@@ -301,12 +298,14 @@ pub(crate) fn bootstrap_new_file(
                 }
                 Err(e) => return degrade(store, format!("create scratch failed: {e}")),
             };
-            (db_id, None)
+            ScratchDoc {
+                db_id,
+                recovery: rune_db::ScratchRecovery::default(),
+            }
         }
     };
 
     let db = Db::new(store, bridge, degraded_at_open);
-    let doc_db = DocDb::new(db_id, PublishMode::CreateOnly, rune_db::Seq(0));
     let banner = if degraded_at_open {
         Some(open_warning.unwrap_or_else(|| rune_db::DEGRADED_WARNING.to_string()))
     } else {
@@ -315,8 +314,7 @@ pub(crate) fn bootstrap_new_file(
 
     DbBootstrap {
         db: Some(db),
-        doc_db: Some(doc_db),
-        recovered_content,
+        draft: Some(draft),
         banner,
         ..DbBootstrap::default()
     }
@@ -326,7 +324,7 @@ fn find_named_draft(
     bridge: &DbBridge,
     store: &Store,
     intended_path: &str,
-) -> Result<Option<(i64, rune_db::Recovered)>, String> {
+) -> Result<Option<ScratchDoc>, String> {
     let candidate_ids = match blocking_call(bridge, || store.find_named_scratch(intended_path)) {
         Ok(OpOutcome::Ids(ids)) => ids,
         Ok(_) => {
@@ -337,8 +335,8 @@ fn find_named_draft(
 
     for db_id in candidate_ids {
         match blocking_call(bridge, || store.reconstruct_scratch(rune_db::DocId(db_id))) {
-            Ok(OpOutcome::Reconstructed(Some(recovered))) => {
-                return Ok(Some((db_id, recovered)));
+            Ok(OpOutcome::Reconstructed(Some(recovery))) => {
+                return Ok(Some(ScratchDoc { db_id, recovery }));
             }
             Ok(OpOutcome::Reconstructed(None)) => {}
             Ok(_) => {

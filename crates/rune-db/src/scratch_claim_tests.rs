@@ -59,16 +59,28 @@ fn a_draft_recovered_by_one_live_session_is_not_recovered_by_another() {
     let first = session_with_pid(&conn, ALIVE_PID);
     let second = session_with_pid(&conn, ALIVE_PID);
 
-    let recovered = reconstruct_scratch(&mut conn, &only_alive_pid_is_alive, first, doc_id)
-        .expect("first reconstruct_scratch");
+    let recovered = reconstruct_scratch(
+        &mut conn,
+        &only_alive_pid_is_alive,
+        first,
+        doc_id,
+        SystemTime::now(),
+    )
+    .expect("first reconstruct_scratch");
     assert_eq!(
-        recovered.map(|r| r.content).as_deref(),
+        recovered.map(|r| r.recovered.content).as_deref(),
         Some("typed before the crash"),
         "test setup: a dead author's draft is recoverable"
     );
 
-    let stolen = reconstruct_scratch(&mut conn, &only_alive_pid_is_alive, second, doc_id)
-        .expect("second reconstruct_scratch");
+    let stolen = reconstruct_scratch(
+        &mut conn,
+        &only_alive_pid_is_alive,
+        second,
+        doc_id,
+        SystemTime::now(),
+    )
+    .expect("second reconstruct_scratch");
     assert_eq!(
         stolen, None,
         "the draft now belongs to a live session, which must never share it"
@@ -87,4 +99,37 @@ fn forgetting_a_draft_that_another_live_session_typed_into_keeps_it() {
         .expect("forget_scratch");
 
     assert_eq!(outcome, ForgetOutcome::ClaimedByLiveSession);
+}
+
+#[test]
+fn a_recovered_draft_brings_its_steps_and_leaves_none_with_the_dead_session() {
+    let mut conn = open();
+    let dead = session_with_pid(&conn, DEAD_PID);
+    let doc_id =
+        create_scratch_with_intent(&mut conn, dead, SystemTime::now(), None).expect("create");
+    type_into(&mut conn, dead, doc_id, "one");
+    type_into(&mut conn, dead, doc_id, " two");
+    let recoverer = session_with_pid(&conn, ALIVE_PID);
+
+    let recovery = reconstruct_scratch(
+        &mut conn,
+        &only_alive_pid_is_alive,
+        recoverer,
+        doc_id,
+        SystemTime::now(),
+    )
+    .expect("reconstruct_scratch")
+    .expect("a dead author's draft is recoverable");
+
+    let lineage = recovery.history.expect("an intact lineage moves along");
+    assert_eq!(lineage.done.len(), 2);
+    assert!(recovery.history_losses.is_empty());
+    let left_with_dead: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM events WHERE doc_id=?1 AND session_id=?2",
+            rusqlite::params![doc_id, dead],
+            |r| r.get(0),
+        )
+        .expect("count events");
+    assert_eq!(left_with_dead, 0);
 }

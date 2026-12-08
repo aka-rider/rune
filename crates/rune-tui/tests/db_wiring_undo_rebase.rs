@@ -313,7 +313,18 @@ fn launch_adopted_draft_keeps_edits_and_undo_recoverable() {
     app.active_doc_mut().viewport.set_size(80, 23);
     app.sync_view();
 
-    rune_tui::db_ack::adopt_scratch_doc(&mut app, id, row_id, "recovered draft", &[]);
+    rune_tui::db_ack::adopt_scratch_doc(
+        &mut app,
+        id,
+        row_id,
+        &rune_db::ScratchRecovery {
+            recovered: rune_db::Recovered {
+                content: "recovered draft".to_string(),
+                cursors: Vec::new(),
+            },
+            ..rune_db::ScratchRecovery::default()
+        },
+    );
     assert_eq!(app.doc(id).unwrap().buffer().content(), "recovered draft");
 
     send(&mut app, plain(KeyCode::End));
@@ -342,7 +353,7 @@ fn launch_adopted_draft_keeps_edits_and_undo_recoverable() {
             result: OpOutcome::Reconstructed(content),
             ..
         } => assert_eq!(
-            content.map(|r| r.content).as_deref(),
+            content.map(|r| r.recovered.content).as_deref(),
             Some("recovered draft"),
             "the scratch row must reconstruct the undone-to buffer"
         ),

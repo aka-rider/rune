@@ -134,20 +134,31 @@ pub fn adopt_load(
     }
 }
 
+fn doc_db_for(
+    row_id: i64,
+    publish: PublishMode,
+    history: &rune_db::Lineage,
+    mode: BindMode,
+) -> DocDb {
+    let mut doc_db = DocDb::new(row_id, publish, history.position_seq());
+    if matches!(mode, BindMode::Seeded { .. }) {
+        doc_db.token_origin = rune_db::TokenOrigin::from_lineage(history);
+    }
+    doc_db
+}
+
 fn install_doc_db(
     app: &mut App,
     id: DocumentId,
     load_result: &LoadResult,
     mode: BindMode,
 ) -> Vec<Step> {
-    let mut doc_db = DocDb::new(
+    let doc_db = doc_db_for(
         load_result.doc_id.0,
         PublishMode::OverwriteExisting,
-        load_result.history.position_seq(),
+        &load_result.history,
+        mode,
     );
-    if matches!(mode, BindMode::Seeded { .. }) {
-        doc_db.token_origin = rune_db::TokenOrigin::from_lineage(&load_result.history);
-    }
     bind_document_row(app, id, doc_db, &load_result.recovered.content, mode)
 }
 
@@ -374,16 +385,29 @@ pub fn handle_create_scratch_ack(app: &mut App, id: DocumentId, row_id: i64) {
 }
 
 pub fn bind_scratch_doc(app: &mut App, id: DocumentId, row_id: i64) {
-    if app.doc(id).is_none() {
-        return;
-    }
-    let pending = bind_document_row(
+    bind_scratch_row(
         app,
         id,
-        DocDb::new(row_id, PublishMode::CreateOnly, rune_db::Seq(0)),
+        row_id,
+        &rune_db::Lineage::default(),
         "",
         BindMode::Restarted,
     );
+}
+
+fn bind_scratch_row(
+    app: &mut App,
+    id: DocumentId,
+    row_id: i64,
+    history: &rune_db::Lineage,
+    row_content: &str,
+    mode: BindMode,
+) {
+    if app.doc(id).is_none() {
+        return;
+    }
+    let doc_db = doc_db_for(row_id, PublishMode::CreateOnly, history, mode);
+    let pending = bind_document_row(app, id, doc_db, row_content, mode);
     app.install_or_join_file_binding(row_id, None);
     crate::db_enqueue::replay_pending(app, id, pending);
 }
@@ -392,28 +416,9 @@ pub fn adopt_scratch_doc(
     app: &mut App,
     id: DocumentId,
     row_id: i64,
-    recovered: &str,
-    journaled_cursors: &[rune_core::cursor::Cursor],
+    recovery: &rune_db::ScratchRecovery,
 ) {
-    // Hydrated BEFORE binding: adopting after would land the recovered
-    // content outside the row's lineage, and the first edit would journal
-    // coordinates the row cannot replay.
-    if !recovered.is_empty()
-        && let Some(doc) = app.doc_mut(id)
-    {
-        let disk_content = doc.buffer().content().to_string();
-        if let crate::document::Hydration::Refused(reason) =
-            doc.hydrate(&disk_content, recovered, journaled_cursors)
-        {
-            messages::error(app, format!("crash recovery: {reason}"));
-        }
-    }
-    bind_scratch_doc(app, id, row_id);
-}
-
-pub fn bind_named_draft_row(app: &mut App, id: DocumentId, doc_db: DocDb, row_content: &str) {
-    let pending = bind_document_row(app, id, doc_db, row_content, BindMode::Restarted);
-    crate::db_enqueue::replay_pending(app, id, pending);
+    history::adopt_scratch(app, id, row_id, recovery);
 }
 
 #[cfg(test)]

@@ -48,14 +48,33 @@ pub(crate) fn adopt_dead_lineage(
             }
             Err(e) => return Err(e),
         };
-        let replay = history::replay(tx, dead, doc_id, &shown)?;
-        if let Some(loss) = replay.loss {
-            return Ok(Adoption::Lost(loss));
-        }
-        transfer(tx, dead, session_id, doc_id)?;
-        history::trim_to_cap(tx, session_id, doc_id, &replay, now)?;
-        Ok(Adoption::Adopted)
+        Ok(
+            match take_over_lineage(tx, dead, session_id, doc_id, &shown, now)? {
+                Some(loss) => Adoption::Lost(loss),
+                None => Adoption::Adopted,
+            },
+        )
     })
+}
+
+/// Moves `dead`'s lineage for `doc_id` onto `to`, trimmed to the history
+/// cap, after proving it replays to `shown`. `Some(loss)` means the stored
+/// history is damaged and nothing moved.
+pub(crate) fn take_over_lineage(
+    tx: &Transaction<'_>,
+    dead: SessionId,
+    to: SessionId,
+    doc_id: DocId,
+    shown: &str,
+    now: SystemTime,
+) -> Result<Option<HistoryLoss>, Error> {
+    let replay = history::replay(tx, dead, doc_id, shown)?;
+    if let Some(loss) = replay.loss {
+        return Ok(Some(loss));
+    }
+    transfer(tx, dead, to, doc_id)?;
+    history::trim_to_cap(tx, to, doc_id, &replay, now)?;
+    Ok(None)
 }
 
 fn transfer(

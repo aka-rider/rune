@@ -11,7 +11,6 @@ fn notes_launch(home: &Path) -> Launch {
 }
 
 #[test]
-#[ignore = "repro H5: a recovered draft has no undo lineage"]
 fn a_draft_relaunched_after_quit_undoes_its_edits_step_by_step() {
     let home = ScratchHome::new("draft-undo");
     let mut run = Launch::bare(&home.0);
@@ -24,6 +23,41 @@ fn a_draft_relaunched_after_quit_undoes_its_edits_step_by_step() {
     run.undo();
 
     assert_eq!(run.active_text(), "one two");
+}
+
+#[test]
+fn a_relaunched_draft_walks_back_and_forth_through_its_undo_history() {
+    let home = ScratchHome::new("draft-undo-redo");
+    let mut run = Launch::bare(&home.0);
+    run.type_text("one");
+    run.type_text(" two");
+    run.type_text(" three");
+
+    run.relaunch();
+    run.undo();
+    run.undo();
+    assert_eq!(run.active_text(), "one");
+    run.redo();
+    assert_eq!(run.active_text(), "one two");
+    run.redo();
+    assert_eq!(run.active_text(), "one two three");
+}
+
+#[test]
+fn a_draft_relaunched_twice_keeps_its_history_and_extends_it() {
+    let home = ScratchHome::new("draft-undo-twice");
+    let mut run = Launch::bare(&home.0);
+    run.type_text("one");
+    run.type_text(" two");
+
+    run.relaunch();
+    run.type_text(" three");
+    run.relaunch();
+    assert_eq!(run.active_text(), "one two three");
+    run.undo();
+    assert_eq!(run.active_text(), "one two");
+    run.undo();
+    assert_eq!(run.active_text(), "one");
 }
 
 #[test]

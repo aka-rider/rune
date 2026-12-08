@@ -12,15 +12,24 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::Error;
 use crate::doc_kind::DocKind;
+use crate::history::{HistoryLoss, Lineage, read_lineage};
 use crate::ids::{DocId, SessionId};
 use crate::inherit::{is_session_alive, most_recent_session_for_doc};
 use crate::journal_append::claim_document;
 use crate::retry;
 use crate::session::format_rfc3339_nanos;
 use crate::snapshot::Recovered;
+use crate::succession::take_over_lineage;
 
 pub fn is_blank(content: &str) -> bool {
     content.trim().is_empty()
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ScratchRecovery {
+    pub recovered: Recovered,
+    pub history: Option<Lineage>,
+    pub history_losses: Vec<HistoryLoss>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -191,31 +200,13 @@ pub fn recoverable_scratch(conn: &Connection, exclude_id: i64) -> Result<Vec<i64
     Ok(ids)
 }
 
-/// Reconstructs `doc_id`'s content across a session boundary — the
-/// untitled-document counterpart to `load.rs`'s cross-session disk
-/// inheritance. Composed from [`most_recent_session_for_doc`] (whose session
-/// authored the newest row for `doc_id`), [`is_session_alive`] (a still-live
-/// session's private, unsaved draft stays private), and
-/// [`crate::snapshot::recover_document`] (that session's own reconstruction).
-/// This omits a "this session already has its own history" branch: every
-/// `doc_id` this is called with is one the CURRENT session has never itself
-/// touched (a freshly recovered scratch row at launch), so that branch can
-/// never apply here.
-///
-/// A successful reconstruction claims `doc_id` for `session_id` in the same
-/// transaction that re-checks no other live session holds it, so two live
-/// sessions can never both recover one draft.
-///
-/// `None` covers "nothing recorded for this doc, ever", "the most recent
-/// other session is still alive", and "another live session holds it" alike
-/// — the caller (bootstrap) skips offering the tab in each case, exactly as
-/// it would for a genuinely-new scratch.
 pub fn reconstruct_scratch(
     conn: &mut Connection,
     liveness_check: &dyn Fn(i64, &str) -> bool,
     session_id: SessionId,
     doc_id: DocId,
-) -> Result<Option<Recovered>, Error> {
+    now: SystemTime,
+) -> Result<Option<ScratchRecovery>, Error> {
     let other_session_id = retry::with_retry(conn, |tx| most_recent_session_for_doc(tx, doc_id))?;
     let Some(other_session_id) = other_session_id else {
         return Ok(None);
@@ -235,8 +226,28 @@ pub fn reconstruct_scratch(
             return Ok(None);
         }
         let recovered = crate::snapshot::recover_document(tx, other_session_id, doc_id)?;
+        let declined = take_over_lineage(
+            tx,
+            other_session_id,
+            session_id,
+            doc_id,
+            &recovered.content,
+            now,
+        )?;
         claim_document(tx, session_id, doc_id)?;
-        Ok(Some(recovered))
+        let (history, history_losses) = match declined {
+            Some(loss) => (None, vec![loss]),
+            None => {
+                let (lineage, loss) =
+                    read_lineage(tx, session_id, doc_id, &recovered.content, now)?;
+                (Some(lineage), loss.into_iter().collect())
+            }
+        };
+        Ok(Some(ScratchRecovery {
+            recovered,
+            history,
+            history_losses,
+        }))
     })
 }
 

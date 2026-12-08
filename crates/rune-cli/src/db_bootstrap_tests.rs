@@ -157,7 +157,7 @@ fn bootstrap_untitled_db_drops_a_whitespace_only_dead_session_draft() {
         "bootstrap must always leave the user with exactly one draft, minting a fresh empty one once the whitespace-only row is dropped"
     );
     assert!(
-        result.scratch_docs[0].recovered.content.is_empty(),
+        result.scratch_docs[0].recovery.recovered.content.is_empty(),
         "the whitespace-only draft must never resurrect as if it carried real content"
     );
 
@@ -215,7 +215,10 @@ fn bootstrap_untitled_db_keeps_the_draft_with_words_and_drops_the_emptied_one() 
         "only the draft with real words must be offered back"
     );
     assert_eq!(result.scratch_docs[0].db_id, kept_id);
-    assert_eq!(result.scratch_docs[0].recovered.content, "real text");
+    assert_eq!(
+        result.scratch_docs[0].recovery.recovered.content,
+        "real text"
+    );
 
     let (bridge2, store2) = open_store_at(&home.0);
     let reconstruct_op = store2
@@ -288,18 +291,12 @@ fn bootstrap_new_file_offers_back_a_whitespace_only_named_draft() {
     let vfs: Arc<dyn Vfs + Send + Sync> = Arc::new(Mem::new());
     let result = bootstrap_new_file(vfs, intended_path, Some(&home.0));
 
-    let doc_db = result.doc_db.expect("a scratch row must still be bound");
+    let draft = result.draft.expect("a scratch row must still be bound");
     assert_eq!(
-        doc_db.db_id, old_db_id,
+        draft.db_id, old_db_id,
         "the crashed session's whitespace-only draft is backed by a real snapshot and must be inherited, never orphaned under a fresh row"
     );
-    assert_eq!(
-        result
-            .recovered_content
-            .expect("the journaled whitespace must be offered back as recovered_content")
-            .content,
-        "   "
-    );
+    assert_eq!(draft.recovery.recovered.content, "   ");
 }
 
 #[test]
@@ -326,13 +323,13 @@ fn bootstrap_new_file_never_resurrects_a_named_row_with_no_journaled_history() {
     let vfs: Arc<dyn Vfs + Send + Sync> = Arc::new(Mem::new());
     let result = bootstrap_new_file(vfs, intended_path, Some(&home.0));
 
-    let doc_db = result.doc_db.expect("a scratch row must still be bound");
+    let draft = result.draft.expect("a scratch row must still be bound");
     assert_ne!(
-        doc_db.db_id, old_db_id,
+        draft.db_id, old_db_id,
         "a never-edited named scratch row must never be inherited as if it carried real content"
     );
     assert!(
-        result.recovered_content.is_none(),
+        draft.recovery.recovered.content.is_empty(),
         "a fresh named scratch row has no journaled content to offer back"
     );
 }

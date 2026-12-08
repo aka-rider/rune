@@ -445,6 +445,7 @@ impl Store {
             liveness_check,
             session_id: self.session_id,
             doc_id,
+            now: self.now(),
         })
     }
 

@@ -49,10 +49,16 @@ fn scratch_with_history_from_a_dead_session_is_recoverable_and_reconstructs() {
     let ids = recoverable_scratch(&conn, this_session.0).expect("recoverable_scratch");
     assert_eq!(ids, vec![doc_id.0], "the dead session's draft must surface");
 
-    let reconstructed = reconstruct_scratch(&mut conn, &always_dead, this_session, doc_id)
-        .expect("reconstruct_scratch");
+    let reconstructed = reconstruct_scratch(
+        &mut conn,
+        &always_dead,
+        this_session,
+        doc_id,
+        SystemTime::now(),
+    )
+    .expect("reconstruct_scratch");
     assert_eq!(
-        reconstructed.map(|r| r.content).as_deref(),
+        reconstructed.map(|r| r.recovered.content).as_deref(),
         Some("unsaved draft")
     );
 }
@@ -228,8 +234,14 @@ fn reconstruct_scratch_finds_nothing_for_a_still_alive_session() {
         tx.commit().expect("commit");
     }
 
-    let reconstructed = reconstruct_scratch(&mut conn, &always_alive, session_id, doc_id)
-        .expect("reconstruct_scratch");
+    let reconstructed = reconstruct_scratch(
+        &mut conn,
+        &always_alive,
+        session_id,
+        doc_id,
+        SystemTime::now(),
+    )
+    .expect("reconstruct_scratch");
     assert_eq!(reconstructed, None);
 }
 
@@ -239,8 +251,14 @@ fn reconstruct_scratch_finds_nothing_for_a_brand_new_scratch() {
     let session_id = crate::session::establish_session(&conn, SystemTime::now()).expect("session");
     let doc_id = create_scratch_with_intent(&mut conn, session_id, SystemTime::now(), None)
         .expect("create scratch");
-    let reconstructed = reconstruct_scratch(&mut conn, &always_dead, session_id, doc_id)
-        .expect("reconstruct_scratch");
+    let reconstructed = reconstruct_scratch(
+        &mut conn,
+        &always_dead,
+        session_id,
+        doc_id,
+        SystemTime::now(),
+    )
+    .expect("reconstruct_scratch");
     assert_eq!(reconstructed, None);
 }
 
@@ -277,10 +295,16 @@ fn find_named_scratch_surfaces_a_dead_sessions_named_draft() {
 
     let recoverer =
         crate::session::establish_session(&conn, SystemTime::now()).expect("recoverer session");
-    let reconstructed = reconstruct_scratch(&mut conn, &always_dead, recoverer, doc_id)
-        .expect("reconstruct_scratch")
-        .expect("must reconstruct the dead session's typed content");
-    assert_eq!(reconstructed.content, "typed before the crash");
+    let reconstructed = reconstruct_scratch(
+        &mut conn,
+        &always_dead,
+        recoverer,
+        doc_id,
+        SystemTime::now(),
+    )
+    .expect("reconstruct_scratch")
+    .expect("must reconstruct the dead session's typed content");
+    assert_eq!(reconstructed.recovered.content, "typed before the crash");
 }
 
 #[test]
@@ -346,8 +370,14 @@ fn find_named_scratch_lists_a_live_sessions_row_but_reconstruct_refuses_to_steal
     let ids = find_named_scratch(&conn, "/vault/notes.md").expect("find_named_scratch");
     assert_eq!(ids, vec![doc_id.0]);
 
-    let reconstructed = reconstruct_scratch(&mut conn, &always_alive, live_session, doc_id)
-        .expect("reconstruct_scratch");
+    let reconstructed = reconstruct_scratch(
+        &mut conn,
+        &always_alive,
+        live_session,
+        doc_id,
+        SystemTime::now(),
+    )
+    .expect("reconstruct_scratch");
     assert_eq!(
         reconstructed, None,
         "a live session's own unsaved draft must never be handed to a concurrent launch"
@@ -398,8 +428,14 @@ fn reconstruct_scratch_refuses_an_empty_draft_when_the_candidates_footprint_has_
 
     let recoverer =
         crate::session::establish_session(&conn, SystemTime::now()).expect("recoverer session");
-    let reconstructed = reconstruct_scratch(&mut conn, &always_dead, recoverer, doc_id)
-        .expect("reconstruct_scratch");
+    let reconstructed = reconstruct_scratch(
+        &mut conn,
+        &always_dead,
+        recoverer,
+        doc_id,
+        SystemTime::now(),
+    )
+    .expect("reconstruct_scratch");
     assert_eq!(
         reconstructed, None,
         "a candidate whose footprint vanished must never surface as an empty draft"

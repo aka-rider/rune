@@ -16,7 +16,7 @@ use crate::materialize::{MatResult, MaterializeOutcome, MaterializePrep, Materia
 use crate::merge_prep::MergePrepResult;
 use crate::observation::Observation;
 use crate::rename::RenameOutcome;
-use crate::snapshot::Recovered;
+use crate::scratch::ScratchRecovery;
 use crate::store::LivenessCheckFn;
 use crate::sync::SyncState;
 use crate::token_state::TokenOrigin;
@@ -296,6 +296,7 @@ pub(crate) enum OpKind {
         liveness_check: LivenessCheckFn,
         session_id: SessionId,
         doc_id: DocId,
+        now: SystemTime,
     },
     ForgetScratch {
         session_id: SessionId,
@@ -382,7 +383,7 @@ pub enum OpOutcome {
     Rename(Box<RenameOutcome>),
     /// `RecoverableScratch`'s candidate `documents.id`s, newest first.
     Ids(Vec<i64>),
-    Reconstructed(Option<Recovered>),
+    Reconstructed(Option<ScratchRecovery>),
     Forget(crate::scratch::ForgetOutcome),
 }
 

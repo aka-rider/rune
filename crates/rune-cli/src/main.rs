@@ -284,33 +284,9 @@ fn apply_db_bootstrap(
         let issued_version = app.doc(first_doc_id).map(|doc| doc.buffer().version());
         rune_tui::db_ack::adopt_load(app, first_doc_id, *load, issued_version);
     }
-    if let Some(doc_db) = db_bootstrap.doc_db {
-        bind_named_draft(app, first_doc_id, doc_db, db_bootstrap.recovered_content);
+    if let Some(draft) = db_bootstrap.draft {
+        rune_tui::db_ack::adopt_scratch_doc(app, first_doc_id, draft.db_id, &draft.recovery);
     }
-}
-
-/// Hydrated BEFORE binding — the bind chokepoint compares the buffer against
-/// what the row reconstructs to, so the adoption must already be in the
-/// buffer when the mapping and any re-base are derived.
-fn bind_named_draft(
-    app: &mut AppGuard,
-    id: rune_tui::document::DocumentId,
-    doc_db: rune_tui::db::DocDb,
-    recovered: Option<rune_db::Recovered>,
-) {
-    let mut row_content = String::new();
-    if let Some(recovered) = recovered {
-        let disk_content = app.active_doc_mut().buffer().content().to_string();
-        if let rune_tui::document::Hydration::Refused(reason) =
-            app.active_doc_mut()
-                .hydrate(&disk_content, &recovered.content, &recovered.cursors)
-        {
-            rune_tui::messages::error(app, format!("crash recovery: {reason}"));
-        }
-        row_content = recovered.content;
-    }
-    app.install_or_join_file_binding(doc_db.db_id, None);
-    rune_tui::db_ack::bind_named_draft_row(app, id, doc_db, &row_content);
 }
 
 /// Extracts a human-readable message from a `catch_unwind` payload. `panic!`
