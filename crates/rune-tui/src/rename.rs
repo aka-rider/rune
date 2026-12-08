@@ -71,6 +71,26 @@ impl RenameState {
         }
     }
 
+    pub(crate) fn pending_on_cmd(&self) -> Option<&ResolvedPath> {
+        match self {
+            RenameState::Committing {
+                to,
+                ticket: Ticket::Cmd(_),
+                ..
+            }
+            | RenameState::Capturing {
+                to,
+                ticket: Ticket::Cmd(_),
+                ..
+            } => Some(to),
+            RenameState::Committing { .. }
+            | RenameState::Capturing { .. }
+            | RenameState::Idle
+            | RenameState::Collision { .. }
+            | RenameState::AwaitingBind { .. } => None,
+        }
+    }
+
     pub(crate) fn doc(&self) -> Option<DocumentId> {
         match self {
             RenameState::Committing { doc, .. }

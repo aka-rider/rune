@@ -48,11 +48,12 @@ pub(crate) fn route(
 }
 
 pub(crate) fn write_landed(app: &mut App, id: DocumentId, token: rune_db::BindingToken) {
-    if let Some(doc_db) = app
+    let healed = app
         .doc_mut(id)
         .and_then(crate::document::Document::doc_db_mut)
-    {
-        doc_db.write_landed(token);
+        .is_some_and(|doc_db| doc_db.write_landed(token));
+    if healed {
+        messages::supersede(app, messages::MessageKey::JournalLag(id));
     }
 }
 
@@ -95,9 +96,11 @@ fn journal_write_failed(
     }
     let first_failure = doc_db.journal == JournalSync::InSync;
     doc_db.journal = JournalSync::NeedsBridge;
+    doc_db.lag_reason = Some(failure.message.clone());
     if first_failure {
-        messages::error(
+        messages::error_keyed(
             app,
+            messages::MessageKey::JournalLag(id),
             format!(
                 "{name}: recovery could not record your last change ({failure}); it retries on your next edit"
             ),

@@ -199,6 +199,7 @@ pub enum Msg {
         results: Vec<crate::projectsearch::query::FileHit>,
         truncated: bool,
     },
+    PublishThreadExited,
     Quit,
 }
 
@@ -238,7 +239,9 @@ pub use preview_cmd::{MAX_PREVIEW_BYTES, read_preview_cmd};
 
 mod bootstrap;
 mod exit_settle;
-pub use exit_settle::join_save_handles;
+pub use exit_settle::{settle_exit, shutdown_store, stderr_report};
+mod publish_threads;
+pub use publish_threads::PublishThreads;
 mod hangup;
 pub use hangup::forward_hangups;
 mod pool;

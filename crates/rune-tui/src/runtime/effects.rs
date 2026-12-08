@@ -1,11 +1,10 @@
 use std::io;
 use std::sync::mpsc;
-use std::thread;
 
 use super::pool::Pool;
 use super::transmit_queue::TransmitQueue;
-use super::{Cmd, Msg, spawn_cmd};
-use crate::term::Guard;
+use super::{Cmd, Msg, PublishThreads, spawn_cmd};
+use crate::term::{Guard, Screen};
 
 pub enum Outbound {
     Raw(Vec<u8>),
@@ -64,14 +63,14 @@ impl RedrawLatch {
     }
 }
 
-pub(crate) struct Sink {
-    pub guard: Guard,
+pub(crate) struct Sink<S: Screen = Guard> {
+    pub guard: S,
     pub transmits: TransmitQueue,
     pub redraw: RedrawLatch,
     pub pool: Pool,
 }
 
-impl Sink {
+impl<S: Screen> Sink<S> {
     pub fn redraw_before_draw(&mut self) {
         if self.redraw.take() {
             self.guard.force_redraw();
@@ -79,12 +78,18 @@ impl Sink {
     }
 }
 
-pub(crate) fn discharge(
+pub(crate) fn discharge<S: Screen>(
     effects: &mut Effects,
-    sink: &mut Sink,
+    sink: &mut Sink<S>,
     tx: &mpsc::Sender<Msg>,
-    save_handles: &mut Vec<thread::JoinHandle<()>>,
+    publish_threads: &PublishThreads,
 ) -> io::Result<()> {
+    for cmd in effects.cmds.drain(..) {
+        spawn_cmd(cmd, tx.clone(), publish_threads, &sink.pool);
+    }
+    if effects.force_redraw {
+        sink.redraw.request();
+    }
     for out in effects.out.drain(..) {
         match out {
             Outbound::Raw(bytes) if !sink.transmits.is_pending() => {
@@ -94,18 +99,17 @@ pub(crate) fn discharge(
             Outbound::Transmit(transmit) => sink.transmits.push_image(transmit.into_chunks()),
         }
     }
-    for cmd in effects.cmds.drain(..) {
-        spawn_cmd(cmd, tx.clone(), save_handles, &sink.pool);
-    }
-    if effects.force_redraw {
-        sink.redraw.request();
-    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::RedrawLatch;
+    use std::sync::mpsc;
+
+    use super::{Effects, RedrawLatch, Sink, discharge};
+    use crate::runtime::pool::Pool;
+    use crate::runtime::{Cmd, Msg, PublishThreads, TransmitQueue};
+    use crate::term::DeadScreen;
 
     #[test]
     fn a_request_survives_every_turn_whose_frame_was_suppressed() {
@@ -126,5 +130,32 @@ mod tests {
     #[test]
     fn a_frame_nobody_asked_to_redraw_does_not_redraw() {
         assert!(!RedrawLatch::default().take());
+    }
+
+    #[test]
+    fn a_failed_terminal_write_still_spawns_the_commands_of_the_same_message() {
+        let (tx, _rx) = mpsc::channel();
+        let mut sink = Sink {
+            guard: DeadScreen,
+            transmits: TransmitQueue::default(),
+            redraw: RedrawLatch::default(),
+            pool: Pool::new(1, tx.clone()),
+        };
+        let mut effects = Effects::default();
+        effects.write(b"osc".to_vec());
+        effects.cmds.push(Cmd::save(|| {
+            Some(Msg::Posted {
+                severity: crate::messages::Severity::Info,
+                text: "published".to_string(),
+            })
+        }));
+        effects.force_redraw = true;
+        let publishers = PublishThreads::default();
+
+        let discharged = discharge(&mut effects, &mut sink, &tx, &publishers);
+
+        assert!(discharged.is_err());
+        assert_eq!(publishers.running(), 1);
+        assert!(sink.redraw.take());
     }
 }

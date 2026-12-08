@@ -51,10 +51,6 @@ impl Guard {
         Ok(guard)
     }
 
-    pub fn set_kitty(&mut self, kitty: bool) {
-        self.kitty = kitty;
-    }
-
     // Mouse mode 1002 reports press/release/drag but never plain hover;
     // mode 1003 would additionally flood an idle event loop with `Moved`
     // events this crate has no gesture for. `SGRMouse` (mode 1006) extends
@@ -74,8 +70,40 @@ impl Guard {
         let size = self.terminal.size()?;
         Ok((size.width, size.height))
     }
+}
 
-    pub fn window_size(&mut self) -> Option<(u16, u16, u16, u16)> {
+pub(crate) trait Screen {
+    fn write_raw(&mut self, bytes: &[u8]) -> io::Result<()>;
+    fn draw(&mut self, f: impl FnOnce(&mut ratatui::Frame)) -> io::Result<()>;
+    fn force_redraw(&mut self);
+    fn window_size(&mut self) -> Option<(u16, u16, u16, u16)>;
+    fn set_kitty(&mut self, kitty: bool);
+}
+
+impl Screen for Guard {
+    fn write_raw(&mut self, bytes: &[u8]) -> io::Result<()> {
+        let backend = self.terminal.backend_mut();
+        backend.write_all(bytes)?;
+        backend.flush()
+    }
+
+    fn draw(&mut self, f: impl FnOnce(&mut ratatui::Frame)) -> io::Result<()> {
+        self.terminal.draw(f)?;
+        Ok(())
+    }
+
+    // Forces every cell to be rewritten on the next draw: the escape hatch
+    // for the one case ratatui's "only repaint changed cells" diffing gets
+    // wrong — a retransmitted image whose placeholder cells are
+    // byte-identical to the previous frame's even though the terminal's
+    // pixels underneath just changed.
+    fn force_redraw(&mut self) {
+        if let Ok(size) = self.terminal.size() {
+            let _ = self.terminal.resize(ratatui::layout::Rect::from(size));
+        }
+    }
+
+    fn window_size(&mut self) -> Option<(u16, u16, u16, u16)> {
         let dims = self
             .terminal
             .backend_mut()
@@ -90,27 +118,38 @@ impl Guard {
         ))
     }
 
-    pub fn draw(&mut self, f: impl FnOnce(&mut ratatui::Frame)) -> io::Result<()> {
-        self.terminal.draw(f)?;
-        Ok(())
+    fn set_kitty(&mut self, kitty: bool) {
+        self.kitty = kitty;
+    }
+}
+
+#[cfg(test)]
+pub(crate) struct DeadScreen;
+
+#[cfg(test)]
+impl DeadScreen {
+    fn gone() -> io::Error {
+        io::Error::new(io::ErrorKind::BrokenPipe, "the terminal is gone")
+    }
+}
+
+#[cfg(test)]
+impl Screen for DeadScreen {
+    fn write_raw(&mut self, _bytes: &[u8]) -> io::Result<()> {
+        Err(DeadScreen::gone())
     }
 
-    // Forces every cell to be rewritten on the next draw: the escape hatch
-    // for the one case ratatui's "only repaint changed cells" diffing gets
-    // wrong — a retransmitted image whose placeholder cells are
-    // byte-identical to the previous frame's even though the terminal's
-    // pixels underneath just changed.
-    pub fn force_redraw(&mut self) {
-        if let Ok(size) = self.terminal.size() {
-            let _ = self.terminal.resize(ratatui::layout::Rect::from(size));
-        }
+    fn draw(&mut self, _f: impl FnOnce(&mut ratatui::Frame)) -> io::Result<()> {
+        Err(DeadScreen::gone())
     }
 
-    pub fn write_raw(&mut self, bytes: &[u8]) -> io::Result<()> {
-        let backend = self.terminal.backend_mut();
-        backend.write_all(bytes)?;
-        backend.flush()
+    fn force_redraw(&mut self) {}
+
+    fn window_size(&mut self) -> Option<(u16, u16, u16, u16)> {
+        None
     }
+
+    fn set_kitty(&mut self, _kitty: bool) {}
 }
 
 fn app_mode_bytes() -> String {

@@ -191,6 +191,7 @@ pub(crate) fn update_inner(app: &mut App, msg: Msg, effects: &mut Effects) {
             truncated,
         } => crate::find::project::handle_queried(app, generation, results, truncated, effects),
         Msg::KeyboardFlagsReport(flags) => handle_keyboard_flags_report(app, flags),
+        Msg::PublishThreadExited => {}
         Msg::Quit => {
             app.should_quit = true;
         }

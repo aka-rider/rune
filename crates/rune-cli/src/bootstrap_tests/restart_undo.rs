@@ -170,8 +170,8 @@ fn redoing_past_a_journal_rebase_raises_no_error_and_survives_relaunch() {
     assert_eq!(run.active_text(), "helloABCD");
     let errors = run.error_messages();
     assert!(
-        matches!(errors.as_slice(), [only] if only.contains("injected")),
-        "only the injected write failure may be reported: {errors:?}"
+        errors.is_empty(),
+        "the injected write failure was healed by the redo's bridge, so nothing stands reported: {errors:?}"
     );
 
     run.hangup();

@@ -396,3 +396,18 @@ That path skips the nextest profiles in `.config/nextest.toml`, including the `c
 ## rune-vfs `mem/mod.rs` is over the 500-line limit
 
 `crates/rune-vfs/src/mem/mod.rs` is 530 lines: the in-memory `Mem` filesystem (lines 1-400) and its `#[cfg(test)] mod tests` (lines 401-530). Split candidate: move the test module into `crates/rune-vfs/src/mem/tests.rs` and register it as `#[cfg(test)] mod tests;`, which leaves `mod.rs` near 400 lines.
+
+## An exit report that stderr cannot take is lost
+
+After a hangup the terminal is gone, so the exit report (`runtime::stderr_report`) cannot be written and
+it is dropped. The writer no longer panics on that (the old `eprintln!` aborted during unwind), but a
+lost report can hide that the next launch may restore older text. Fix: when the stderr write fails, store
+the report lines under one `ui_settings` key through the recovery store before it shuts down, and have
+the next launch post them as errors and delete the key. If the store itself is the failure, nothing can
+be persisted and the loss stays accepted.
+
+## A link-open failure that lands during quit is dropped
+
+`CmdKind::OpenExternal` runs on the pool and settle does not wait for it, so a failed `open` of a link clicked
+just before quit posts its warning after the loop has stopped reading. It changes no user data, which is why
+it is not waited on today. Fix: route it through `must_finish_before_exit` and add it to `Waiting`.

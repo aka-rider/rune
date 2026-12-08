@@ -1,6 +1,5 @@
 use std::io;
 use std::sync::mpsc;
-use std::thread;
 
 use rune_core::buffer::Buffer;
 use rune_core::cursor::CursorSet;
@@ -11,9 +10,9 @@ use super::pool::Pool;
 use super::transmit_queue::TransmitQueue;
 use crate::app::App;
 use crate::document::DocumentId;
-use crate::term::Guard;
+use crate::term::{Guard, Screen};
 
-use super::{Cmd, Effects, Msg};
+use super::{Cmd, Effects, Msg, PublishThreads};
 
 const LARGE_DOC_BOOTSTRAP_BYTES: usize = 1_048_576;
 
@@ -21,7 +20,7 @@ pub(crate) struct Bootstrap {
     pub sink: Sink,
     pub tx: mpsc::Sender<Msg>,
     pub rx: mpsc::Receiver<Msg>,
-    pub save_handles: Vec<thread::JoinHandle<()>>,
+    pub publish_threads: PublishThreads,
 }
 
 pub(crate) fn bootstrap(app: &mut App) -> io::Result<Bootstrap> {
@@ -52,7 +51,7 @@ pub(crate) fn bootstrap(app: &mut App) -> io::Result<Bootstrap> {
     }
 
     app.timers.attach(tx.clone());
-    let mut save_handles: Vec<thread::JoinHandle<()>> = Vec::new();
+    let publish_threads = PublishThreads::default();
 
     let (width, height) = sink.guard.size()?;
     super::apply(
@@ -60,7 +59,7 @@ pub(crate) fn bootstrap(app: &mut App) -> io::Result<Bootstrap> {
         Msg::Resize(width, height),
         &mut sink,
         &tx,
-        &mut save_handles,
+        &publish_threads,
     )?;
 
     crate::highlight::first_paint_highlight(app);
@@ -71,7 +70,7 @@ pub(crate) fn bootstrap(app: &mut App) -> io::Result<Bootstrap> {
         crate::graphics::schedule_image_decode(app, app.active, &mut effects);
         crate::explorer::ensure_loaded(app, &mut effects);
         crate::find::scope::load_cmd(app, &mut effects);
-        super::discharge(&mut effects, &mut sink, &tx, &mut save_handles)?;
+        super::discharge(&mut effects, &mut sink, &tx, &publish_threads)?;
     }
 
     if app.active_doc().buffer().content().len() < LARGE_DOC_BOOTSTRAP_BYTES {
@@ -79,7 +78,7 @@ pub(crate) fn bootstrap(app: &mut App) -> io::Result<Bootstrap> {
 
         let mut effects = Effects::default();
         crate::graphics::sync_embeds(app, app.active, &mut effects);
-        super::discharge(&mut effects, &mut sink, &tx, &mut save_handles)?;
+        super::discharge(&mut effects, &mut sink, &tx, &publish_threads)?;
     } else {
         app.relayout();
         crate::messages::info(app, "Preparing a large document for display…");
@@ -92,7 +91,7 @@ pub(crate) fn bootstrap(app: &mut App) -> io::Result<Bootstrap> {
             app.icons(),
             doc.kind,
         );
-        super::spawn_cmd(cmd, tx.clone(), &mut save_handles, &sink.pool);
+        super::spawn_cmd(cmd, tx.clone(), &publish_threads, &sink.pool);
     }
 
     sink.redraw_before_draw();
@@ -102,7 +101,7 @@ pub(crate) fn bootstrap(app: &mut App) -> io::Result<Bootstrap> {
         sink,
         tx,
         rx,
-        save_handles,
+        publish_threads,
     })
 }
 

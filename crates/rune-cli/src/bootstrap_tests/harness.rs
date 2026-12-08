@@ -200,6 +200,10 @@ impl Launch {
     }
 
     pub(super) fn hangup_reporting_store_errors(&mut self) -> Vec<String> {
+        self.hangup_showing_frames(&mut || {})
+    }
+
+    pub(super) fn hangup_showing_frames(&mut self, on_frame: &mut dyn FnMut()) -> Vec<String> {
         let posts_on_screen = rune_tui::messages::posts(self.app());
         let mut effects = std::mem::take(&mut self.effects);
         update(self.app(), Msg::Quit, &mut effects);
@@ -214,14 +218,15 @@ impl Launch {
             .as_ref()
             .expect("the store is open")
             .bridge
-            .attach(tx);
-        rune_tui::runtime::join_save_handles(app, &rx, &mut Vec::new());
-        let mut errors: Vec<String> = rune_tui::messages::errors_since(app, posts_on_screen)
-            .into_iter()
-            .map(String::from)
-            .collect();
-        drop(rx);
-        errors.extend(app.shutdown_store());
+            .attach(tx.clone());
+        let errors = rune_tui::runtime::settle_exit(
+            app,
+            rx,
+            &tx,
+            &rune_tui::runtime::PublishThreads::default(),
+            posts_on_screen,
+            &mut |_| on_frame(),
+        );
         self.app = None;
         errors
     }

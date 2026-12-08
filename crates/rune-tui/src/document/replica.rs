@@ -60,6 +60,10 @@ impl Replica {
         matches!(self, Replica::Binding { .. })
     }
 
+    pub(crate) fn is_binding_with_unjournaled_steps(&self) -> bool {
+        matches!(self, Replica::Binding { pending, .. } if !pending.is_empty())
+    }
+
     pub(crate) fn record_edit(&mut self, step: Step) {
         if let Replica::Binding { pending, .. } = self {
             pending.push(PendingStep::Edit(step));

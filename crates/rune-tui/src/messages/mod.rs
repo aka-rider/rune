@@ -12,7 +12,7 @@ use crate::app::App;
 use crate::commands::clipboard::{extract_copy_text, write_to_clipboard_or_report};
 use crate::commands::mouse::{WHEEL_ROWS, extend_drag_cursor, place_click_cursor};
 use crate::commands::mouse_hit::hit_test;
-use crate::document::{Document, ReadOnly};
+use crate::document::{Document, DocumentId, ReadOnly};
 use crate::focus::{self, FocusTarget};
 use crate::keymap::{Command, KeyCode, KeyInput};
 use crate::pane::Pane;
@@ -52,11 +52,18 @@ impl Severity {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MessageKey {
+    JournalLag(DocumentId),
+}
+
 pub struct Message {
     pub severity: Severity,
     pub text: String,
     pub count: NonZeroUsize,
     posted: u64,
+    key: Option<MessageKey>,
+    superseded: bool,
 }
 
 pub struct MessageLog {
@@ -94,16 +101,33 @@ impl Default for MessageLog {
     }
 }
 
-fn is_newest(app: &App, severity: Severity, sanitized: &str) -> bool {
-    newest(app).is_some_and(|m| m.severity == severity && m.text == sanitized)
+fn is_newest(app: &App, severity: Severity, sanitized: &str, key: Option<MessageKey>) -> bool {
+    newest(app).is_some_and(|m| m.severity == severity && m.text == sanitized && m.key == key)
 }
 
 pub fn post(app: &mut App, severity: Severity, text: impl Into<String>) {
+    post_keyed(app, severity, text, None);
+}
+
+pub fn error_keyed(app: &mut App, key: MessageKey, text: impl Into<String>) {
+    post_keyed(app, Severity::Error, text, Some(key));
+}
+
+pub fn supersede(app: &mut App, key: MessageKey) {
+    for message in &mut app.messages.entries {
+        if message.key == Some(key) {
+            message.superseded = true;
+        }
+    }
+}
+
+fn post_keyed(app: &mut App, severity: Severity, text: impl Into<String>, key: Option<MessageKey>) {
     let text = sanitize(&text.into());
-    if is_newest(app, severity, &text) {
+    if is_newest(app, severity, &text, key) {
         if let Some(newest) = app.messages.entries.last_mut() {
             newest.count = newest.count.saturating_add(1);
             newest.posted = app.messages.posts.wrapping_add(1);
+            newest.superseded = false;
         }
     } else {
         app.messages.entries.push(Message {
@@ -111,6 +135,8 @@ pub fn post(app: &mut App, severity: Severity, text: impl Into<String>) {
             text,
             count: NonZeroUsize::MIN,
             posted: app.messages.posts.wrapping_add(1),
+            key,
+            superseded: false,
         });
         if app.messages.entries.len() > MAX_ENTRIES {
             let overflow = app.messages.entries.len() - MAX_ENTRIES;
@@ -189,7 +215,7 @@ pub fn posts(app: &App) -> u64 {
 pub fn errors_since(app: &App, posts_mark: u64) -> Vec<&str> {
     log(app)
         .iter()
-        .filter(|m| m.severity == Severity::Error && m.posted > posts_mark)
+        .filter(|m| m.severity == Severity::Error && !m.superseded && m.posted > posts_mark)
         .map(|m| m.text.as_str())
         .collect()
 }

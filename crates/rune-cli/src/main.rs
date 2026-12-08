@@ -102,7 +102,7 @@ fn launch(
     match result {
         Ok(Ok(())) => ExitCode::SUCCESS,
         Ok(Err(e)) => {
-            eprintln!("rune: {e}");
+            rune_tui::runtime::stderr_report(&e.to_string());
             ExitCode::from(exit_code::SOFTWARE)
         }
         Err(payload) => {
@@ -114,10 +114,10 @@ fn launch(
             // restore-to-main-screen right after effectively erased it from
             // view. Print the payload again now, after restoration, so the
             // user actually sees why the process is exiting.
-            eprintln!(
-                "rune: internal error (recovered): {}",
+            rune_tui::runtime::stderr_report(&format!(
+                "internal error (recovered): {}",
                 panic_message(payload)
-            );
+            ));
             ExitCode::from(exit_code::SOFTWARE)
         }
     }
@@ -143,16 +143,10 @@ impl DerefMut for AppGuard {
     }
 }
 
-impl AppGuard {
-    fn shutdown_store(&mut self) -> Vec<String> {
-        self.0.db.take().map_or_default(rune_tui::db::Db::shutdown)
-    }
-}
-
 impl Drop for AppGuard {
     fn drop(&mut self) {
-        for error in self.shutdown_store() {
-            eprintln!("rune: recovery store: {error}");
+        for error in rune_tui::runtime::shutdown_store(&mut self.0) {
+            rune_tui::runtime::stderr_report(&error);
         }
     }
 }

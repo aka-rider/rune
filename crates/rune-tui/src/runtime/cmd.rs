@@ -18,6 +18,12 @@ pub enum CmdKind {
     ProjectQuery,
 }
 
+impl CmdKind {
+    pub(crate) fn must_finish_before_exit(self) -> bool {
+        matches!(self, CmdKind::Save | CmdKind::Rename | CmdKind::Trash)
+    }
+}
+
 pub struct Cmd {
     kind: CmdKind,
     run: Box<dyn FnOnce() -> Option<Msg> + Send + 'static>,

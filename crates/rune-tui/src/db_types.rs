@@ -33,6 +33,7 @@ pub struct DocDb {
     pub(crate) synced_content: String,
     pub(crate) pending_rebase: Option<rune_core::undo::Step>,
     pub(crate) journal: JournalSync,
+    pub(crate) lag_reason: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,6 +91,7 @@ impl DocDb {
             synced_content: String::new(),
             pending_rebase: None,
             journal: JournalSync::InSync,
+            lag_reason: None,
         }
     }
 
@@ -97,10 +99,13 @@ impl DocDb {
         self.last_known_seq = self.last_known_seq.max(seq);
     }
 
-    pub(crate) fn write_landed(&mut self, token: BindingToken) {
-        if self.journal == JournalSync::BridgeSent && token == self.token {
+    pub(crate) fn write_landed(&mut self, token: BindingToken) -> bool {
+        let healed = self.journal == JournalSync::BridgeSent && token == self.token;
+        if healed {
             self.journal = JournalSync::InSync;
+            self.lag_reason = None;
         }
+        healed
     }
 }
 

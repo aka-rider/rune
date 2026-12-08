@@ -23,7 +23,7 @@ pub(crate) use decode_cmd::{
 pub(crate) use embed::{handle_embed_decoded, handle_embed_encoded, reload_embeds, sync_embeds};
 pub(crate) use resize_refit::refit_on_resize;
 
-pub(crate) fn redetect(app: &mut crate::app::App, guard: &mut crate::term::Guard) {
+pub(crate) fn redetect(app: &mut crate::app::App, guard: &mut impl crate::term::Screen) {
     app.graphics = detect(&ProcessEnv, guard.window_size());
     guard.set_kitty(app.graphics.kitty);
 }

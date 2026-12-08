@@ -78,7 +78,7 @@ fn a_hangup_heals_a_lagging_journal_so_relaunch_shows_the_text_on_screen() {
 }
 
 #[test]
-fn a_heal_that_fails_at_quit_reaches_the_user() {
+fn a_heal_that_fails_at_quit_names_the_document_and_the_reason() {
     let home = ScratchHome::new("hangup-heal-fails");
     let mut run = Launch::bare(&home.0);
     run.type_text("first");
@@ -88,31 +88,40 @@ fn a_heal_that_fails_at_quit_reaches_the_user() {
     let errors = run.hangup_reporting_store_errors();
 
     assert!(
-        errors.iter().any(|error| error.contains("injected")),
-        "the quit-time resync failed, so the user must hear about it: {errors:?}"
+        errors.iter().any(|error| error.contains("injected")
+            && error.contains("the next launch may restore older text")),
+        "the quit-time resync failed, so the exit report must say why the journal lags: {errors:?}"
     );
 }
 
 #[test]
-fn a_document_the_quit_could_not_heal_is_named_in_the_exit_report() {
-    let home = ScratchHome::new("hangup-unhealed");
+fn a_heal_the_writer_queue_refuses_still_carries_its_reason() {
+    let home = ScratchHome::new("hangup-heal-refused");
     let mut run = Launch::bare(&home.0);
     run.type_text("first");
-    let _fault = Fault::inject(&run.db_path(), "events", "INSERT");
-    run.type_text(" second");
+    let stall = run.stall_store();
+    run.type_text_unsettled(" second");
+    let mut stall = Some(stall);
 
-    let errors = run.hangup_reporting_store_errors();
+    let errors = run.hangup_showing_frames(&mut || {
+        if let Some(stall) = stall.take() {
+            stall.release();
+        }
+    });
 
+    let lagging: Vec<&String> = errors
+        .iter()
+        .filter(|error| error.contains("the next launch may restore older text"))
+        .collect();
     assert!(
-        errors
-            .iter()
-            .any(|error| error.contains("the next launch may restore older text")),
-        "the heal failed, so the exit report must say the journal lags: {errors:?}"
+        matches!(lagging.as_slice(), [lag] if lag.contains("(writer queue full)")),
+        "the report must name the document once and say why the heal failed: {errors:?}"
     );
 }
 
 #[test]
-fn a_journal_write_failing_after_the_quit_is_healed_so_relaunch_shows_the_text_on_screen() {
+fn a_journal_write_failing_after_the_quit_is_healed_so_nothing_is_reported_and_relaunch_shows_the_text()
+ {
     let home = ScratchHome::new("hangup-in-flight-failure");
     let disk = Arc::new(Mem::new());
     disk.save_atomic(Path::new(NOTES), b"hello")
@@ -127,9 +136,26 @@ fn a_journal_write_failing_after_the_quit_is_healed_so_relaunch_shows_the_text_o
     drop(fault);
 
     assert!(
-        errors.iter().all(|error| error.contains("injected")),
-        "only the failed write itself may be reported: {errors:?}"
+        errors.is_empty(),
+        "the failed write was healed before exit, so there is nothing to report: {errors:?}"
     );
     run.relaunch_after_hangup();
     assert_eq!(run.active_text(), "hello one two");
+}
+
+#[test]
+fn typing_into_a_draft_that_is_still_binding_survives_a_hangup() {
+    let home = ScratchHome::new("hangup-binding");
+    let mut run = Launch::bare(&home.0);
+    run.type_text("first");
+    run.new_draft_unsettled();
+    run.type_text_unsettled("sec");
+    run.type_text_unsettled("ond");
+
+    run.hangup();
+    run.relaunch_after_hangup();
+
+    let mut texts = run.texts();
+    texts.sort();
+    assert_eq!(texts, ["first", "second"]);
 }
