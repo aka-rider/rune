@@ -143,10 +143,16 @@ impl DerefMut for AppGuard {
     }
 }
 
+impl AppGuard {
+    fn shutdown_store(&mut self) -> Vec<String> {
+        self.0.db.take().map_or_default(rune_tui::db::Db::shutdown)
+    }
+}
+
 impl Drop for AppGuard {
     fn drop(&mut self) {
-        if let Some(db) = self.0.db.take() {
-            db.shutdown();
+        for error in self.shutdown_store() {
+            eprintln!("rune: recovery store: {error}");
         }
     }
 }

@@ -11,7 +11,7 @@ pub(crate) fn join_save_handles(
     handles: &mut Vec<JoinHandle<()>>,
 ) {
     while !handles.is_empty() {
-        settle_pending_materialize(app, rx);
+        settle_pending_replies(app, rx);
         let (finished, still_running): (Vec<_>, Vec<_>) = std::mem::take(handles)
             .into_iter()
             .partition(JoinHandle::is_finished);
@@ -23,10 +23,16 @@ pub(crate) fn join_save_handles(
             thread::yield_now();
         }
     }
-    settle_pending_materialize(app, rx);
+    settle_pending_replies(app, rx);
 }
 
-pub(crate) fn settle_pending_materialize(app: &mut App, rx: &Receiver<Msg>) {
+pub(crate) fn report_unseen_errors(app: &App, posts_on_screen: u64) {
+    for text in crate::messages::errors_since(app, posts_on_screen) {
+        eprintln!("rune: {text}");
+    }
+}
+
+pub(crate) fn settle_pending_replies(app: &mut App, rx: &Receiver<Msg>) {
     let mut effects = Effects::default();
     while let Ok(msg) = rx.try_recv() {
         match msg {
@@ -61,6 +67,8 @@ pub(crate) fn settle_pending_materialize(app: &mut App, rx: &Receiver<Msg>) {
             } => {
                 crate::trash::handle_trash_done(app, generation, &path, result, &mut effects);
             }
+            Msg::Db(evt) => crate::db_dispatch::handle_db_event(app, evt, &mut effects),
+            Msg::Posted { severity, text } => crate::messages::post(app, severity, text),
             _ => {}
         }
     }
@@ -83,7 +91,7 @@ mod tests {
     use crate::save::{SaveMode, SaveOrigin, SaveStart};
     use crate::workspace;
 
-    use super::{join_save_handles, settle_pending_materialize};
+    use super::{join_save_handles, settle_pending_replies};
 
     fn drain_db_ops(app: &mut App, bridge: &DbBridge, effects: &mut Effects) {
         while !app.db_ops.is_empty() {
@@ -141,7 +149,7 @@ mod tests {
         );
         assert!(app.db_ops.is_empty());
 
-        settle_pending_materialize(&mut app, &rx);
+        settle_pending_replies(&mut app, &rx);
 
         assert!(
             matches!(
@@ -277,12 +285,60 @@ mod tests {
         })
         .expect("park the reply in the channel");
 
-        settle_pending_materialize(&mut app, &rx);
+        settle_pending_replies(&mut app, &rx);
 
         assert_eq!(
             crate::messages::newest_text(&app),
             Some("save failed: disk full"),
             "a SaveDone(Err) drained at shutdown must still be reported, not discarded"
         );
+    }
+
+    fn store_failure(error: &str) -> Msg {
+        Msg::Db(rune_db::DbEvent::Err {
+            id: u64::MAX,
+            error: error.to_string(),
+        })
+    }
+
+    #[test]
+    fn a_store_failure_that_lands_during_shutdown_is_reported_not_discarded() {
+        let mut app = App::new(Buffer::new(""), None, Arc::new(Mem::new()), None);
+        let seen = crate::messages::posts(&app);
+        let (tx, rx) = mpsc::channel();
+        tx.send(store_failure("disk full"))
+            .expect("park the event in the channel");
+
+        settle_pending_replies(&mut app, &rx);
+
+        assert_eq!(
+            crate::messages::errors_since(&app, seen),
+            ["recovery disabled: disk full"]
+        );
+    }
+
+    #[test]
+    fn a_failure_repeating_an_already_seen_error_is_still_reported_at_exit() {
+        let mut app = App::new(Buffer::new(""), None, Arc::new(Mem::new()), None);
+        crate::messages::error(&mut app, "recovery disabled: disk full");
+        let seen = crate::messages::posts(&app);
+        let (tx, rx) = mpsc::channel();
+        tx.send(store_failure("disk full"))
+            .expect("park the event in the channel");
+
+        settle_pending_replies(&mut app, &rx);
+
+        assert_eq!(
+            crate::messages::errors_since(&app, seen),
+            ["recovery disabled: disk full"]
+        );
+    }
+
+    #[test]
+    fn a_store_failure_shown_before_the_last_frame_is_not_reported_again() {
+        let mut app = App::new(Buffer::new(""), None, Arc::new(Mem::new()), None);
+        crate::messages::error(&mut app, "recovery disabled: disk full");
+
+        assert!(crate::messages::errors_since(&app, crate::messages::posts(&app)).is_empty());
     }
 }

@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 mod dead_session_recovery;
 mod draft_lifecycle;
 mod draft_undo;
+mod hangup;
 mod harness;
 mod image_first;
 mod launch_basics;

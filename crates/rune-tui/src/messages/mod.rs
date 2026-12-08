@@ -56,6 +56,7 @@ pub struct Message {
     pub severity: Severity,
     pub text: String,
     pub count: NonZeroUsize,
+    posted: u64,
 }
 
 pub struct MessageLog {
@@ -102,12 +103,14 @@ pub fn post(app: &mut App, severity: Severity, text: impl Into<String>) {
     if is_newest(app, severity, &text) {
         if let Some(newest) = app.messages.entries.last_mut() {
             newest.count = newest.count.saturating_add(1);
+            newest.posted = app.messages.posts.wrapping_add(1);
         }
     } else {
         app.messages.entries.push(Message {
             severity,
             text,
             count: NonZeroUsize::MIN,
+            posted: app.messages.posts.wrapping_add(1),
         });
         if app.messages.entries.len() > MAX_ENTRIES {
             let overflow = app.messages.entries.len() - MAX_ENTRIES;
@@ -181,6 +184,14 @@ pub fn newest_text(app: &App) -> Option<&str> {
 
 pub fn posts(app: &App) -> u64 {
     app.messages.posts
+}
+
+pub fn errors_since(app: &App, posts_mark: u64) -> Vec<&str> {
+    log(app)
+        .iter()
+        .filter(|m| m.severity == Severity::Error && m.posted > posts_mark)
+        .map(|m| m.text.as_str())
+        .collect()
 }
 
 pub fn log(app: &App) -> &[Message] {

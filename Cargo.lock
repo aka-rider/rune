@@ -2388,6 +2388,7 @@ dependencies = [
  "rune-vfs",
  "serde",
  "serde_json",
+ "signal-hook",
  "termina",
  "unicode-segmentation",
  "unicode-width",

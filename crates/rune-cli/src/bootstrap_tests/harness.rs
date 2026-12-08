@@ -78,6 +78,12 @@ impl Launch {
         self.send(Msg::Key(KeyInput { code, mods }));
     }
 
+    fn press_unsettled(&mut self, code: KeyCode, mods: Mods) {
+        let mut effects = std::mem::take(&mut self.effects);
+        update(self.app(), Msg::Key(KeyInput { code, mods }), &mut effects);
+        self.effects = effects;
+    }
+
     fn settle(&mut self) {
         let bridge = {
             let app = self.app();
@@ -120,6 +126,42 @@ impl Launch {
         if self.app().guard.is_some() {
             self.press(KeyCode::Char('d'), Mods::NONE);
         }
+    }
+
+    pub(super) fn close_discard_unsettled(&mut self) {
+        self.press_unsettled(KeyCode::Char('w'), CTRL);
+        if self.app().guard.is_some() {
+            self.press_unsettled(KeyCode::Char('d'), Mods::NONE);
+        }
+    }
+
+    pub(super) fn type_text_unsettled(&mut self, text: &str) {
+        let mut effects = std::mem::take(&mut self.effects);
+        update(self.app(), Msg::Paste(text.to_string()), &mut effects);
+        self.effects = effects;
+    }
+
+    pub(super) fn hangup(&mut self) {
+        let errors = self.hangup_reporting_store_errors();
+        assert!(errors.is_empty(), "the exit drain failed: {errors:?}");
+    }
+
+    pub(super) fn hangup_reporting_store_errors(&mut self) -> Vec<String> {
+        let mut effects = std::mem::take(&mut self.effects);
+        update(self.app(), Msg::Quit, &mut effects);
+        self.effects = effects;
+        assert!(
+            self.app().should_quit && self.app().guard.is_none(),
+            "a hangup must end the session without asking anything"
+        );
+        let errors = self.app().shutdown_store();
+        self.app = None;
+        errors
+    }
+
+    pub(super) fn relaunch_after_hangup(&mut self) {
+        mark_every_session_dead(&self.db_path());
+        self.boot();
     }
 
     pub(super) fn texts(&mut self) -> Vec<String> {

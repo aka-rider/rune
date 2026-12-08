@@ -45,6 +45,7 @@ pub(crate) fn bootstrap(app: &mut App) -> io::Result<Bootstrap> {
     );
 
     super::spawn_input_reader(sink.guard.event_reader(), tx.clone());
+    super::forward_hangups(tx.clone())?;
 
     if let Some(db) = &app.db {
         db.bridge.attach(tx.clone());

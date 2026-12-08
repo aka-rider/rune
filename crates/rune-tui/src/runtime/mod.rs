@@ -238,6 +238,8 @@ pub use preview_cmd::{MAX_PREVIEW_BYTES, read_preview_cmd};
 
 mod bootstrap;
 mod exit_settle;
+mod hangup;
+pub use hangup::forward_hangups;
 mod pool;
 
 mod transmit_queue;

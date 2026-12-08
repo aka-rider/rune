@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 
 use rune_db::{DbEvent, ObsId, OnEvent, Store};
@@ -7,11 +7,8 @@ use rune_db::{DbEvent, ObsId, OnEvent, Store};
 use crate::document::DocumentId;
 use crate::runtime::Msg;
 
-// `Store::open`'s `on_event` callback is fixed at construction, before the
-// runtime has a live `Sender<Msg>` to route through, so events arriving in
-// between accumulate here instead of being dropped.
 enum Sink {
-    Bootstrap(VecDeque<DbEvent>),
+    Buffering(VecDeque<DbEvent>),
     Live(Sender<Msg>),
 }
 
@@ -23,7 +20,7 @@ pub struct DbBridge {
 impl DbBridge {
     pub fn bootstrap() -> Arc<DbBridge> {
         Arc::new(DbBridge {
-            sink: Mutex::new(Sink::Bootstrap(VecDeque::new())),
+            sink: Mutex::new(Sink::Buffering(VecDeque::new())),
             arrived: Condvar::new(),
         })
     }
@@ -38,18 +35,37 @@ impl DbBridge {
             .sink
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match &mut *sink {
-            Sink::Bootstrap(buf) => {
+        self.route(&mut sink, evt);
+    }
+
+    fn route(&self, sink: &mut Sink, evt: DbEvent) {
+        match sink {
+            Sink::Buffering(buf) => {
                 buf.push_back(evt);
                 self.arrived.notify_all();
             }
             Sink::Live(tx) => {
-                // The receiver only drops once the writer thread has
-                // already been drained on shutdown, so a send failure here
-                // means there is no loop left to act on the event either way.
-                let _ = tx.send(Msg::Db(evt));
+                if let Err(mpsc::SendError(Msg::Db(undelivered))) = tx.send(Msg::Db(evt)) {
+                    *sink = Sink::Buffering(VecDeque::from([undelivered]));
+                }
             }
         }
+    }
+
+    pub fn take_undelivered_errors(&self) -> Vec<String> {
+        let mut sink = self
+            .sink
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Sink::Buffering(buf) = &mut *sink else {
+            return Vec::new();
+        };
+        buf.drain(..)
+            .filter_map(|evt| match evt {
+                DbEvent::Err { error, .. } | DbEvent::Fatal { error } => Some(error),
+                DbEvent::Ok { .. } => None,
+            })
+            .collect()
     }
 
     pub fn wait_for_bootstrap_event(&self, mut pred: impl FnMut(&DbEvent) -> bool) -> DbEvent {
@@ -69,7 +85,7 @@ impl DbBridge {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         loop {
-            if let Sink::Bootstrap(buf) = &mut *sink
+            if let Sink::Buffering(buf) = &mut *sink
                 && let Some(found) = take(buf)
             {
                 return found;
@@ -86,12 +102,13 @@ impl DbBridge {
             .sink
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Sink::Bootstrap(buf) = &mut *sink {
-            for evt in buf.drain(..) {
-                let _ = tx.send(Msg::Db(evt));
-            }
+        let backlog = match std::mem::replace(&mut *sink, Sink::Live(tx)) {
+            Sink::Buffering(buf) => buf,
+            Sink::Live(_) => VecDeque::new(),
+        };
+        for evt in backlog {
+            self.route(&mut sink, evt);
         }
-        *sink = Sink::Live(tx);
     }
 }
 
@@ -239,8 +256,9 @@ impl Db {
         }
     }
 
-    pub fn shutdown(self) {
+    pub fn shutdown(self) -> Vec<String> {
         self.store.shutdown();
+        self.bridge.take_undelivered_errors()
     }
 }
 
@@ -276,3 +294,66 @@ pub use crate::db_types::{DocDb, FileBinding};
 
 #[path = "db_app.rs"]
 mod db_app;
+
+#[cfg(test)]
+#[allow(clippy::panic)]
+mod tests {
+    use std::sync::mpsc;
+
+    use rune_db::{DbEvent, OpOutcome};
+
+    use super::DbBridge;
+    use crate::runtime::Msg;
+
+    fn failure(error: &str) -> DbEvent {
+        DbEvent::Err {
+            id: 1,
+            error: error.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_failure_landing_after_the_loop_ended_is_kept_for_the_exit_report() {
+        let bridge = DbBridge::bootstrap();
+        let (tx, rx) = mpsc::channel();
+        bridge.attach(tx);
+        let on_event = bridge.on_event();
+        drop(rx);
+
+        on_event(DbEvent::Ok {
+            id: 0,
+            result: OpOutcome::None,
+        });
+        on_event(failure("disk full"));
+        on_event(DbEvent::Fatal {
+            error: "writer panicked".to_string(),
+        });
+
+        assert_eq!(
+            bridge.take_undelivered_errors(),
+            ["disk full", "writer panicked"]
+        );
+        assert!(bridge.take_undelivered_errors().is_empty());
+    }
+
+    #[test]
+    fn events_reach_a_live_loop_and_leave_nothing_behind() {
+        let bridge = DbBridge::bootstrap();
+        let (tx, rx) = mpsc::channel();
+        let on_event = bridge.on_event();
+        on_event(failure("before attach"));
+        bridge.attach(tx);
+
+        on_event(failure("after attach"));
+
+        let received: Vec<String> = rx
+            .try_iter()
+            .map(|msg| match msg {
+                Msg::Db(DbEvent::Err { error, .. }) => error,
+                other => panic!("unexpected message {other:?}"),
+            })
+            .collect();
+        assert_eq!(received, ["before attach", "after attach"]);
+        assert!(bridge.take_undelivered_errors().is_empty());
+    }
+}

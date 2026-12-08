@@ -24,10 +24,11 @@ pub fn run(app: &mut App) -> io::Result<()> {
     }
 
     let mut fatal: io::Result<()> = Ok(());
+    let mut posts_on_screen = crate::messages::posts(app);
 
     while let Some(batch) = drain_batch(&rx) {
         match turn(app, batch, &mut sink, &tx, &mut save_handles) {
-            Ok(Turn::Continue) => {}
+            Ok(Turn::Continue) => posts_on_screen = crate::messages::posts(app),
             Ok(Turn::Quit) => break,
             Err(e) => {
                 fatal = Err(e);
@@ -40,6 +41,9 @@ pub fn run(app: &mut App) -> io::Result<()> {
         .transmits
         .flush_escapes_abandoning_images(|bytes| sink.guard.write_raw(bytes));
     exit_settle::join_save_handles(app, &rx, &mut save_handles);
+
+    drop(sink);
+    exit_settle::report_unseen_errors(app, posts_on_screen);
 
     fatal.and(flushed)
 }
