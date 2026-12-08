@@ -18,6 +18,32 @@ fn in_memory_db() -> Db {
     Db::new(store, bridge, false)
 }
 
+pub(super) fn file_backed_app(on_disk: &str, in_buffer: &str) -> App {
+    let vfs: Arc<dyn Vfs + Send + Sync> = Arc::new(Mem::new());
+    vfs.save_atomic(Path::new("/doc.md"), on_disk.as_bytes())
+        .expect("seed doc.md");
+    let path = crate::resolved::ResolvedPath::resolve(vfs.as_ref(), Path::new("/doc.md"))
+        .expect("the launch path resolves");
+    App::new(
+        Buffer::new(in_buffer),
+        Some(path),
+        vfs,
+        Some(in_memory_db()),
+    )
+}
+
+pub(super) fn load_issue(app: &App, id: DocumentId, purpose: LoadPurpose) -> LoadIssue {
+    LoadIssue {
+        issued_version: app.doc(id).expect("doc exists").buffer().version(),
+        purpose,
+        path: app
+            .doc(id)
+            .and_then(|doc| doc.resolved_path())
+            .cloned()
+            .expect("a load is only ever issued for a file-backed document"),
+    }
+}
+
 #[test]
 fn db_event_acks_route_to_the_correct_document_via_db_ops() {
     let mut app = App::new(
@@ -163,14 +189,8 @@ fn handle_db_event_fatal_clears_every_in_flight_db_op() {
 
 #[test]
 fn handle_load_ack_messages_a_non_diverged_adoption() {
-    let mut app = App::new(
-        Buffer::new("on disk"),
-        None,
-        Arc::new(Mem::new()),
-        Some(in_memory_db()),
-    );
+    let mut app = file_backed_app("on disk", "on disk");
     let id = app.active;
-    let issued_version = app.doc(id).expect("doc exists").buffer().version();
 
     let load_result = rune_db::LoadResult {
         doc_id: rune_db::DocId(1),
@@ -197,15 +217,7 @@ fn handle_load_ack_messages_a_non_diverged_adoption() {
         resumable_merge: None,
     };
 
-    let issue = LoadIssue {
-        issued_version,
-        purpose: LoadPurpose::Recover,
-        path: app
-            .doc(id)
-            .and_then(|doc| doc.resolved_path())
-            .cloned()
-            .expect("the load target is file-backed"),
-    };
+    let issue = load_issue(&app, id, LoadPurpose::Recover);
     handle_load_ack(
         &mut app,
         id,
@@ -222,12 +234,7 @@ fn handle_load_ack_messages_a_non_diverged_adoption() {
 
 #[test]
 fn binding_only_load_does_not_rehydrate() {
-    let mut app = App::new(
-        Buffer::new("live edits"),
-        None,
-        Arc::new(Mem::new()),
-        Some(in_memory_db()),
-    );
+    let mut app = file_backed_app("on disk", "live edits");
     let id = app.active;
     // Starts create-only on a different db_id than the ack carries —
     // the shape the lost-create-race hand-off leaves right before its
@@ -235,7 +242,6 @@ fn binding_only_load_does_not_rehydrate() {
     app.doc_mut(id).expect("doc exists").replica =
         Replica::Bound(DocDb::new(3, PublishMode::CreateOnly, rune_db::Seq(0)));
     app.install_or_join_file_binding(3, None);
-    let issued_version = app.doc(id).expect("doc exists").buffer().version();
 
     let load_result = rune_db::LoadResult {
         doc_id: rune_db::DocId(7),
@@ -265,17 +271,13 @@ fn binding_only_load_does_not_rehydrate() {
         resumable_merge: None,
     };
 
-    let issue = LoadIssue {
-        issued_version,
-        purpose: LoadPurpose::Rebaseline {
+    let issue = load_issue(
+        &app,
+        id,
+        LoadPurpose::Rebaseline {
             expect_row: Some(3),
         },
-        path: app
-            .doc(id)
-            .and_then(|doc| doc.resolved_path())
-            .cloned()
-            .expect("the load target is file-backed"),
-    };
+    );
     handle_load_ack(
         &mut app,
         id,
@@ -350,16 +352,7 @@ fn load_ack_for(nlink: u64) -> (App, DocumentId) {
         Some(Db::new(store, bridge, false)),
     );
     let id = app.active;
-    let issued_version = app.doc(id).expect("doc exists").buffer().version();
-    let issue = LoadIssue {
-        issued_version,
-        purpose: LoadPurpose::Recover,
-        path: app
-            .doc(id)
-            .and_then(|doc| doc.resolved_path())
-            .cloned()
-            .expect("the load target is file-backed"),
-    };
+    let issue = load_issue(&app, id, LoadPurpose::Recover);
     handle_load_ack(
         &mut app,
         id,

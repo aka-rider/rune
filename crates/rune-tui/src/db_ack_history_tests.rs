@@ -1,19 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::*;
-use crate::db::{Db, DbBridge, LoadPurpose};
+use crate::db::LoadPurpose;
 use rune_core::buffer::Buffer;
-use rune_db::{BlobHash, ClockFn, Store};
-use rune_vfs::{Mem, Vfs};
-use std::sync::Arc;
-
-fn in_memory_db() -> Db {
-    let vfs: Arc<dyn Vfs + Send + Sync> = Arc::new(Mem::new());
-    let clock: ClockFn = Arc::new(std::time::SystemTime::now);
-    let store = Store::open_in_memory(clock, vfs, Box::new(|_evt| {})).expect("open store");
-    let bridge = DbBridge::bootstrap();
-    Db::new(store, bridge, false)
-}
+use rune_db::BlobHash;
 
 fn load_with_one_step(db_id: i64, disk: &str, recovered: &str) -> rune_db::LoadResult {
     let step = rune_core::undo::Step {
@@ -59,16 +49,7 @@ fn load_with_one_step(db_id: i64, disk: &str, recovered: &str) -> rune_db::LoadR
 }
 
 fn load_ack(app: &mut App, id: DocumentId, load_result: rune_db::LoadResult) {
-    let issued_version = app.doc(id).expect("doc exists").buffer().version();
-    let issue = LoadIssue {
-        issued_version,
-        purpose: LoadPurpose::Recover,
-        path: app
-            .doc(id)
-            .and_then(|doc| doc.resolved_path())
-            .cloned()
-            .expect("the load target is file-backed"),
-    };
+    let issue = super::tests::load_issue(app, id, LoadPurpose::Recover);
     handle_load_ack(
         app,
         id,
@@ -79,12 +60,7 @@ fn load_ack(app: &mut App, id: DocumentId, load_result: rune_db::LoadResult) {
 }
 
 fn app_on(content: &str) -> App {
-    App::new(
-        Buffer::new(content),
-        None,
-        Arc::new(Mem::new()),
-        Some(in_memory_db()),
-    )
+    super::tests::file_backed_app(content, content)
 }
 
 #[test]
@@ -123,7 +99,12 @@ fn a_second_tab_on_a_row_already_bound_elsewhere_is_not_seeded_with_its_lineage(
         PublishMode::OverwriteExisting,
         rune_db::Seq(0),
     ));
-    let second = app.open_document(Buffer::new("hello"));
+    let path = app
+        .doc(first)
+        .and_then(|doc| doc.resolved_path())
+        .cloned()
+        .expect("the first tab is file-backed");
+    let second = app.open_document_bound(Buffer::new("hello"), path);
 
     load_ack(&mut app, second, load_with_one_step(5, "hello", "hello!"));
 

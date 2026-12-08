@@ -74,7 +74,8 @@ fn settle_history(app: &mut App, effects: Effects) {
 }
 
 fn pending_writes(app: &App) -> usize {
-    app.search_history.ops.len()
+    app.db_ops.len()
+        + app.search_history.ops.len()
         + app.doc_search_history.ops.len()
         + app.scope_persistence.ops.len()
 }
@@ -383,6 +384,7 @@ fn closing_the_origin_document_under_an_open_panel_repoints_the_panel_and_its_hi
     let mut effects = Effects::default();
     crate::workspace::request_close(&mut rig.app, rig.a, &mut effects);
     crate::app::update(&mut rig.app, Msg::PumpGraphics, &mut effects);
+    rig.await_writes();
     settle_history(&mut rig.app, effects);
 
     assert_eq!(rig.app.active, rig.b);

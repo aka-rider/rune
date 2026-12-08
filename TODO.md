@@ -378,38 +378,6 @@ caret at column 0 of the line above, not at its end. Found while writing `typing
 in `crates/rune-tui/tests/undo_groups.rs`. Fix: set `desired_col` from the landed caret's visual column (the same
 wrap-aware conversion `nav.rs` uses) when the batch places the caret.
 
-## Flaky test: `db_ack::rebind_tests::a_load_that_lands_after_its_file_was_renamed_never_binds_the_old_name` hangs
-
-In about half of full `cargo test -p rune-tui --lib` runs this test never returns. Run alone, it passes.
-
-The cause is a race in the test. The test opens `other.md`, which queues a load on the store thread, and then
-runs the rename at once. When the suite loads the machine, the rename wins. The load then fails with
-`Err { error: "io: not found" }`. But `pump_next_load_ack` waits only for an `Ok` `Load` ack, so it waits forever.
-Temporary logging in `pump_next_load_ack` showed this: a hung run saw that `Err` for the load, and a passing run
-saw `Ok(Load("other words"))`.
-
-The wait in `DbBridge::wait_for_bootstrap_event` also has no bound, so this race hangs the suite instead of
-failing a test.
-
-Fix: commit `9c62d9a` on `fix/draft-forget-undo-durability` makes the test wait for its own load by op id before
-the rename, and accept `Err` and `Fatal` too. Merge that branch, then give the bootstrap wait a bounded exit that
-fails. Until then, a full local run must skip this test.
-
-## Six rune-tui lib tests fail on `main`
-
-These tests panic with `the load target is file-backed`:
-
-- the four `db_ack::history_tests`
-- `db_ack::tests::binding_only_load_does_not_rehydrate`
-- `db_ack::tests::handle_load_ack_messages_a_non_diverged_adoption`
-
-Commit `545a1c4` on `main` made a load ack carry its path, through `LoadIssue`, and refuse the ack if the
-document has another name by then. The test helpers build `LoadIssue` from `doc.resolved_path()`, but these six
-fixtures build an untitled document. So the helpers panic before the test starts. The production behavior is
-correct; the fixtures are wrong.
-
-Fix: commit `fc25128` on `fix/draft-forget-undo-durability` adds one shared file-backed fixture. Merge that branch.
-
 ## A failed undo-history replay turns into "no history" without a reason
 
 `crates/rune-db/src/history.rs` calls `reapply_verified(...).ok()?` at two places, near lines 241 and 255. A

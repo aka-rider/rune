@@ -141,23 +141,38 @@ fn app_bound_at_old_md(content: &str) -> (App, DocumentId, Arc<dyn Vfs + Send + 
     (app, id, vfs)
 }
 
-fn pump_next_load_ack(app: &mut App) {
+fn next_load_event(app: &App) -> DbEvent {
     let evt = app
         .db
         .as_ref()
         .expect("store present")
         .bridge
-        .wait_for_bootstrap_event(|evt| {
-            matches!(
-                evt,
-                DbEvent::Ok {
-                    result: OpOutcome::Load(_),
-                    ..
-                }
-            )
+        .wait_for_bootstrap_event(|evt| match evt {
+            DbEvent::Ok { id, .. } | DbEvent::Err { id, .. } => {
+                app.db_ops.get(id).is_some_and(|op| op.load.is_some())
+            }
+            DbEvent::Fatal { .. } => true,
         });
-    let mut effects = crate::runtime::Effects::default();
-    crate::app::update(app, crate::runtime::Msg::Db(evt), &mut effects);
+    assert!(
+        matches!(
+            evt,
+            DbEvent::Ok {
+                result: OpOutcome::Load(_),
+                ..
+            }
+        ),
+        "the load op must end in a Load ack, got {evt:?}"
+    );
+    evt
+}
+
+fn pump_next_load_ack(app: &mut App) {
+    let evt = next_load_event(app);
+    crate::app::update(
+        app,
+        crate::runtime::Msg::Db(evt),
+        &mut crate::runtime::Effects::default(),
+    );
 }
 
 #[test]
@@ -255,6 +270,7 @@ fn a_load_that_lands_after_its_file_was_renamed_never_binds_the_old_name() {
     vfs.save_atomic(Path::new("/other.md"), b"other words")
         .expect("seed other.md");
     let b = crate::workspace::open_path(&mut app, Path::new("/other.md")).expect("other.md opens");
+    let load = next_load_event(&app);
     crate::materialize_ack::on_store_failure(&mut app, "the store stopped answering");
 
     app.title.set_text("moved.md");
@@ -275,7 +291,11 @@ fn a_load_that_lands_after_its_file_was_renamed_never_binds_the_old_name() {
         Some(Path::new("/moved.md"))
     );
 
-    pump_next_load_ack(&mut app);
+    crate::app::update(
+        &mut app,
+        crate::runtime::Msg::Db(load),
+        &mut crate::runtime::Effects::default(),
+    );
 
     let doc = app.doc(b).expect("the document stays open");
     assert!(
