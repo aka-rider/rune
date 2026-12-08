@@ -69,6 +69,17 @@ impl Run {
         self.session.snapshot().content
     }
 
+    fn focus_draft(&mut self) {
+        let app = self.session.app_mut();
+        let draft = app
+            .documents
+            .iter()
+            .find_map(|(&id, doc)| doc.path().is_none().then_some(id))
+            .expect("the session holds a draft");
+        rune_tui::workspace::switch_to(app, draft);
+        app.active_doc_mut().focused = true;
+    }
+
     fn settle(&mut self) {
         assert!(self.session.deliver_db_all().is_none());
     }
@@ -234,6 +245,39 @@ fn groups_are_identical_after_a_restart() {
 }
 
 #[test]
+fn a_recovered_drafts_undo_position_is_durable_so_it_resumes_after_another_restart() {
+    let mut run = Run::first_launch("restart-undo-draft", b"base");
+    run.focus_draft();
+    for part in ["a", "b", "c"] {
+        run.type_at_end(part);
+    }
+    run.undo();
+    assert_eq!(run.content(), "ab");
+
+    let mut run = run.restart();
+    run.focus_draft();
+    assert_eq!(run.content(), "ab");
+    run.undo();
+    assert_eq!(run.content(), "a");
+
+    let mut run = run.restart();
+    run.focus_draft();
+    assert_eq!(run.content(), "a");
+
+    for expected in ["ab", "abc"] {
+        run.redo();
+        assert_eq!(run.content(), expected);
+    }
+    run.assert_nothing_to_redo();
+
+    for expected in ["ab", "a", ""] {
+        run.undo();
+        assert_eq!(run.content(), expected);
+    }
+    run.assert_nothing_to_undo();
+}
+
+#[test]
 fn typing_after_an_undo_stays_its_own_group_after_a_restart() {
     let mut run = Run::first_launch("restart-undo-seal", b"base");
     run.type_at_end("foo bar");
@@ -250,4 +294,35 @@ fn typing_after_an_undo_stays_its_own_group_after_a_restart() {
     assert_eq!(run.content(), "basefoo");
     run.undo();
     assert_eq!(run.content(), "base");
+    run.assert_nothing_to_undo();
+}
+
+#[test]
+fn a_recovered_files_undo_position_is_durable_so_it_resumes_after_another_restart() {
+    let mut run = Run::first_launch("restart-undo-file-twice", b"base");
+    for part in ["1", "2", "3"] {
+        run.type_at_end(part);
+    }
+    run.undo();
+    assert_eq!(run.content(), "base12");
+
+    let mut run = run.restart();
+    assert_eq!(run.content(), "base12");
+    run.undo();
+    assert_eq!(run.content(), "base1");
+
+    let mut run = run.restart();
+    assert_eq!(run.content(), "base1");
+
+    for expected in ["base12", "base123"] {
+        run.redo();
+        assert_eq!(run.content(), expected);
+    }
+    run.assert_nothing_to_redo();
+
+    for expected in ["base12", "base1", "base"] {
+        run.undo();
+        assert_eq!(run.content(), expected);
+    }
+    run.assert_nothing_to_undo();
 }

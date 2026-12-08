@@ -1,0 +1,80 @@
+content # Doc\n\n| Name | Age |\n| :--- | ---: |\n| Alice | 30 |\n| Bob | 25 |\n\ntail\n
+key char:z -a--
+key up ----
+key right -a--
+key pagedown ----
+key end ----
+type  \u{200b}\u{200b}  𝕳𝖊𝖑𝖑𝖔 𝟙𝟚𝟛 𝓒𝓾𝓻𝓼𝓲𝓿𝓮
+key char:p ---u
+type save
+key enter ----
+key left ----
+key end ----
+key left -a--
+key left ----
+key down ----
+key right -a--
+key tab s---
+key delete ----
+key delete ----
+key tab ----
+type 👨\u{200d}👩\u{200d}👧\u{200d}👦 family 𝕳𝖊𝖑𝖑𝖔 𝟙𝟚𝟛
+key char:z ---u
+key char:z s--u
+key char:z s--u
+key char:z ---u
+key char:z ---u
+key char:z ---u
+key char:Z ---u
+key down -a-u
+type 12345.6789
+key char:c ---u
+key char:n --c-
+key enter ----
+type 你好世界，世界你好
+key char:w --c-
+key char:d ----
+restart
+key end ----
+key pageup ----
+key up ----
+paste 𝓒𝓾𝓻𝓼𝓲𝓿𝓮
+key left -a--
+key pageup ----
+key pagedown ----
+key right ----
+type ***bold*** _em_ `code` \"quoted\" 'text' hello world
+restart
+advance-clock 499
+key tab ----
+key tab s---
+key tab ----
+key char:a ---u
+type ***bold*** _em_ `code` aA1! 你好 🙂 mix é à ô
+key pageup ----
+key left ----
+key left ----
+key right ----
+key home -ac-
+key f1 s---
+key pagedown ---u
+key down s---
+key f1 ---u
+key down --c-
+key f2 s--u
+key char:z s---
+type \n\n\n é à ô ❤\u{fe0f} heart FE0F  \u{200b}\u{200b} 
+key char:f --c-
+type h*.*
+key home ----
+key char:g --c-
+key char:w -a--
+key tab ----
+key home ----
+key escape ----
+key char:p --c-
+key down ----
+key pageup ----
+key end ----
+key char:s ---u
+deliver

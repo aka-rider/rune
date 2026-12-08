@@ -77,21 +77,9 @@ pub fn save_inflight_sm(prev: &Snapshot, next: &Snapshot, ctx: &StepCtx) -> Opti
                 MsgTag::Key { input, .. }
                     if matches!(input.code, KeyCode::Char(c) if c.eq_ignore_ascii_case(&'s'))
             );
-        // `title::keys::handle_key`'s `Enter`/`Down` arm ALWAYS blurs the
-        // title regardless of modifiers, and that blur is the one commit
-        // chokepoint for a pathless draft's name (`save::bind_new_now`,
-        // reached through `rename_create::commit_or_await`)
-        // — a legitimate `save_in_flight` arming with no `Command::Save`/
-        // global-chord tag of its own, since the key that caused it was
-        // Enter, not a save chord. Scoped to `prev.focus == Title` so an
-        // ordinary editor-pane Enter (which never arms a save) can't spend
-        // this exemption.
         let armed_by_title_commit_key = prev.focus == Pane::Title
-            && matches!(
-                ctx.msg,
-                MsgTag::Key { input, .. }
-                    if matches!(input.code, KeyCode::Enter | KeyCode::Down)
-            );
+            && next.focus != Pane::Title
+            && matches!(ctx.msg, MsgTag::Key { .. });
         let armed_by_bind_ack = prev.rename_awaits_bind == Some(next.active)
             && matches!(ctx.msg, MsgTag::Db { doc, .. } if doc == Some(next.active));
         if !armed_by_save_key

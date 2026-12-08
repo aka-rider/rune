@@ -95,6 +95,10 @@ pub fn open_seeded(mem: &Arc<Mem>) -> Session {
         .find(|&&id| id != seed)
         .expect("Session::boot mints a draft alongside the seeded document");
     workspace::request_close(session.app_mut(), draft, &mut Effects::default());
+    assert!(
+        session.deliver_db_all().is_none(),
+        "forgetting the closed draft must settle without a violation"
+    );
 
     session
 }

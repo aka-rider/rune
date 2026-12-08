@@ -192,6 +192,18 @@ fn save_clean_matches_disk_is_inert_once_disk_diverged_since_the_last_publish() 
 }
 
 #[test]
+fn save_clean_matches_disk_waits_for_an_in_flight_rename_to_move_the_target() {
+    let mut next = crate::support::base_snapshot("current content");
+    next.is_dirty = false;
+    let mut ctx = clean_ctx_after_one_save();
+    ctx.msg = MsgTag::Resize(80, 24);
+    ctx.disk = None;
+    assert!(save_clean_matches_disk(&next, &ctx).is_some());
+    ctx.rename_in_flight = true;
+    assert_eq!(save_clean_matches_disk(&next, &ctx), None);
+}
+
+#[test]
 fn save_clean_matches_disk_is_inert_on_a_foreign_doc_commit_ack_while_seed_disk_diverged() {
     let mut next = crate::support::base_snapshot("current content");
     next.is_dirty = false;

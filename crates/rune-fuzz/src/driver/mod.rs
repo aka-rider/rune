@@ -1,8 +1,12 @@
+mod boot_app;
 mod checks;
 mod discharge;
+mod in_flight;
+mod restart;
 mod seed_scope;
 mod session;
 mod step_exec;
+mod store_home;
 mod store_ops;
 
 pub use session::Session;
@@ -43,8 +47,20 @@ fn panicked_result(violation: Violation, content: &str) -> RunResult {
     }
 }
 
+fn open_for(path: &str, content: &str, actions: &[Action]) -> Result<Session, Violation> {
+    if actions.contains(&Action::Restart) {
+        Session::open_restartable(path, content)
+            .map_err(|why| Violation::panicked(format!("restart harness: {why}"), None))
+    } else {
+        Ok(Session::open(path, content))
+    }
+}
+
 pub fn run(path: &str, content: &str, actions: &[Action]) -> RunResult {
-    let mut session = Session::open(path, content);
+    let mut session = match open_for(path, content, actions) {
+        Ok(session) => session,
+        Err(violation) => return panicked_result(violation, content),
+    };
     for action in actions {
         if session.act(action.clone()).is_some() {
             break;

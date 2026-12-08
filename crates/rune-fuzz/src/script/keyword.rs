@@ -22,6 +22,7 @@ pub(super) enum Keyword {
     AdvanceClock,
     PaletteRecentsLoaded,
     InstallDiffLeft,
+    Restart,
 }
 
 impl Keyword {
@@ -47,6 +48,7 @@ impl Keyword {
             Keyword::AdvanceClock => "advance-clock",
             Keyword::PaletteRecentsLoaded => "palette-recents",
             Keyword::InstallDiffLeft => "install-diff-left",
+            Keyword::Restart => "restart",
         }
     }
 
@@ -72,6 +74,7 @@ impl Keyword {
             Action::AdvanceClock(_) => Keyword::AdvanceClock,
             Action::PaletteRecentsLoaded { .. } => Keyword::PaletteRecentsLoaded,
             Action::InstallDiffLeft { .. } => Keyword::InstallDiffLeft,
+            Action::Restart => Keyword::Restart,
         }
     }
 }

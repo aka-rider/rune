@@ -14,6 +14,7 @@ use crate::snapshot::Snapshot;
 use super::discharge::drain_one_db_op;
 use super::session::{Outcome, State};
 use super::step_exec::step_and_check;
+use super::store_home::StoreHome;
 
 fn acks_op(evt: &rune_db::DbEvent, op_id: u64) -> bool {
     match evt {
@@ -39,6 +40,21 @@ pub(super) fn open_store(vfs: &Arc<dyn Vfs + Send + Sync>) -> (Arc<DbBridge>, Op
         .ok()
         .map(|store| Db::new(store, Arc::clone(&bridge), false));
     (bridge, db)
+}
+
+pub(super) fn open_file_store(
+    vfs: &Arc<dyn Vfs + Send + Sync>,
+    home: &StoreHome,
+) -> Result<(Arc<DbBridge>, Db), String> {
+    let bridge = DbBridge::bootstrap();
+    let (store, _warning) = Store::open(&home.db_path(), Arc::clone(vfs), bridge.on_event())
+        .map_err(|e| format!("restart store open: {e}"))?;
+    let degraded = store.degraded();
+    if degraded {
+        store.shutdown();
+        return Err("restart store open: the file store opened degraded".to_string());
+    }
+    Ok((Arc::clone(&bridge), Db::new(store, bridge, degraded)))
 }
 
 pub(super) fn drain_all_pending_setup(app: &mut App, bridge: &DbBridge) {

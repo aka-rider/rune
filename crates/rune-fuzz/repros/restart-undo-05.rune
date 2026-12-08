@@ -1,0 +1,9 @@
+content 
+type hello world
+key char:a ---u
+key char:s ---u
+key char:t --c-
+key escape ----
+key char:h ----
+highlight live 0
+restart

@@ -26,6 +26,7 @@ pub(super) use super::cluster_cmdpal::cluster_cmdpal;
 #[cfg(test)]
 pub(super) use super::cluster_find::click_into_editor;
 pub(super) use super::cluster_find::cluster_find;
+pub(super) use super::cluster_restart::cluster_restart;
 
 pub(super) fn arb_cluster() -> impl Strategy<Value = Vec<Action>> {
     prop_oneof![
@@ -52,6 +53,7 @@ pub(super) fn arb_cluster() -> impl Strategy<Value = Vec<Action>> {
         3 => cluster_merge().boxed(),
         6 => cluster_cmdpal().boxed(),
         6 => cluster_find().boxed(),
+        5 => cluster_restart().boxed(),
     ]
 }
 

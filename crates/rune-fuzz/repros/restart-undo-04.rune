@@ -1,0 +1,9 @@
+content 
+restart
+diverge-disk
+deliver-db-all
+key char:m --c-
+deliver-db-all
+key char:y s--u
+key char:m --c-
+restart

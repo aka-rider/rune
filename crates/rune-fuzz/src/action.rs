@@ -70,6 +70,7 @@ pub enum Action {
     InstallDiffLeft {
         seed_index: u8,
     },
+    Restart,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

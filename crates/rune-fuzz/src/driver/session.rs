@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use ratatui::layout::Rect;
 
-use rune_core::buffer::Buffer;
 use rune_tui::app::App;
 use rune_tui::db::DbBridge;
 use rune_tui::document::DocumentId;
@@ -22,13 +21,11 @@ use crate::snapshot::Snapshot;
 use crate::step::StepCtx;
 
 use super::RunResult;
+use super::boot_app::boot_app;
 use super::checks;
-use super::discharge::{
-    discharge_pending_highlight, discharge_pending_rename, discharge_pending_save,
-    discharge_pending_trash,
-};
-use super::step_exec::step_and_check;
-use super::store_ops::{drain_all_db_ops, drain_all_pending_setup, open_store};
+use super::in_flight::discharge_in_flight;
+use super::store_home::StoreHome;
+use super::store_ops::{drain_all_db_ops, drain_all_pending_setup, open_file_store, open_store};
 
 /// What a document looked like when a save `Cmd` was armed: the bytes that
 /// `Cmd` was handed and the path it writes. Captured together so the ack can
@@ -42,7 +39,8 @@ pub(super) struct State {
     pub(super) app: App,
     pub(super) mem: Arc<Mem>,
     pub(super) path: PathBuf,
-    pub(super) pending_save: Option<(Cmd, std::collections::BTreeMap<DocumentId, SaveSource>)>,
+    pub(super) pending_saves:
+        std::collections::VecDeque<(Cmd, std::collections::BTreeMap<DocumentId, SaveSource>)>,
     pub(super) pending_rename: Option<Cmd>,
     pub(super) pending_trash: Option<Cmd>,
     pub(super) pending_highlights: std::collections::VecDeque<Cmd>,
@@ -56,6 +54,8 @@ pub(super) struct State {
     pub(super) diverge_step: u64,
     pub(super) disk_diverged_since_publish: bool,
     pub(super) manual_clock: Arc<rune_tui::pointer::ManualClock>,
+    pub(super) store_home: Option<StoreHome>,
+    pub(super) seed_history_lost: bool,
 }
 
 pub(super) struct Outcome {
@@ -113,22 +113,15 @@ struct Seed {
     content: String,
     bridge: Arc<DbBridge>,
     manual_clock: Arc<rune_tui::pointer::ManualClock>,
+    store_home: Option<StoreHome>,
 }
 
-fn new_state(
-    app: App,
-    mem: Arc<Mem>,
-    path: PathBuf,
-    seed_doc: DocumentId,
-    draft_doc: DocumentId,
-    bridge: Arc<DbBridge>,
-    manual_clock: Arc<rune_tui::pointer::ManualClock>,
-) -> State {
-    State {
+fn new_state(app: App, seed: Seed, seed_doc: DocumentId, draft_doc: DocumentId) -> (State, String) {
+    let state = State {
         app,
-        mem,
-        path,
-        pending_save: None,
+        mem: seed.mem,
+        path: seed.path,
+        pending_saves: std::collections::VecDeque::new(),
         pending_rename: None,
         pending_trash: None,
         pending_highlights: std::collections::VecDeque::new(),
@@ -136,13 +129,16 @@ fn new_state(
         steps: 0,
         seed_doc,
         draft_doc,
-        bridge,
+        bridge: seed.bridge,
         rediverge: crate::invariant::RedivergenceTracker::default(),
         divergent_save: crate::invariant::DivergentSaveTracker::default(),
         diverge_step: 0,
         disk_diverged_since_publish: false,
-        manual_clock,
-    }
+        manual_clock: seed.manual_clock,
+        store_home: seed.store_home,
+        seed_history_lost: false,
+    };
+    (state, seed.content)
 }
 
 impl Session {
@@ -153,7 +149,25 @@ impl Session {
         let vfs: Arc<dyn Vfs + Send + Sync> = Arc::clone(&mem) as Arc<dyn Vfs + Send + Sync>;
 
         let (bridge, db) = open_store(&vfs);
-        Session::boot(mem, path, content.to_string(), bridge, db)
+        Session::boot(mem, path, content.to_string(), bridge, db, None)
+    }
+
+    pub fn open_restartable(path: &str, content: &str) -> Result<Session, String> {
+        let path = PathBuf::from(path);
+        let mem = Arc::new(Mem::new());
+        let _ = mem.save_atomic(&path, &rune_core::codec::encode(content));
+        let vfs: Arc<dyn Vfs + Send + Sync> = Arc::clone(&mem) as Arc<dyn Vfs + Send + Sync>;
+
+        let home = StoreHome::create().map_err(|e| format!("restart store home: {e}"))?;
+        let (bridge, db) = open_file_store(&vfs, &home)?;
+        Ok(Session::boot(
+            mem,
+            path,
+            content.to_string(),
+            bridge,
+            Some(db),
+            Some(home),
+        ))
     }
 
     pub fn open_with_db(path: &str, mem: Arc<Mem>, db: rune_tui::db::Db) -> Session {
@@ -163,7 +177,7 @@ impl Session {
             .ok()
             .map_or_default(rune_core::codec::decode);
         let bridge = Arc::clone(&db.bridge);
-        Session::boot(mem, path, content, bridge, Some(db))
+        Session::boot(mem, path, content, bridge, Some(db), None)
     }
 
     pub fn open_without_store(path: &str, mem: Arc<Mem>) -> Session {
@@ -172,17 +186,18 @@ impl Session {
             .read(&path)
             .ok()
             .map_or_default(rune_core::codec::decode);
-        Session::boot(mem, path, content, DbBridge::bootstrap(), None)
+        Session::boot(mem, path, content, DbBridge::bootstrap(), None, None)
     }
 
     fn new_app(
-        vfs: Arc<dyn Vfs + Send + Sync>,
+        vfs: &Arc<dyn Vfs + Send + Sync>,
         db: Option<rune_tui::db::Db>,
-    ) -> (App, Arc<rune_tui::pointer::ManualClock>) {
-        let mut app = App::new(Buffer::new(""), None, vfs, db);
+    ) -> Result<(App, Arc<rune_tui::pointer::ManualClock>), String> {
+        let mut app = boot_app(vfs, db)?;
+        app.splits.left.hide();
         let manual_clock = Arc::new(rune_tui::pointer::ManualClock::new());
         app.clock = Arc::clone(&manual_clock) as Arc<dyn rune_tui::pointer::Clock + Send + Sync>;
-        (app, manual_clock)
+        Ok((app, manual_clock))
     }
 
     fn open_seed_document(
@@ -203,15 +218,7 @@ impl Session {
     }
 
     fn live_session(app: App, seed: Seed, seed_doc: DocumentId, draft_doc: DocumentId) -> Session {
-        let mut state = new_state(
-            app,
-            seed.mem,
-            seed.path,
-            seed_doc,
-            draft_doc,
-            seed.bridge,
-            seed.manual_clock,
-        );
+        let (mut state, content) = new_state(app, seed, seed_doc, draft_doc);
         let prev = Snapshot::capture(&mut state.app, false);
         let outcome = Outcome {
             violation: None,
@@ -221,7 +228,7 @@ impl Session {
         };
         Session {
             state,
-            content: seed.content,
+            content,
             outcome,
             phase: Phase::Live(Box::new(prev)),
         }
@@ -236,17 +243,10 @@ impl Session {
         if let Some(db) = app.db.take() {
             db.shutdown();
         }
+        let (state, content) = new_state(app, seed, draft_doc, draft_doc);
         Session {
-            state: new_state(
-                app,
-                seed.mem,
-                seed.path,
-                draft_doc,
-                draft_doc,
-                seed.bridge,
-                seed.manual_clock,
-            ),
-            content: seed.content,
+            state,
+            content,
             outcome: Outcome {
                 violation: Some(violation),
                 final_snapshot: None,
@@ -263,9 +263,26 @@ impl Session {
         content: String,
         bridge: Arc<DbBridge>,
         db: Option<rune_tui::db::Db>,
+        store_home: Option<StoreHome>,
     ) -> Session {
         let vfs: Arc<dyn Vfs + Send + Sync> = Arc::clone(&mem) as Arc<dyn Vfs + Send + Sync>;
-        let (mut app, manual_clock) = Session::new_app(vfs, db);
+        let (mut app, manual_clock) = match Session::new_app(&vfs, db) {
+            Ok(booted) => booted,
+            Err(why) => {
+                let seed = Seed {
+                    mem,
+                    path,
+                    content,
+                    bridge,
+                    manual_clock: Arc::new(rune_tui::pointer::ManualClock::new()),
+                    store_home,
+                };
+                let app = App::new_untitled(vfs, None);
+                let draft_doc = app.active;
+                let violation = Violation::panicked(format!("boot: {why}"), None);
+                return Session::panicked_session(app, seed, draft_doc, violation);
+            }
+        };
         let draft_doc = app.active;
 
         let setup = guard::catching_panic(|| {
@@ -277,6 +294,7 @@ impl Session {
             content,
             bridge,
             manual_clock,
+            store_home,
         };
         match setup {
             Ok(seed_doc) => Session::live_session(app, seed, seed_doc, draft_doc),
@@ -413,33 +431,7 @@ impl Session {
                 let outcome = &mut self.outcome;
                 let prev = &mut prev;
 
-                if outcome.violation.is_none()
-                    && !state.app.should_quit
-                    && let Some((msg, tag, source)) = discharge_pending_save(state)
-                {
-                    step_and_check(state, prev, msg, tag, source, outcome);
-                }
-
-                if outcome.violation.is_none()
-                    && !state.app.should_quit
-                    && let Some((msg, tag)) = discharge_pending_rename(state)
-                {
-                    step_and_check(state, prev, msg, tag, None, outcome);
-                }
-
-                if outcome.violation.is_none()
-                    && !state.app.should_quit
-                    && let Some((msg, tag)) = discharge_pending_trash(state)
-                {
-                    step_and_check(state, prev, msg, tag, None, outcome);
-                }
-
-                while outcome.violation.is_none() && !state.app.should_quit {
-                    let Some((msg, tag)) = discharge_pending_highlight(state) else {
-                        break;
-                    };
-                    step_and_check(state, prev, msg, tag, None, outcome);
-                }
+                discharge_in_flight(state, prev, outcome);
 
                 if outcome.violation.is_none() && !state.app.should_quit {
                     drain_all_db_ops(state, prev, outcome);

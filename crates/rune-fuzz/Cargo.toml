@@ -10,7 +10,7 @@ edition.workspace = true
 # the fuzzer, and the session fuzzer exists specifically to catch producer
 # bugs those checks detect.
 rune-core = { path = "../rune-core", features = ["strict-invariants"] }
-rune-db = { path = "../rune-db" }
+rune-db = { path = "../rune-db", features = ["test-support"] }
 # `fuzz-hooks` exposes ONLY `DocMachine::force_rebuild` (no
 # `assert_invariant` consequences) — `SYNC-IDEMPOTENT` (`driver/checks.rs`)
 # needs a cache-bypassed rebuild to check WP16's memoized `snapshot()`

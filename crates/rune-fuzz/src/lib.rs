@@ -4,7 +4,7 @@
 //! every settled message: action model -> driver -> snapshot/step-context
 //! -> pure invariant checkers.
 //!
-//! # Invariant roster (54 total)
+//! # Invariant roster (56 total)
 //!
 //! Each entry: id, one-line meaning. See `invariant/mod.rs` for the
 //! checker-shape taxonomy (L0/L1/L2) and the per-domain file split. This
@@ -150,6 +150,14 @@
 //!   never re-classifies the document reconciled on the same step.
 //! - `SEED-PATH-SILENT-REBIND` — the seed document's file path changes only
 //!   on a `RenameDone` or a save/materialize ack.
+//! - `RESTART-DRAFTS` — after `Action::Restart` (quit through the exit settle,
+//!   prior session marked dead, bare relaunch, open files reopened) the
+//!   non-blank untitled drafts shown are exactly those open before it, text
+//!   for text: no closed draft resurrected, no open draft lost or altered.
+//! - `RESTART-UNDO` — after `Action::Restart` every recovered document has its
+//!   pre-restart buffer and, unless the session told the user its undo history
+//!   was lost, its pre-restart undo and redo depth; undoing all the way and
+//!   redoing back reproduces the pre-restart text.
 pub mod action;
 pub mod driver;
 pub use driver::Session;

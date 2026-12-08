@@ -1,0 +1,89 @@
+content caf\u{10ffe9} latin-1\n
+type ***bold*** _em_ `code` native \u{10ff80} \u{10ffff} ❤\u{fe0f} heart FE0F
+key char:p --c-
+type lang
+key tab ----
+type native \u{10ff80} \u{10ffff}
+key enter ----
+type native \u{10ff80} \u{10ffff} 𝕳𝖊𝖑𝖑𝖔 𝟙𝟚𝟛 
+type ❤\u{fe0f} heart FE0F
+type \"quoted\" 'text' ❤\u{fe0f} heart FE0F  \u{200b}\u{200b} 
+key down ----
+key right ----
+key end ----
+key pageup ----
+key left -a--
+key left ----
+key up -a-u
+key up -a-u
+key up -a-u
+type 12345.6789
+key char:c ---u
+key up -a-u
+key up -a-u
+key up -a-u
+type \n\n\n
+key char:c ---u
+key char:z -a--
+key right -a--
+key right -a--
+key right ----
+key right -a--
+key tab s---
+key delete ----
+key delete ----
+key backspace ----
+key tab ----
+type **b**
+key char:v ---u
+clip  \u{200b}\t\u{200b} 
+key char:c ---u
+key char:z -a--
+key right ----
+key pageup ----
+key left -a--
+key left -a--
+key down ----
+key left ----
+key char:x ---u
+key char:n --c-
+key enter ----
+type ***bold*** _em_ `code`
+key char:w --c-
+key char:d ----
+restart
+key down -a-u
+type é à ô
+key char:c ---u
+type 𝓒𝓾𝓻𝓼𝓲𝓿𝓮
+type ❤\u{fe0f} heart FE0F \n\n\n \"quoted\" 'text'
+key down ----
+key left ----
+key left -a--
+key pagedown ----
+key pageup ----
+key home ----
+key left ----
+key right -a--
+key left ----
+key char:r --c-
+type $n*o
+key char:g --c-
+key end ----
+key up ----
+key char:w -a--
+key char:f -a--
+key char:  ----
+mouse down:left 60 12 ---
+mouse up:left 60 12 ---
+key escape ----
+paste line1\r\nline2
+key char:[ --c-
+key char:[ --c-
+type |---|---|
+key char:n --c-
+key enter ----
+type 𝕳𝖊𝖑𝖑𝖔 𝟙𝟚𝟛
+key char:w --c-
+key char:d ----
+restart

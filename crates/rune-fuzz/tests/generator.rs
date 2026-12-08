@@ -138,10 +138,11 @@ fn action_variant_name(action: &Action) -> &'static str {
         Action::AdvanceClock(_) => "AdvanceClock",
         Action::PaletteRecentsLoaded { .. } => "PaletteRecentsLoaded",
         Action::InstallDiffLeft { .. } => "InstallDiffLeft",
+        Action::Restart => "Restart",
     }
 }
 
-fn every_action_variant_witness() -> [Action; 20] {
+fn every_action_variant_witness() -> [Action; 21] {
     [
         Action::Key(KeyInput {
             code: KeyCode::Char('a'),
@@ -188,6 +189,7 @@ fn every_action_variant_witness() -> [Action; 20] {
             names: Vec::new(),
         },
         Action::InstallDiffLeft { seed_index: 0 },
+        Action::Restart,
     ]
 }
 

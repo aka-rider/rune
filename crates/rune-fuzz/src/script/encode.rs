@@ -99,7 +99,9 @@ fn encode_action(out: &mut String, action: &Action) {
                 let _ = writeln!(out, " {start} {end} {scope}");
             }
         }
-        Action::DivergeDisk | Action::DeliverDb | Action::DeliverDbAll => out.push('\n'),
+        Action::DivergeDisk | Action::DeliverDb | Action::DeliverDbAll | Action::Restart => {
+            out.push('\n');
+        }
         Action::HighlightTree {
             version,
             fixture,

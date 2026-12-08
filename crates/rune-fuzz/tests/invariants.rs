@@ -57,6 +57,8 @@ mod pane;
 mod protocol;
 #[path = "invariants/render_cells.rs"]
 mod render_cells;
+#[path = "invariants/restart.rs"]
+mod restart;
 #[path = "invariants/save_disk.rs"]
 mod save_disk;
 #[path = "invariants/save_inflight.rs"]

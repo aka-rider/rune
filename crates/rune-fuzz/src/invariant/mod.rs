@@ -62,6 +62,7 @@ mod nav;
 mod palette;
 mod pane;
 mod render;
+mod restart;
 mod save;
 mod session;
 mod undo;
@@ -84,6 +85,10 @@ pub use pane::{layout_fits, layout_tiles, overlay_title_exclusive, pane_no_bleed
 pub use render::{
     cell_no_eol, cell_offset, cell_order, scroll_in_doc, sync_idempotent, sync_idempotent_rebuild,
     table_row_width, table_synthetic_decorative,
+};
+pub use restart::{
+    Disclosed, DocFacts, DocKey, PreviousText, RoundTrip, expects_previous_text, restart_drafts,
+    restart_undo, restart_undo_round_trip,
 };
 pub use save::{save_clean_matches_disk, save_no_trailing_ws, save_verbatim};
 pub use session::{confirm_gen, guard_answered, quit_chord, save_inflight_sm};

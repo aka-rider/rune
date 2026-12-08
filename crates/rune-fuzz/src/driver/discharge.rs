@@ -9,7 +9,7 @@ use super::store_ops::wait_for_db_op;
 pub(super) fn discharge_pending_save(
     state: &mut State,
 ) -> Option<(Msg, MsgTag, Option<SaveSource>)> {
-    let (cmd, mut per_doc_source) = state.pending_save.take()?;
+    let (cmd, mut per_doc_source) = state.pending_saves.pop_front()?;
     let msg = cmd.run()?;
     match &msg {
         Msg::SaveDone {

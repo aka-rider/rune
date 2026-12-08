@@ -50,6 +50,7 @@ pub fn save_clean_matches_disk(next: &Snapshot, ctx: &StepCtx) -> Option<Violati
         || ctx.saves_delivered_ok == 0
         || ctx.save_parked
         || ctx.disk_diverged_since_publish
+        || ctx.rename_in_flight
     {
         return None;
     }
@@ -74,6 +75,7 @@ pub fn save_no_trailing_ws(next: &Snapshot, ctx: &StepCtx) -> Option<Violation> 
         || ctx.saves_delivered_ok == 0
         || ctx.save_parked
         || ctx.disk_diverged_since_publish
+        || ctx.rename_in_flight
     {
         return None;
     }

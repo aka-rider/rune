@@ -14,6 +14,7 @@ use super::super::discharge::{
     discharge_pending_highlight, discharge_pending_rename, discharge_pending_save,
     discharge_pending_trash, drain_one_db_op,
 };
+use super::super::restart::restart;
 use super::super::step_exec::{
     highlight_step, highlight_tree_step, key_step, mouse_step, palette_recents_step, step_and_check,
 };
@@ -34,6 +35,9 @@ pub(super) fn apply(state: &mut State, prev: &mut Snapshot, outcome: &mut Outcom
         }
         Action::DivergeDisk => {
             diverge_disk(state, prev, outcome);
+        }
+        Action::Restart => {
+            restart(state, prev, outcome);
         }
         Action::InstallDiffLeft { seed_index } => {
             install_diff_left(state, prev, outcome, seed_index);

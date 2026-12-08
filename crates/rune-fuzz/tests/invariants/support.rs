@@ -195,6 +195,7 @@ pub(crate) fn base_ctx() -> StepCtx {
         saves_delivered_ok: 0,
         active_is_seed_doc: true,
         disk_diverged_since_publish: false,
+        rename_in_flight: false,
     }
 }
 

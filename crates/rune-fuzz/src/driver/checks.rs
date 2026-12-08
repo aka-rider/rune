@@ -170,7 +170,7 @@ fn restore_editor_focus(state: &mut State, prev: &mut Snapshot, outcome: &mut Ou
     false
 }
 
-const UNDO_KEY: KeyInput = KeyInput {
+pub(super) const UNDO_KEY: KeyInput = KeyInput {
     code: KeyCode::Char('z'),
     mods: Mods {
         shift: false,
@@ -180,7 +180,7 @@ const UNDO_KEY: KeyInput = KeyInput {
     },
 };
 
-const REDO_KEY: KeyInput = KeyInput {
+pub(super) const REDO_KEY: KeyInput = KeyInput {
     code: KeyCode::Char('z'),
     mods: Mods {
         shift: true,
@@ -239,6 +239,28 @@ fn replay<'a>(
     })
 }
 
+pub(super) fn press_until_journal_pos(
+    state: &mut State,
+    prev: &mut Snapshot,
+    outcome: &mut Outcome,
+    key: KeyInput,
+    target_pos: usize,
+    bound: usize,
+) {
+    let mut presses = 0usize;
+    while outcome.violation.is_none()
+        && !state.app.should_quit
+        && prev.journal_pos != target_pos
+        && presses < bound
+    {
+        let (msg, tag) = key_step(&state.app, key);
+        if step_and_check(state, prev, msg, tag, None, outcome) {
+            break;
+        }
+        presses += 1;
+    }
+}
+
 pub(super) fn drive_end_of_session_checks(
     state: &mut State,
     prev: &mut Snapshot,
@@ -247,6 +269,7 @@ pub(super) fn drive_end_of_session_checks(
 ) {
     if outcome.violation.is_none()
         && !state.app.should_quit
+        && !state.seed_history_lost
         && state.app.documents.contains_key(&state.seed_doc)
         && !restore_editor_focus(state, prev, outcome)
         && state.app.active == state.seed_doc

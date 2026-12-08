@@ -129,6 +129,7 @@ fn round_trips_every_action_variant() {
         },
         Action::InstallDiffLeft { seed_index: 0 },
         Action::InstallDiffLeft { seed_index: 255 },
+        Action::Restart,
     ];
 
     let encoded = encode(DOC_PATH, content, &actions);

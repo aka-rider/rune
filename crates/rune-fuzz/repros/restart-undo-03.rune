@@ -1,0 +1,10 @@
+content hello
+key char:x ----
+deliver-db-all
+diverge-disk
+deliver-db-all
+key char:m --c-
+deliver-db-all
+key char:m --c-
+deliver-db-all
+restart

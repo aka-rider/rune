@@ -175,4 +175,5 @@ pub struct StepCtx {
     /// structurally can't carry it (module docs).
     pub active_is_seed_doc: bool,
     pub disk_diverged_since_publish: bool,
+    pub rename_in_flight: bool,
 }

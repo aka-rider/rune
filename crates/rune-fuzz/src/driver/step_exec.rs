@@ -115,11 +115,17 @@ pub(super) fn highlight_tree_step(
 }
 
 fn arm_save_cmd(state: &mut State, prev: &Snapshot, outcome: &mut Outcome, cmd: Cmd) -> bool {
-    if state.pending_save.is_some() {
+    let in_flight_docs = state
+        .app
+        .documents
+        .values()
+        .filter(|doc| doc.save_in_flight())
+        .count();
+    if state.pending_saves.len() >= in_flight_docs.max(1) {
         outcome.violation = Some(Violation::new(
             "SAVE-SINGLE-FLIGHT",
-            "a second save Cmd arrived while one was already pending \
-                      (G9: at most one save Cmd may ever be outstanding)"
+            "a save Cmd arrived for a document that already has one pending \
+                      (G9: at most one save Cmd per document may ever be outstanding)"
                 .to_string(),
         ));
         outcome.final_snapshot = Some(prev.clone());
@@ -138,7 +144,7 @@ fn arm_save_cmd(state: &mut State, prev: &Snapshot, outcome: &mut Outcome, cmd: 
             Some((id, source))
         })
         .collect();
-    state.pending_save = Some((cmd, per_doc_source));
+    state.pending_saves.push_back((cmd, per_doc_source));
     false
 }
 
@@ -177,7 +183,7 @@ pub(super) fn step_and_check(
 
     super::store_ops::await_db_ops_settled(&state.app, &state.bridge);
 
-    let save_parked_before = state.pending_save.is_some();
+    let save_parked_before = !state.pending_saves.is_empty();
     let raw_bytes = effects.raw_bytes();
     for cmd in effects.cmds {
         match cmd.kind() {
@@ -254,7 +260,7 @@ pub(super) fn step_and_check(
         target: source.path,
         bytes: source.bytes,
     });
-    let save_newly_parked = !save_parked_before && state.pending_save.is_some();
+    let save_newly_parked = !save_parked_before && !state.pending_saves.is_empty();
 
     let ctx = StepCtx {
         step: step_index,
@@ -262,12 +268,17 @@ pub(super) fn step_and_check(
         raw: raw_bytes,
         disk,
         disk_before,
-        save_parked: state.pending_save.is_some(),
+        save_parked: !state.pending_saves.is_empty(),
         save_newly_parked,
         delivered_save,
         saves_delivered_ok: state.saves_delivered_ok,
         active_is_seed_doc: state.app.active == state.seed_doc,
         disk_diverged_since_publish: state.disk_diverged_since_publish,
+        rename_in_flight: state.pending_rename.is_some()
+            || matches!(
+                state.app.rename,
+                rune_tui::rename::RenameState::Committing { .. }
+            ),
     };
 
     let mut violation = invariant::check_all(prev, &next, &ctx);

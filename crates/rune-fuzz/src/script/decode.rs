@@ -156,6 +156,9 @@ fn parse_action_line(raw: &str, line: usize) -> Result<Action, ScriptError> {
     if is_token(raw, Keyword::DivergeDisk.as_str()) {
         return Ok(Action::DivergeDisk);
     }
+    if is_token(raw, Keyword::Restart.as_str()) {
+        return Ok(Action::Restart);
+    }
     if is_token(raw, Keyword::DeliverDbAll.as_str()) {
         return Ok(Action::DeliverDbAll);
     }
