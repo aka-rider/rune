@@ -88,7 +88,8 @@ pub use render::{
 pub use save::{save_clean_matches_disk, save_no_trailing_ws, save_verbatim};
 pub use session::{confirm_gen, guard_answered, quit_chord, save_inflight_sm};
 pub use undo::{
-    UndoPress, redo_clear, redo_total, undo_back, undo_group, undo_round_trip, undo_total,
+    RedoOvershoot, UndoPress, redo_clear, redo_overshoot, redo_total, undo_back, undo_group,
+    undo_round_trip, undo_total,
 };
 pub use wrap::{wrap_line_lens, wrap_rt};
 

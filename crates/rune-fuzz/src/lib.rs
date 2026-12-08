@@ -98,8 +98,9 @@
 //! - `UNDO-GROUP` — every undo press only moves back, never takes an
 //!   isolated-kind step together with another step, never crosses a sealed
 //!   step or a cursor move inside its group (every step); redoing each
-//!   press of the `UNDO-TOTAL` drive lands exactly where that press started
-//!   (end-of-session).
+//!   press of the `UNDO-TOTAL` drive lands exactly where that press started,
+//!   or, when the session stopped inside a group, on that group's end with
+//!   the content the journal replays to (end-of-session).
 //! - `HL-CLAMPED` — every stored highlight span satisfies `start < end`,
 //!   `end <= content.len()`, and both endpoints are `char` boundaries
 //!   (plan WP7.S7).

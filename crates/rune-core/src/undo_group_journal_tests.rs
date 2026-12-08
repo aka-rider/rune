@@ -135,3 +135,20 @@ fn truncating_redo_tail_rebuilds_the_same_journal_as_fresh_pushes() {
     assert_eq!(journal, Journal::from_parts(fresh_steps, Vec::new()));
     assert_eq!(undo_group_sizes(&mut journal), [3, 1, 1]);
 }
+
+#[test]
+fn group_of_names_the_whole_group_around_any_of_its_steps() {
+    let journal = Script::new().typed("ab").sealed().typed("cde").journal();
+    assert_eq!(journal.group_of(0), Some(0..2));
+    assert_eq!(journal.group_of(1), Some(0..2));
+    assert_eq!(journal.group_of(2), Some(2..5));
+    assert_eq!(journal.group_of(4), Some(2..5));
+}
+
+#[test]
+fn group_of_a_step_past_the_journal_is_none() {
+    let journal = Script::new().typed("ab").journal();
+    assert_eq!(journal.group_of(2), None);
+    assert_eq!(journal.group_of(usize::MAX), None);
+    assert_eq!(Journal::new().group_of(0), None);
+}

@@ -355,6 +355,10 @@ impl Journal {
         }
     }
 
+    pub fn group_of(&self, step: usize) -> Option<Range<usize>> {
+        (step < self.entries.len()).then(|| self.group_around(step))
+    }
+
     fn group_around(&self, step: usize) -> Range<usize> {
         let joined_before = self
             .entries

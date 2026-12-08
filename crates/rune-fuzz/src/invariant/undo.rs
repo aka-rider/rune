@@ -20,6 +20,9 @@
 //! untitled draft active no longer misreads "the keys went somewhere else"
 //! as "undo doesn't converge".
 
+use std::ops::Range;
+
+use rune_core::buffer::BufferError;
 use rune_core::undo::{EditKind, Step};
 
 use super::{Violation, trunc};
@@ -211,6 +214,55 @@ pub fn undo_round_trip(departed: &Snapshot, landed: &Snapshot) -> Option<Violati
             trunc(&landed.content, 80)
         ),
     ))
+}
+
+pub struct RedoOvershoot<'a> {
+    pub pre_undo_pos: usize,
+    pub group: Option<Range<usize>>,
+    pub replayed: Result<&'a str, &'a BufferError>,
+    pub landed: &'a Snapshot,
+}
+
+pub fn redo_overshoot(o: &RedoOvershoot<'_>) -> Option<Violation> {
+    let Some(group) = o.group.clone().filter(|g| g.start < o.pre_undo_pos) else {
+        return Some(Violation::new(
+            "UNDO-GROUP",
+            format!(
+                "redo ran past the pre-undo-drive pos={} to pos={}, but that pos is not inside an \
+                 undo group (its group: {:?})",
+                o.pre_undo_pos, o.landed.journal_pos, o.group
+            ),
+        ));
+    };
+    if o.landed.journal_pos != group.end {
+        return Some(Violation::new(
+            "UNDO-GROUP",
+            format!(
+                "redo from inside the group {group:?} must land on its end pos={}, landed at pos={}",
+                group.end, o.landed.journal_pos
+            ),
+        ));
+    }
+    match o.replayed {
+        Err(e) => Some(Violation::new(
+            "UNDO-GROUP",
+            format!(
+                "replaying the journal from pos={} to pos={} failed: {e}",
+                o.pre_undo_pos, group.end
+            ),
+        )),
+        Ok(expected) if expected != o.landed.content => Some(Violation::new(
+            "UNDO-GROUP",
+            format!(
+                "redo landed on the group end pos={} with content={:?}, but replaying the journal \
+                 gives {:?}",
+                group.end,
+                trunc(&o.landed.content, 80),
+                trunc(expected, 80)
+            ),
+        )),
+        Ok(_) => None,
+    }
 }
 
 pub fn undo_back(first_landing: &Snapshot, landed: &Snapshot) -> Option<Violation> {

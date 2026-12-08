@@ -5,10 +5,11 @@ use rune_tui::keymap::{KeyCode, KeyInput, Mods};
 use rune_tui::pane::Pane;
 use rune_tui::render;
 
+use rune_core::buffer::{Buffer, BufferError};
 use rune_core::undo::Step;
 use rune_tui::keymap::Command;
 
-use crate::invariant::{self, UndoPress, Violation};
+use crate::invariant::{self, RedoOvershoot, UndoPress, Violation};
 use crate::snapshot::Snapshot;
 use crate::step::MsgTag;
 
@@ -207,6 +208,37 @@ fn undo_back_check(
     invariant::undo_back(first_landing, prev)
 }
 
+fn redo_overshoot_check(
+    state: &mut State,
+    prev: &mut Snapshot,
+    outcome: &mut Outcome,
+    pre_undo: &Snapshot,
+    first_landing: &Snapshot,
+) -> Option<Violation> {
+    let journal = &state.app.active_doc().journal;
+    let redone = journal
+        .steps()
+        .skip(pre_undo.journal_pos)
+        .take(prev.journal_pos.saturating_sub(pre_undo.journal_pos));
+    let replayed = replay(&pre_undo.content, redone);
+    let verdict = invariant::redo_overshoot(&RedoOvershoot {
+        pre_undo_pos: pre_undo.journal_pos,
+        group: journal.group_of(pre_undo.journal_pos),
+        replayed: replayed.as_ref().map(Buffer::content),
+        landed: prev,
+    });
+    verdict.or_else(|| undo_back_check(state, prev, outcome, first_landing))
+}
+
+fn replay<'a>(
+    content: &str,
+    mut steps: impl Iterator<Item = &'a Step>,
+) -> Result<Buffer, BufferError> {
+    steps.try_fold(Buffer::new(content), |buf, step| {
+        rune_core::undo::reapply(&buf, &step.edits)
+    })
+}
+
 pub(super) fn drive_end_of_session_checks(
     state: &mut State,
     prev: &mut Snapshot,
@@ -270,7 +302,7 @@ pub(super) fn drive_end_of_session_checks(
             if outcome.violation.is_none() {
                 let verdict = match first_landing {
                     Some(landing) if prev.journal_pos > pre_undo.journal_pos => {
-                        undo_back_check(state, prev, outcome, &landing)
+                        redo_overshoot_check(state, prev, outcome, &pre_undo, &landing)
                     }
                     _ => invariant::redo_total(&pre_undo, prev),
                 };

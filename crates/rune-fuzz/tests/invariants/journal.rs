@@ -1,12 +1,14 @@
 //! WP6.S5 detection tests: `REDO-CLEAR`, `UNDO-TOTAL`, `REDO-TOTAL`.
 
+use rune_core::buffer::BufferError;
 use rune_core::coords::{BufferOffset, VisualCol};
 use rune_core::cursor::{Cursor, CursorId};
 use rune_core::undo::{EditKind, Step};
 use rune_fuzz::action::Action;
 use rune_fuzz::driver;
 use rune_fuzz::invariant::{
-    UndoPress, redo_clear, redo_total, undo_back, undo_group, undo_round_trip, undo_total,
+    RedoOvershoot, UndoPress, redo_clear, redo_overshoot, redo_total, undo_back, undo_group,
+    undo_round_trip, undo_total,
 };
 use rune_tui::keymap::{KeyCode, Mods};
 
@@ -308,4 +310,78 @@ fn undo_back_detects_an_undo_that_misses_where_the_first_undo_landed() {
     let v = undo_back(&first_landing, &landed).expect("undo must land on the first landing");
     assert_eq!(v.id, "UNDO-GROUP");
     assert_eq!(undo_back(&first_landing, &first_landing.clone()), None);
+}
+
+fn landed_at(pos: usize, content: &str) -> rune_fuzz::snapshot::Snapshot {
+    let mut landed = base_snapshot(content);
+    landed.journal_pos = pos;
+    landed
+}
+
+fn overshoot<'a>(
+    pre_undo_pos: usize,
+    group: Option<std::ops::Range<usize>>,
+    replayed: Result<&'a str, &'a BufferError>,
+    landed: &'a rune_fuzz::snapshot::Snapshot,
+) -> RedoOvershoot<'a> {
+    RedoOvershoot {
+        pre_undo_pos,
+        group,
+        replayed,
+        landed,
+    }
+}
+
+#[test]
+fn redo_overshoot_accepts_a_landing_on_the_end_of_the_group_the_session_stopped_inside() {
+    let landed = landed_at(3, "abc");
+    assert_eq!(
+        redo_overshoot(&overshoot(2, Some(0..3), Ok("abc"), &landed)),
+        None
+    );
+}
+
+#[test]
+fn redo_overshoot_detects_a_landing_past_the_group_end() {
+    let landed = landed_at(4, "abcd");
+    let v = redo_overshoot(&overshoot(2, Some(0..3), Ok("abcd"), &landed))
+        .expect("a redo that runs past the group end must trip");
+    assert_eq!(v.id, "UNDO-GROUP");
+}
+
+#[test]
+fn redo_overshoot_detects_a_start_that_is_a_group_boundary() {
+    let landed = landed_at(5, "abcde");
+    let v = redo_overshoot(&overshoot(2, Some(2..5), Ok("abcde"), &landed))
+        .expect("redo from a group boundary must stop on it, not overshoot");
+    assert_eq!(v.id, "UNDO-GROUP");
+}
+
+#[test]
+fn redo_overshoot_detects_a_start_past_the_journal() {
+    let landed = landed_at(3, "abc");
+    let v = redo_overshoot(&overshoot(3, None, Ok("abc"), &landed))
+        .expect("a start with no group around it cannot be overshot");
+    assert_eq!(v.id, "UNDO-GROUP");
+}
+
+#[test]
+fn redo_overshoot_detects_content_the_journal_does_not_replay_to() {
+    let landed = landed_at(3, "abX");
+    let v = redo_overshoot(&overshoot(2, Some(0..3), Ok("abc"), &landed))
+        .expect("redo content must match the journal replay");
+    assert_eq!(v.id, "UNDO-GROUP");
+}
+
+#[test]
+fn redo_overshoot_detects_a_journal_that_does_not_replay() {
+    let landed = landed_at(3, "abc");
+    let err = BufferError::OutOfBounds {
+        start: 9,
+        end: 9,
+        len: 2,
+    };
+    let v = redo_overshoot(&overshoot(2, Some(0..3), Err(&err), &landed))
+        .expect("a journal that cannot replay must trip");
+    assert_eq!(v.id, "UNDO-GROUP");
 }
