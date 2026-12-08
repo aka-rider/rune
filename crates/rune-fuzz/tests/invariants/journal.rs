@@ -1,8 +1,11 @@
-//! WP6.S5 detection tests: `REDO-CLEAR`, `UNDO-TOTAL`, `REDO-TOTAL`.
+//! WP6.S5 detection tests: `REDO-CLEAR`, `UNDO-TOTAL`, `REDO-TOTAL`, `UNDO-GROUP`.
 
+use rune_core::coords::{BufferOffset, VisualCol};
+use rune_core::cursor::{Cursor, CursorId};
+use rune_core::undo::{EditKind, Step};
 use rune_fuzz::action::Action;
 use rune_fuzz::driver;
-use rune_fuzz::invariant::{redo_clear, redo_total, undo_total};
+use rune_fuzz::invariant::{redo_clear, redo_total, undo_group, undo_total};
 use rune_tui::keymap::{KeyCode, Mods};
 
 use crate::support::{base_snapshot, key};
@@ -163,4 +166,48 @@ fn redo_total_accepts_a_mid_history_target_not_the_full_tip() {
     after.journal_pos = 2;
     after.journal_len = 5;
     assert_eq!(redo_total(&pre_undo, &after), None);
+}
+
+// ---------------------------------------------------------------------
+// UNDO-GROUP
+// ---------------------------------------------------------------------
+
+fn cursor_at(offset: usize) -> Cursor {
+    Cursor {
+        position: BufferOffset(offset),
+        anchor: BufferOffset(offset),
+        desired_col: VisualCol(0),
+        id: CursorId::FIRST,
+    }
+}
+
+fn step(kind: EditKind, before: usize, after: usize) -> Step {
+    Step {
+        edits: Vec::new(),
+        cursors_before: vec![cursor_at(before)],
+        cursors_after: vec![cursor_at(after)],
+        kind,
+    }
+}
+
+#[test]
+fn undo_group_detects_a_paste_taken_together_with_another_step() {
+    let undone = [step(EditKind::Insert, 0, 1), step(EditKind::Paste, 1, 4)];
+    let v = undo_group(&undone).expect("a paste must never share an undo press with a neighbour");
+    assert_eq!(v.id, "UNDO-GROUP");
+}
+
+#[test]
+fn undo_group_detects_a_press_crossing_a_cursor_move() {
+    let undone = [step(EditKind::Insert, 0, 1), step(EditKind::Insert, 7, 8)];
+    let v = undo_group(&undone).expect("a cursor move between steps must split the press");
+    assert_eq!(v.id, "UNDO-GROUP");
+}
+
+#[test]
+fn undo_group_accepts_a_continuous_typing_run_and_a_lone_paste() {
+    let typing = [step(EditKind::Insert, 0, 1), step(EditKind::Insert, 1, 2)];
+    assert_eq!(undo_group(&typing), None);
+    assert_eq!(undo_group(&[step(EditKind::Paste, 0, 3)]), None);
+    assert_eq!(undo_group(&[]), None);
 }

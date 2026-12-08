@@ -20,6 +20,9 @@
 //! untitled draft active no longer misreads "the keys went somewhere else"
 //! as "undo doesn't converge".
 
+use rune_core::cursor::Cursor;
+use rune_core::undo::{EditKind, Step};
+
 use super::{Violation, trunc};
 use crate::snapshot::Snapshot;
 
@@ -135,4 +138,59 @@ pub fn redo_total(pre_undo: &Snapshot, after: &Snapshot) -> Option<Violation> {
         ));
     }
     None
+}
+
+/// `UNDO-GROUP` (end-of-session, after every press of the `UNDO-TOTAL`
+/// drive) — `undone` is the slice of journal steps one undo press just
+/// moved over, oldest first. A press is one undo group: it never takes a
+/// `Paste`/`Cut`/`StripTrailingWhitespace`/`Other` step together with any
+/// other step, and it never spans a place where the cursors moved between
+/// two steps (`cursors_before` of a step not equal to the previous step's
+/// `cursors_after` in position and anchor).
+pub fn undo_group(undone: &[Step]) -> Option<Violation> {
+    if undone.len() > 1
+        && let Some(step) = undone.iter().find(|s| is_isolated(s.kind))
+    {
+        return Some(Violation::new(
+            "UNDO-GROUP",
+            format!(
+                "one undo press crossed {} steps including an isolated {:?} step",
+                undone.len(),
+                step.kind
+            ),
+        ));
+    }
+    for pair in undone.windows(2) {
+        let [earlier, later] = pair else { continue };
+        if !same_places(&later.cursors_before, &earlier.cursors_after) {
+            return Some(Violation::new(
+                "UNDO-GROUP",
+                format!(
+                    "one undo press crossed a cursor move: a step ended with cursors {:?} and the \
+                     next began with {:?}",
+                    places(&earlier.cursors_after),
+                    places(&later.cursors_before)
+                ),
+            ));
+        }
+    }
+    None
+}
+
+fn is_isolated(kind: EditKind) -> bool {
+    matches!(
+        kind,
+        EditKind::Paste | EditKind::Cut | EditKind::StripTrailingWhitespace | EditKind::Other
+    )
+}
+
+fn places(cursors: &[Cursor]) -> Vec<(usize, usize)> {
+    cursors
+        .iter()
+        .map(|c| (c.position.get(), c.anchor.get()))
+        .collect()
+}
+
+fn same_places(a: &[Cursor], b: &[Cursor]) -> bool {
+    places(a) == places(b)
 }

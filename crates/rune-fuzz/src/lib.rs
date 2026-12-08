@@ -4,7 +4,7 @@
 //! every settled message: action model -> driver -> snapshot/step-context
 //! -> pure invariant checkers.
 //!
-//! # Invariant roster (53 total)
+//! # Invariant roster (54 total)
 //!
 //! Each entry: id, one-line meaning. See `invariant/mod.rs` for the
 //! checker-shape taxonomy (L0/L1/L2) and the per-domain file split. This
@@ -95,6 +95,10 @@
 //! - `REDO-TOTAL` — pressing redo back up to `journal_pos == journal_len`
 //!   restores the pre-undo-drive content byte-for-byte (end-of-session,
 //!   once, immediately after `UNDO-TOTAL`).
+//! - `UNDO-GROUP` — one undo press of the `UNDO-TOTAL` drive never takes a
+//!   `Paste`/`Cut`/`StripTrailingWhitespace`/`Other` step together with
+//!   another step, and never spans a cursor move between two steps
+//!   (end-of-session, after every press).
 //! - `HL-CLAMPED` — every stored highlight span satisfies `start < end`,
 //!   `end <= content.len()`, and both endpoints are `char` boundaries
 //!   (plan WP7.S7).
