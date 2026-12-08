@@ -176,6 +176,7 @@ impl Fixture {
             history: rune_db::Lineage::default(),
             history_losses: Vec::new(),
             resumable_merge: None,
+            disk_moved_under_clean_buffer: false,
         };
         crate::app::update(
             &mut self.app,

@@ -167,6 +167,21 @@ impl Buffer {
         Ok(next)
     }
 
+    pub fn replaced_wholly(&self, text: &str) -> (Buffer, AppliedEdit) {
+        let buffer = Buffer {
+            content: text.to_string(),
+            line_starts: LineStarts::from_full(lineindex::line_starts(text)),
+            version: self.version + 1,
+        };
+        let applied = AppliedEdit {
+            start: 0,
+            end: text.len(),
+            deleted: self.content.clone(),
+            insert: text.to_string(),
+        };
+        (buffer, applied)
+    }
+
     pub fn apply_edits(
         &self,
         edits: &SortedEdits,

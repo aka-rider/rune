@@ -434,6 +434,20 @@ fn an_outside_change_with_nothing_to_redo_loses_nothing() {
 
     assert_eq!(result.recovered.content, "rewritten elsewhere");
     assert_eq!(result.history_losses, Vec::new());
+    assert!(result.disk_moved_under_clean_buffer);
+}
+
+#[test]
+fn a_reload_of_an_unchanged_file_does_not_claim_the_disk_moved() {
+    let mut w = World::new("one");
+    let a = w.session();
+    let doc = w.load(a, &alive).doc_id;
+    w.type_at_start(a, doc, "x");
+    w.save(a, doc, "xone");
+
+    let result = w.load(a, &alive);
+
+    assert!(!result.disk_moved_under_clean_buffer);
 }
 
 #[test]

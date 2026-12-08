@@ -216,22 +216,19 @@ fn pressing_all_during_a_walk_reports_replace_in_progress_and_starts_nothing() {
 }
 
 #[test]
-fn a_queued_file_whose_recovered_draft_is_refused_is_left_unchanged_and_named() {
+fn a_recovered_draft_far_shorter_than_its_file_is_still_hydrated_before_the_replacement_lands() {
     let mut fx = fixture(StoreKind::Silent);
     fx.prepare("dog", "cat");
     fx.replace_all();
 
     fx.ack_clean_load(A);
-    fx.ack_load(B, "x", SyncKind::Clean);
+    fx.ack_load(B, "dog", SyncKind::BufferAhead);
     fx.ack_clean_load(C);
 
     assert_eq!(fx.content_of(A), "cat one cat");
-    assert_eq!(fx.content_of(B), "a dog here");
+    assert_eq!(fx.content_of(B), "cat");
     assert_eq!(fx.content_of(C), "cat and cat");
-    assert_eq!(
-        fx.newest(),
-        "replaced in 2 files, 1 skipped; b.md kept unchanged: crash recovery unavailable"
-    );
+    assert_eq!(fx.newest(), "replaced in 3 files");
     assert_eq!(fx.app.find_walk_queued(), None);
 }
 

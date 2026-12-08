@@ -1,4 +1,5 @@
 mod doc;
+mod keyed;
 mod render;
 
 use std::num::NonZeroUsize;
@@ -21,6 +22,7 @@ use crate::runtime::Effects;
 
 use doc::{rebuild_doc, sanitize};
 
+pub use keyed::{error_keyed, history_loss, history_loss_posted, supersede};
 pub use render::draw;
 
 const MAX_ENTRIES: usize = 200;
@@ -55,6 +57,7 @@ impl Severity {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageKey {
     JournalLag(DocumentId),
+    HistoryLoss(DocumentId),
 }
 
 pub struct Message {
@@ -107,18 +110,6 @@ fn is_newest(app: &App, severity: Severity, sanitized: &str, key: Option<Message
 
 pub fn post(app: &mut App, severity: Severity, text: impl Into<String>) {
     post_keyed(app, severity, text, None);
-}
-
-pub fn error_keyed(app: &mut App, key: MessageKey, text: impl Into<String>) {
-    post_keyed(app, Severity::Error, text, Some(key));
-}
-
-pub fn supersede(app: &mut App, key: MessageKey) {
-    for message in &mut app.messages.entries {
-        if message.key == Some(key) {
-            message.superseded = true;
-        }
-    }
 }
 
 fn post_keyed(app: &mut App, severity: Severity, text: impl Into<String>, key: Option<MessageKey>) {

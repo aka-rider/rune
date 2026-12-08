@@ -247,3 +247,26 @@ fn sorted_edits_is_empty_and_len() {
     assert!(!one.is_empty());
     assert_eq!(one.len(), 1);
 }
+
+#[test]
+fn replacing_wholly_matches_applying_one_edit_over_the_whole_text() {
+    for (old, new) in [
+        ("hello\nworld", "x"),
+        ("", "fresh\ntext"),
+        ("gone", ""),
+        ("caf\u{e9}\r\n", "\u{263a}\n\n"),
+    ] {
+        let buffer = Buffer::new(old);
+        let edit = SortedEdits::single(Edit {
+            start: 0,
+            end: old.len(),
+            insert: new.to_string(),
+        });
+        let (expected, expected_applied) = buffer.apply_edits(&edit).unwrap();
+
+        let (replaced, applied) = buffer.replaced_wholly(new);
+
+        assert_eq!(replaced, expected);
+        assert_eq!(vec![applied], expected_applied);
+    }
+}

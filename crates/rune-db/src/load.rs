@@ -66,6 +66,7 @@ pub struct LoadResult {
     /// does. `None` when there is no such merge (or its recorded form no
     /// longer matches, in which case the row was flipped to `abandoned`).
     pub resumable_merge: Option<crate::merge_state::ResumableMerge>,
+    pub disk_moved_under_clean_buffer: bool,
 }
 
 /// Reports whether `doc_id` has any events or snapshots RECORDED BY
@@ -172,7 +173,7 @@ pub fn load_from_read(
 
     let content = codec::decode(data);
 
-    let (recovered, redo_tail_dropped) = if !has_hist {
+    let (recovered, redo_tail_dropped, disk_moved_under_clean_buffer) = if !has_hist {
         // Cross-session crash recovery (v10, B2/R2) for a dead session whose
         // lineage adoption declined — MUST run before this session writes
         // anything of its own for doc_id, else it would immediately find
@@ -193,7 +194,11 @@ pub fn load_from_read(
             live_stat: &stat,
             now,
         };
-        (anchor_first_load(conn, &ctx, &content, &inherited)?, false)
+        (
+            anchor_first_load(conn, &ctx, &content, &inherited)?,
+            false,
+            false,
+        )
     } else {
         let recovered = retry::with_retry(conn, |tx| {
             crate::snapshot::recover_document(tx, session_id, doc_id)
@@ -222,7 +227,7 @@ pub fn load_from_read(
                     None,
                 )?;
             }
-            (recovered, false)
+            (recovered, false, false)
         } else {
             // Reload, hashes differ: this session's own last-adopted baseline
             // decides whether disk moved out from under an untouched buffer
@@ -246,7 +251,7 @@ pub fn load_from_read(
                 };
                 let reanchored =
                     reanchor_clean_reload_tx(conn, &ctx, &recovered.content, &content)?;
-                (reanchored.recovered, reanchored.redo_dropped)
+                (reanchored.recovered, reanchored.redo_dropped, true)
             } else {
                 // A bare, uncorrelated sighting — saved_obs stays exactly
                 // where it was, and the unsaved edits stay in the buffer.
@@ -266,7 +271,7 @@ pub fn load_from_read(
                         &at,
                     )
                 })?;
-                (recovered, false)
+                (recovered, false, false)
             }
         }
     };
@@ -307,6 +312,7 @@ pub fn load_from_read(
         history,
         history_losses,
         resumable_merge,
+        disk_moved_under_clean_buffer,
     })
 }
 

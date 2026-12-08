@@ -7,14 +7,14 @@ use std::sync::Arc;
 
 use rune_tui::app::App;
 use rune_tui::document::DocumentId;
+use rune_tui::launch::launch_untitled;
 use rune_tui::resolved::ResolvedPath;
 use rune_tui::{workspace, workspaceroot};
 use rune_vfs::{FileKind, Vfs};
 
 use crate::cli::CliError;
 use crate::db_bootstrap::{
-    DbBootstrap, ScratchDoc, bootstrap_db, bootstrap_new_file, bootstrap_store_only,
-    bootstrap_untitled_db,
+    DbBootstrap, bootstrap_db, bootstrap_new_file, bootstrap_store_only, open_db,
 };
 use crate::loader::{LoadedFile, load_sighting};
 use crate::{AppGuard, exit_code};
@@ -197,64 +197,19 @@ pub(crate) fn open_untitled(
     vfs: &Arc<dyn Vfs + Send + Sync>,
     home: Option<&Path>,
 ) -> (App, DbBootstrap) {
-    let mut bootstrap = bootstrap_untitled_db(Arc::clone(vfs), home);
-
-    let mut app = App::new_untitled(Arc::clone(vfs), bootstrap.db.take());
-
-    let mut first = true;
-    for draft in &bootstrap.scratch_docs {
-        let id = next_draft_tab(&mut app, &mut first);
-        adopt_scratch_doc(&mut app, id, draft);
+    match open_db(Arc::clone(vfs), home) {
+        Ok((db, warning)) => {
+            let launch = launch_untitled(vfs, db, warning);
+            (
+                launch.app,
+                DbBootstrap {
+                    banner: launch.banner,
+                    ..DbBootstrap::default()
+                },
+            )
+        }
+        Err(banner) => (App::new_untitled(Arc::clone(vfs), None), banner.into()),
     }
-    for draft in &bootstrap.unbound_drafts {
-        let id = next_draft_tab(&mut app, &mut first);
-        adopt_unbound_draft(&mut app, id, draft);
-    }
-    for failure in &bootstrap.skipped_drafts {
-        rune_tui::messages::error(
-            &mut app,
-            format!(
-                "skipped a draft that could not be recovered ({failure}); it stays in the recovery store"
-            ),
-        );
-    }
-
-    (
-        app,
-        DbBootstrap {
-            banner: bootstrap.banner,
-            ..DbBootstrap::default()
-        },
-    )
-}
-
-fn next_draft_tab(app: &mut App, first: &mut bool) -> DocumentId {
-    if std::mem::take(first) {
-        return app.active;
-    }
-    let id = app.open_document(rune_core::buffer::Buffer::new(""));
-    let name = workspace::next_untitled_name(app);
-    if let Some(doc) = app.doc_mut(id) {
-        doc.display_name = Some(name);
-    }
-    id
-}
-
-fn adopt_unbound_draft(app: &mut App, id: DocumentId, draft: &rune_db::Recovered) {
-    let Some(doc) = app.doc_mut(id) else { return };
-    if let rune_tui::document::Hydration::Refused(reason) =
-        doc.hydrate("", &draft.content, &draft.cursors)
-    {
-        rune_tui::messages::error(app, format!("crash recovery: {reason}"));
-    }
-}
-
-/// Binds `scratch.db_id` onto `id`'s `Document` and adopts any recovered
-/// text — delegated to `rune_tui::db_ack::adopt_scratch_doc`, the same
-/// chokepoint every store bind funnels through, so the launch-time path
-/// can never drift from the async-ack one.
-fn adopt_scratch_doc(app: &mut App, id: DocumentId, scratch: &ScratchDoc) {
-    rune_tui::db_ack::adopt_scratch_doc(app, id, scratch.db_id, &scratch.recovery);
 }
 
 /// The first positional is already open (in `bootstrap`) and stays the
@@ -306,18 +261,16 @@ mod tests {
         let mut app = App::new_untitled(Arc::clone(&vfs), None);
         let id = app.active;
 
-        adopt_scratch_doc(
+        rune_tui::db_ack::adopt_scratch_doc(
             &mut app,
             id,
-            &ScratchDoc {
-                db_id: 1,
-                recovery: rune_db::ScratchRecovery {
-                    recovered: rune_db::Recovered {
-                        content: "recovered draft text".to_string(),
-                        cursors: Vec::new(),
-                    },
-                    ..rune_db::ScratchRecovery::default()
+            1,
+            &rune_db::ScratchRecovery {
+                recovered: rune_db::Recovered {
+                    content: "recovered draft text".to_string(),
+                    cursors: Vec::new(),
                 },
+                ..rune_db::ScratchRecovery::default()
             },
         );
 

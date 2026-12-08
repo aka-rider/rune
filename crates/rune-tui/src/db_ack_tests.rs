@@ -215,6 +215,7 @@ fn handle_load_ack_messages_a_non_diverged_adoption() {
         history: rune_db::Lineage::default(),
         history_losses: Vec::new(),
         resumable_merge: None,
+        disk_moved_under_clean_buffer: false,
     };
 
     let issue = load_issue(&app, id, LoadPurpose::Recover);
@@ -269,6 +270,7 @@ fn binding_only_load_does_not_rehydrate() {
         },
         history_losses: Vec::new(),
         resumable_merge: None,
+        disk_moved_under_clean_buffer: false,
     };
 
     let issue = load_issue(

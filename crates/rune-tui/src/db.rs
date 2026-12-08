@@ -76,6 +76,24 @@ impl DbBridge {
         })
     }
 
+    pub fn call_blocking(
+        &self,
+        enqueue: impl FnOnce() -> Result<u64, rune_db::Error>,
+    ) -> Result<rune_db::OpOutcome, rune_db::DbFailure> {
+        let op_id = enqueue().map_err(|e| rune_db::DbFailure::from(&e))?;
+        match self.wait_for_bootstrap_event(|evt| match evt {
+            DbEvent::Ok { id, .. } | DbEvent::Err { id, .. } => *id == op_id,
+            DbEvent::Fatal { .. } => true,
+        }) {
+            DbEvent::Ok { result, .. } => Ok(result),
+            DbEvent::Err { error, .. } => Err(error),
+            DbEvent::Fatal { error } => Err(rune_db::DbFailure::new(
+                rune_db::FailureKind::WriterGone,
+                error,
+            )),
+        }
+    }
+
     pub fn wait_until_bootstrap_event_arrived(&self, mut pred: impl FnMut(&DbEvent) -> bool) {
         self.wait_bootstrap(|buf| buf.iter().any(&mut pred).then_some(()));
     }

@@ -351,15 +351,6 @@ Nix on the forge runner in `scripts/ci/setup.sh`, then add `make nix-build` to `
 `make lint` passes. Fix: drop `homepage` from that manifest, or keep it and drop `repository`, after checking
 that the release tooling (`cargo-dist`, the Homebrew formula) does not read the one that goes.
 
-## Undo: an unseeded hydrate makes one undo wipe a recovered draft
-
-`Document::hydrate` and `swap_in_recovered` (`crates/rune-tui/src/document/mod.rs`) turn a recovered draft into
-one whole-buffer `Other` step when the store hands back no lineage to seed the journal with. An `Other` step is
-its own undo group, so a single undo removes the entire recovered text. A draft that carries its lineage
-(adoption of a dead session's draft) groups like live typing and is not affected. The branch
-`fix/draft-forget-undo-durability` owns the hydrate path; the fix belongs there: seed the journal from the
-recovered lineage instead of collapsing it.
-
 ## Up or Down after typing jumps to column 0
 
 Every edit batch that `commit_edits_with_followers` (`crates/rune-tui/src/commands/edit_core.rs`) applies places

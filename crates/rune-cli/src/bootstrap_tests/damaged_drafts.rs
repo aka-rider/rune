@@ -120,3 +120,41 @@ fn a_store_wide_failure_keeps_every_recovered_draft_open_and_leaves_them_recover
     let mut again = relaunch(&home.0);
     assert_eq!(open_texts(&mut again), [NEWER]);
 }
+
+fn press_undo(app: &mut AppGuard) {
+    let undo = rune_tui::keymap::KeyInput {
+        code: rune_tui::keymap::KeyCode::Char('z'),
+        mods: rune_tui::keymap::Mods {
+            shift: false,
+            alt: false,
+            ctrl: true,
+            sup: false,
+        },
+    };
+    rune_tui::app::update(
+        app,
+        rune_tui::runtime::Msg::Key(undo),
+        &mut rune_tui::runtime::Effects::default(),
+    );
+}
+
+#[test]
+fn a_draft_kept_open_when_recovery_is_disabled_still_undoes_its_earlier_edits() {
+    let home = ScratchHome::new("store-wide-keeps-undo");
+    let mut run = Launch::bare(&home.0);
+    run.type_text(OLDER);
+    run.new_draft();
+    run.type_text("one");
+    run.type_text(" two");
+    run.quit();
+    let db_path = db_path_under(&home.0);
+    mark_every_session_dead(&db_path);
+    corrupt_edits_of(&db_path, older_draft_id(&db_path), "{");
+
+    let mut app = relaunch(&home.0);
+    assert!(!recovery_is_on(&app));
+    assert_eq!(open_texts(&mut app), ["one two"]);
+    press_undo(&mut app);
+
+    assert_eq!(open_texts(&mut app), ["one"]);
+}

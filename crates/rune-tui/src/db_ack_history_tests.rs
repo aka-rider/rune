@@ -45,6 +45,7 @@ fn load_with_one_step(db_id: i64, disk: &str, recovered: &str) -> rune_db::LoadR
         },
         history_losses: Vec::new(),
         resumable_merge: None,
+        disk_moved_under_clean_buffer: false,
     }
 }
 
@@ -75,6 +76,60 @@ fn a_stored_lineage_seeds_the_tab_undo_stack() {
         messages::newest_text(&app),
         Some("recovered unsaved changes")
     );
+}
+
+#[test]
+fn a_recovered_draft_far_shorter_than_the_file_is_adopted_with_its_lineage_and_warned_about() {
+    let disk = "this is the genuine content sitting on disk, plenty long";
+    let mut app = app_on(disk);
+    let id = app.active;
+    let mut load = load_with_one_step(5, disk, &format!("{disk}!"));
+    load.recovered.content = "x".to_string();
+
+    load_ack(&mut app, id, load);
+
+    let doc = app.doc(id).expect("doc");
+    assert_eq!(doc.buffer().content(), "x");
+    assert_eq!(doc.journal.len(), 1);
+    assert!(doc.is_store_bound());
+    let log = messages::log_text(&app);
+    assert!(log.contains("much shorter than the file on disk"), "{log}");
+    assert!(!log.contains("crash recovery:"), "{log}");
+}
+
+#[test]
+fn a_clean_tab_reloaded_over_a_changed_file_says_the_file_changed_and_offers_undo() {
+    let mut app = app_on("hello");
+    let id = app.active;
+    let mut load = load_with_one_step(5, "hello", "hello");
+    load.disk_moved_under_clean_buffer = true;
+
+    load_ack(&mut app, id, load);
+
+    let log = messages::log_text(&app);
+    assert!(
+        log.contains("changed on disk \u{2014} showing the new version (undo to see the previous)"),
+        "{log}"
+    );
+    assert!(!log.contains("since last session"), "{log}");
+}
+
+#[test]
+fn a_changed_file_notice_does_not_promise_undo_when_the_lineage_was_declined() {
+    let mut app = app_on("hello, edited by someone else");
+    let id = app.active;
+    let mut load = load_with_one_step(5, "hello", "hello");
+    load.disk_moved_under_clean_buffer = true;
+
+    load_ack(&mut app, id, load);
+
+    let log = messages::log_text(&app);
+    assert!(
+        log.contains("changed on disk \u{2014} showing the new version"),
+        "{log}"
+    );
+    assert!(!log.contains("undo to see the previous"), "{log}");
+    assert!(!log.contains("since last session"), "{log}");
 }
 
 #[test]

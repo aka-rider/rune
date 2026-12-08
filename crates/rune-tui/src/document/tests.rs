@@ -335,15 +335,27 @@ fn restore_lineage_keeps_a_buffer_that_already_matches_disk() {
 }
 
 #[test]
-fn restore_lineage_refuses_a_truncated_draft_and_installs_no_history() {
+fn restore_lineage_adopts_a_truncated_draft_with_its_history_and_flags_the_cut() {
     let disk = "0123456789ABCDEF0123456789ABCDEF";
     let mut doc = Document::new(Buffer::new(disk));
 
     let outcome = doc.restore_lineage(disk, "", &[], one_step_journal());
 
-    assert!(matches!(outcome, Hydration::Refused(_)));
-    assert_eq!(doc.buffer.content(), disk);
-    assert!(doc.journal.is_empty());
+    assert_eq!(outcome, Hydration::AdoptedMuchShorter);
+    assert_eq!(doc.buffer.content(), "");
+    assert_eq!(doc.journal.len(), 1);
+}
+
+#[test]
+fn hydrate_adopts_a_truncated_draft_and_flags_the_cut() {
+    let disk = "0123456789ABCDEF0123456789ABCDEF";
+    let mut doc = Document::new(Buffer::new(disk));
+
+    let outcome = doc.hydrate(disk, "01", &[]);
+
+    assert_eq!(outcome, Hydration::AdoptedMuchShorter);
+    assert_eq!(doc.buffer.content(), "01");
+    assert_eq!(doc.journal.len(), 1);
 }
 
 #[test]

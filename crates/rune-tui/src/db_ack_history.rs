@@ -92,23 +92,31 @@ pub(super) fn restore(
     })
 }
 
-fn report_losses(app: &mut App, losses: &[HistoryLoss]) {
+fn report_losses(app: &mut App, id: DocumentId, losses: &[HistoryLoss]) {
     for loss in losses {
         match loss {
-            HistoryLoss::Unreplayable => messages::warn(
+            HistoryLoss::Unreplayable => messages::history_loss(
                 app,
+                messages::Severity::Warn,
+                id,
                 "earlier undo history could not be replayed \u{2014} undo starts here",
             ),
-            HistoryLoss::Unreadable => messages::warn(
+            HistoryLoss::Unreadable => messages::history_loss(
                 app,
+                messages::Severity::Warn,
+                id,
                 "earlier undo history could not be read \u{2014} undo starts here",
             ),
-            HistoryLoss::PositionRepaired => messages::warn(
+            HistoryLoss::PositionRepaired => messages::history_loss(
                 app,
+                messages::Severity::Warn,
+                id,
                 "the stored undo position was out of range \u{2014} showing the latest text",
             ),
-            HistoryLoss::Truncated => messages::warn(
+            HistoryLoss::Truncated => messages::history_loss(
                 app,
+                messages::Severity::Warn,
+                id,
                 "the undo history was too long \u{2014} only the latest steps around your position were kept",
             ),
             HistoryLoss::RedoTailDropped => messages::info(
@@ -119,14 +127,19 @@ fn report_losses(app: &mut App, losses: &[HistoryLoss]) {
     }
 }
 
-pub(super) fn report_history(app: &mut App, load_result: &LoadResult, declined: Option<Declined>) {
-    report_losses(app, &load_result.history_losses);
+pub(super) fn report_history(
+    app: &mut App,
+    id: DocumentId,
+    load_result: &LoadResult,
+    declined: Option<Declined>,
+) {
+    report_losses(app, id, &load_result.history_losses);
     let history = &load_result.history;
     let discarded = !history.done.is_empty() || !history.undone.is_empty();
     if let Some(reason) = declined
         && discarded
     {
-        messages::info(app, reason.text());
+        messages::history_loss(app, messages::Severity::Info, id, reason.text());
     }
 }
 
@@ -137,40 +150,56 @@ fn journal_of(history: &Lineage) -> Journal {
     )
 }
 
+fn restore_scratch(app: &mut App, id: DocumentId, recovery: &ScratchRecovery) -> bool {
+    let Some(doc) = app.doc_mut(id) else {
+        return false;
+    };
+    let recovered = &recovery.recovered;
+    let blank = doc.buffer().content().to_string();
+    match &recovery.history {
+        Some(history) => {
+            doc.restore_lineage(
+                &blank,
+                &recovered.content,
+                &recovered.cursors,
+                journal_of(history),
+            );
+        }
+        None => {
+            doc.hydrate(&blank, &recovered.content, &recovered.cursors);
+        }
+    }
+    report_losses(app, id, &recovery.history_losses);
+    true
+}
+
 pub(super) fn adopt_scratch(
     app: &mut App,
     id: DocumentId,
     row_id: i64,
     recovery: &ScratchRecovery,
 ) {
-    let Some(doc) = app.doc_mut(id) else { return };
-    let recovered = &recovery.recovered;
-    let blank = doc.buffer().content().to_string();
-    let no_history = Lineage::default();
-    let (history, row_content, mode, hydration) = match &recovery.history {
-        Some(history) => {
-            let hydration = doc.restore_lineage(
-                &blank,
-                &recovered.content,
-                &recovered.cursors,
-                journal_of(history),
-            );
-            let mode = match hydration {
-                Hydration::Refused(_) => BindMode::Restarted,
-                Hydration::Adopted | Hydration::NoChange => BindMode::Seeded {
-                    pos: history.done.len(),
-                },
-            };
-            (history, recovered.content.as_str(), mode, hydration)
-        }
-        None => {
-            let hydration = doc.hydrate(&blank, &recovered.content, &recovered.cursors);
-            (&no_history, "", BindMode::Restarted, hydration)
-        }
-    };
-    if let Hydration::Refused(reason) = hydration {
-        messages::error(app, format!("crash recovery: {reason}"));
+    if !restore_scratch(app, id, recovery) {
+        return;
     }
-    report_losses(app, &recovery.history_losses);
-    super::bind_scratch_row(app, id, row_id, history, row_content, mode);
+    match &recovery.history {
+        Some(history) => {
+            let mode = BindMode::Seeded {
+                pos: history.done.len(),
+            };
+            super::bind_scratch_row(app, id, row_id, history, &recovery.recovered.content, mode);
+        }
+        None => super::bind_scratch_row(
+            app,
+            id,
+            row_id,
+            &Lineage::default(),
+            "",
+            BindMode::Restarted,
+        ),
+    }
+}
+
+pub(super) fn adopt_unbound_scratch(app: &mut App, id: DocumentId, recovery: &ScratchRecovery) {
+    restore_scratch(app, id, recovery);
 }

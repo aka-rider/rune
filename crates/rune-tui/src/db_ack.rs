@@ -62,8 +62,10 @@ fn rebaseline_load(
     let writer_kept_numbering = expect_row == Some(loaded_row);
     let still_bound_there = app.doc_db_id(id) == Some(loaded_row);
     if writer_kept_numbering && !still_bound_there {
-        messages::warn(
+        messages::history_loss(
             app,
+            messages::Severity::Warn,
+            id,
             "undo history for this tab may no longer be recoverable step by step \u{2014} save to settle it",
         );
         return;
@@ -98,31 +100,45 @@ pub fn adopt_load(
     let Some(restored) = history::restore(app, id, &load_result, issued_version) else {
         return;
     };
-    let adopted = matches!(
-        &restored.hydration,
-        Some(crate::document::Hydration::Adopted)
-    );
+    let adopted = restored
+        .hydration
+        .as_ref()
+        .is_some_and(crate::document::Hydration::installed_draft);
     match restored.hydration {
-        Some(crate::document::Hydration::Refused(reason)) => {
-            messages::error(app, format!("crash recovery: {reason}"));
-            detach_file_binding(app, id);
-            return;
-        }
-        Some(crate::document::Hydration::Adopted)
-            if load_result.sync.kind == rune_db::SyncKind::Diverged
-                && load_result.resumable_merge.is_none() =>
+        Some(
+            crate::document::Hydration::Adopted | crate::document::Hydration::AdoptedMuchShorter,
+        ) if load_result.sync.kind == rune_db::SyncKind::Diverged
+            && load_result.resumable_merge.is_none() =>
         {
             messages::warn(
                 app,
                 "recovered unsaved changes — the file on disk has changed since \u{21c4} [^M]erge to reconcile",
             );
         }
+        Some(crate::document::Hydration::AdoptedMuchShorter) => {
+            messages::warn(
+                app,
+                "recovered unsaved changes — much shorter than the file on disk; undo steps back, saving replaces the file",
+            );
+        }
         Some(crate::document::Hydration::Adopted) => {
             messages::info(app, "recovered unsaved changes");
         }
-        Some(crate::document::Hydration::NoChange) | None => {}
+        Some(crate::document::Hydration::NoChange) | None => {
+            if load_result.disk_moved_under_clean_buffer {
+                let name = app.doc(id).map_or("the file", |doc| doc.file_name());
+                let undo = if restored.declined.is_none() {
+                    " (undo to see the previous)"
+                } else {
+                    ""
+                };
+                let notice =
+                    format!("{name} changed on disk \u{2014} showing the new version{undo}");
+                messages::info(app, notice);
+            }
+        }
     }
-    history::report_history(app, &load_result, restored.declined);
+    history::report_history(app, id, &load_result, restored.declined);
     app.install_or_join_file_binding(load_result.doc_id.0, Some(expect_obs));
     let pending = install_doc_db(app, id, &load_result, restored.mode);
     crate::db_enqueue::replay_pending(app, id, pending);
@@ -390,6 +406,10 @@ pub fn adopt_scratch_doc(
     recovery: &rune_db::ScratchRecovery,
 ) {
     history::adopt_scratch(app, id, row_id, recovery);
+}
+
+pub fn adopt_unbound_scratch(app: &mut App, id: DocumentId, recovery: &rune_db::ScratchRecovery) {
+    history::adopt_unbound_scratch(app, id, recovery);
 }
 
 #[cfg(test)]

@@ -16,6 +16,7 @@ mod launch_basics;
 mod named_draft;
 mod panic_and_diff;
 mod rebind_undo;
+mod recovered_draft;
 mod restart_undo;
 mod save_path;
 mod save_undo;

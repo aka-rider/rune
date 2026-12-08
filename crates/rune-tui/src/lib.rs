@@ -42,6 +42,7 @@ pub mod help;
 pub mod highlight;
 pub(crate) mod history_persistence;
 pub mod keymap;
+pub mod launch;
 pub mod layout;
 mod layout_column;
 mod layout_find;

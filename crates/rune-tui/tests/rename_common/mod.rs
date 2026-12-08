@@ -30,7 +30,7 @@
 //! writer's `DbEvent::Err`/`Fatal`, a stale `MaterializeVfsDone` ticket, a
 //! hand-built `LoadResult` fed straight to `handle_load_ack`) —
 //! `save_state_machine.rs`, `materialize_dead_writer_reentrancy.rs`,
-//! `materialize_fatal_two_docs.rs`, `refused_hydration_detach.rs` — a
+//! `materialize_fatal_two_docs.rs` — a
 //! reaction to a race the deterministic harness cannot literally
 //! reproduce, not something `Session`'s checked action grammar should ever
 //! grow a hole for. It also survives for `reading_view.rs`'s one test that

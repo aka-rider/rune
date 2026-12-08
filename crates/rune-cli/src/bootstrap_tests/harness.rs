@@ -162,6 +162,16 @@ impl Launch {
         self.press(KeyCode::Down, SUP);
     }
 
+    pub(super) fn backspace(&mut self, times: usize) {
+        for _ in 0..times {
+            self.press(KeyCode::Backspace, Mods::NONE);
+        }
+    }
+
+    pub(super) fn message_log(&mut self) -> String {
+        rune_tui::messages::log_text(self.app())
+    }
+
     pub(super) fn select_one_char_left(&mut self) {
         self.press(KeyCode::Left, SHIFT);
     }

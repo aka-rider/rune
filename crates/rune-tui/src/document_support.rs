@@ -39,18 +39,24 @@ pub fn is_image_path(path: &Path) -> bool {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Hydration {
     NoChange,
-    /// The buffer now shows recovered content that differs from disk.
     Adopted,
-    Refused(&'static str),
+    AdoptedMuchShorter,
 }
 
-/// Delegates to `rune_core::is_suspicious_shrink`, the same chokepoint
-/// `rune-db`'s disk-read confirmation gate uses, so the two can never
-/// disagree on what counts as a destructive async shrink (a
-/// watcher/IME/dictation reset caught mid-write) that would otherwise
-/// silently discard content the user can see on screen.
-pub(crate) fn is_suspicious_shrink(disk_content: &str, recovered: &str) -> bool {
-    rune_core::is_suspicious_shrink(disk_content.len(), recovered.len())
+impl Hydration {
+    pub(crate) fn of(disk_content: &str, recovered: &str) -> Hydration {
+        if recovered == disk_content {
+            Hydration::NoChange
+        } else if rune_core::is_suspicious_shrink(disk_content.len(), recovered.len()) {
+            Hydration::AdoptedMuchShorter
+        } else {
+            Hydration::Adopted
+        }
+    }
+
+    pub fn installed_draft(&self) -> bool {
+        !matches!(self, Hydration::NoChange)
+    }
 }
 
 #[cfg(test)]

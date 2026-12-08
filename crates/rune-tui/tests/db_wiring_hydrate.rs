@@ -308,6 +308,7 @@ fn ack_with_no_saved_obs_leaves_db_none_and_posts_a_message() {
         history: rune_db::Lineage::default(),
         history_losses: Vec::new(),
         resumable_merge: None,
+        disk_moved_under_clean_buffer: false,
     };
 
     let mut effects = Effects::default();
@@ -333,17 +334,9 @@ fn ack_with_no_saved_obs_leaves_db_none_and_posts_a_message() {
     );
 }
 
-/// `handle_load_ack` must refuse
-/// to adopt recovered content that would empty (or drastically shrink) a
-/// non-empty on-disk file — the destructive-async-reset suspicion check,
-/// run through the shared `Document::hydrate` chokepoint. Reached through a
-/// REAL round trip: session A deletes everything and dies unsaved, so the
-/// restarted session's `Load` genuinely recovers an empty draft against a
-/// non-empty disk file. The buffer stays exactly what was on disk, and a
-/// status message explains why.
 #[test]
-fn ack_refuses_to_adopt_recovered_content_that_would_empty_the_disk_content() {
-    let dir = temp_db_dir("refuse-empty-adopt");
+fn ack_adopts_recovered_content_that_empties_the_disk_content_and_warns() {
+    let dir = temp_db_dir("adopt-empty");
     let db_path = dir.join("rune-v1.db");
     let disk_content = "a whole paragraph of real content that must not vanish";
     let mem = Arc::new(Mem::new());
@@ -369,8 +362,6 @@ fn ack_refuses_to_adopt_recovered_content_that_would_empty_the_disk_content() {
         .shutdown();
     drop(session_a);
 
-    // Session B (restart): the recovered empty draft is exactly the
-    // destructive async-reset pattern that must never be adopted silently.
     let (store_b, bridge_b) = restarted_store_at(&db_path, Arc::clone(&vfs));
     let session_b = Session::open_with_db(
         "/doc.md",
@@ -382,21 +373,20 @@ fn ack_refuses_to_adopt_recovered_content_that_would_empty_the_disk_content() {
     let id = app.active;
     assert_eq!(
         app.doc(id).unwrap().buffer().content(),
-        disk_content,
-        "a refused hydration must leave the buffer exactly as it was on disk"
+        "",
+        "the unsaved deletion is the user's text and must come back"
     );
+    assert!(app.doc(id).unwrap().is_dirty());
     assert!(
-        !app.doc(id).unwrap().is_dirty(),
-        "a refused hydration must not mark the buffer dirty"
+        app.doc(id).unwrap().is_store_bound(),
+        "the recovered draft keeps journaling against its row"
     );
-    assert!(
-        !app.doc(id).unwrap().is_store_bound(),
-        "a document whose recovered content this session just \
-         rejected must never keep journaling against that row"
-    );
-    assert!(
-        rune_tui::messages::newest_text(app).is_some_and(|s| s.contains("crash recovery")),
-        "a status message must explain the refusal (got {:?})",
-        rune_tui::messages::newest_text(app)
+    let log = rune_tui::messages::log_text(app);
+    assert!(log.contains("much shorter than the file on disk"), "{log}");
+    assert!(!log.contains("crash recovery:"), "{log}");
+    assert_eq!(
+        mem.read(Path::new("/doc.md")).unwrap(),
+        disk_content.as_bytes(),
+        "recovery never touches the file"
     );
 }

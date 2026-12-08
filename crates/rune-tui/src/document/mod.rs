@@ -15,7 +15,7 @@ use std::num::NonZeroU64;
 use std::path::Path;
 use std::sync::Arc;
 
-use rune_core::buffer::{Buffer, Edit, SortedEdits, clamp_to_char_boundary};
+use rune_core::buffer::{Buffer, clamp_to_char_boundary};
 use rune_core::coords::{BufferOffset, VisualCol};
 use rune_core::cursor::{Cursor, CursorSet};
 use rune_core::undo::{EditKind, Journal, Step};
@@ -26,7 +26,7 @@ use rune_syntax::element::ByteRange;
 
 use crate::db::DocDb;
 pub use crate::document_support::Hydration;
-use crate::document_support::{is_suspicious_shrink, kind_for};
+use crate::document_support::kind_for;
 use crate::highlight::HighlightState;
 use crate::viewport::Viewport;
 
@@ -271,16 +271,12 @@ impl Document {
         recovered: &str,
         journaled_cursors: &[Cursor],
     ) -> Hydration {
-        if recovered == disk_content {
-            return Hydration::NoChange;
+        let hydration = Hydration::of(disk_content, recovered);
+        if hydration.installed_draft() {
+            let step = self.swap_in_recovered(recovered, journaled_cursors);
+            self.journal.push(step);
         }
-        match self.swap_in_recovered(disk_content, recovered, journaled_cursors) {
-            Ok(step) => {
-                self.journal.push(step);
-                Hydration::Adopted
-            }
-            Err(reason) => Hydration::Refused(reason),
-        }
+        hydration
     }
 
     pub fn accepts_history(&self) -> bool {
@@ -294,38 +290,17 @@ impl Document {
         journaled_cursors: &[Cursor],
         journal: Journal,
     ) -> Hydration {
-        let hydration = if content == disk_content {
-            Hydration::NoChange
-        } else {
-            match self.swap_in_recovered(disk_content, content, journaled_cursors) {
-                Ok(_) => Hydration::Adopted,
-                Err(reason) => return Hydration::Refused(reason),
-            }
-        };
+        let hydration = Hydration::of(disk_content, content);
+        if hydration.installed_draft() {
+            self.swap_in_recovered(content, journaled_cursors);
+        }
         self.journal = journal;
         self.journal.seal();
         hydration
     }
 
-    fn swap_in_recovered(
-        &mut self,
-        disk_content: &str,
-        recovered: &str,
-        journaled_cursors: &[Cursor],
-    ) -> Result<Step, &'static str> {
-        if is_suspicious_shrink(disk_content, recovered) {
-            return Err(
-                "recovered draft looked truncated relative to the file on disk — kept the on-disk version",
-            );
-        }
-        let edit = SortedEdits::single(Edit {
-            start: 0,
-            end: self.buffer.len(),
-            insert: recovered.to_string(),
-        });
-        let Ok((new_buffer, applied)) = self.buffer.apply_edits(&edit) else {
-            return Err("recovered draft failed to apply to the buffer");
-        };
+    fn swap_in_recovered(&mut self, recovered: &str, journaled_cursors: &[Cursor]) -> Step {
+        let (new_buffer, applied) = self.buffer.replaced_wholly(recovered);
         let cursors_before = self.cursors.all().to_vec();
         let seat = |c: Cursor| {
             let position = clamp_to_char_boundary(recovered, c.position.get());
@@ -348,13 +323,13 @@ impl Document {
             CursorSet::new_from(&seated)
         };
         self.install(new_buffer, seated);
-        Ok(Step {
-            edits: applied,
+        Step {
+            edits: vec![applied],
             cursors_before,
             cursors_after: self.cursors.all().to_vec(),
             kind: EditKind::Other,
             seals_before: false,
-        })
+        }
     }
 
     pub fn file_name(&self) -> &str {
