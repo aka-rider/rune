@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rune_db::{DbEvent, LoadResult, OpOutcome, Store};
+use rune_db::{DbEvent, DbFailure, FailureKind, LoadResult, OpOutcome, Store};
 use rune_tui::db::{Db, DbBridge};
 use rune_vfs::Vfs;
 
@@ -88,15 +88,15 @@ fn degrade(store: Store, msg: impl Into<String>) -> DbBootstrap {
 fn blocking_call(
     bridge: &DbBridge,
     enqueue: impl FnOnce() -> Result<u64, rune_db::Error>,
-) -> Result<OpOutcome, String> {
-    let op_id = enqueue().map_err(|e| e.to_string())?;
+) -> Result<OpOutcome, DbFailure> {
+    let op_id = enqueue().map_err(|e| DbFailure::from(&e))?;
     match bridge.wait_for_bootstrap_event(|evt| match evt {
         DbEvent::Ok { id, .. } | DbEvent::Err { id, .. } => *id == op_id,
         DbEvent::Fatal { .. } => true,
     }) {
         DbEvent::Ok { result, .. } => Ok(result),
-        DbEvent::Err { error, .. } => Err(error.message),
-        DbEvent::Fatal { error } => Err(error),
+        DbEvent::Err { error, .. } => Err(error),
+        DbEvent::Fatal { error } => Err(DbFailure::new(FailureKind::WriterGone, error)),
     }
 }
 
@@ -156,14 +156,24 @@ pub(crate) struct ScratchDoc {
 pub(crate) struct DbBootstrapUntitled {
     pub(crate) db: Option<Db>,
     pub(crate) scratch_docs: Vec<ScratchDoc>,
+    pub(crate) unbound_drafts: Vec<rune_db::Recovered>,
+    pub(crate) skipped_drafts: Vec<DbFailure>,
     pub(crate) banner: Option<String>,
 }
 
-fn degrade_untitled(store: Store, msg: impl Into<String>) -> DbBootstrapUntitled {
+fn degrade_untitled(
+    store: Store,
+    held: Vec<ScratchDoc>,
+    msg: impl Into<String>,
+) -> DbBootstrapUntitled {
     let msg = msg.into();
     eprintln!("rune: recovery store degraded: {msg}");
     store.shutdown();
     DbBootstrapUntitled {
+        unbound_drafts: held
+            .into_iter()
+            .map(|draft| draft.recovery.recovered)
+            .collect(),
         banner: Some(format!("recovery disabled: {msg}")),
         ..DbBootstrapUntitled::default()
     }
@@ -203,13 +213,21 @@ pub(crate) fn bootstrap_untitled_db(
         Ok(_) => {
             return degrade_untitled(
                 store,
+                Vec::new(),
                 "internal error: unexpected reply to RecoverableScratch",
             );
         }
-        Err(e) => return degrade_untitled(store, format!("recoverable scratch failed: {e}")),
+        Err(e) => {
+            return degrade_untitled(
+                store,
+                Vec::new(),
+                format!("recoverable scratch failed: {e}"),
+            );
+        }
     };
 
     let mut scratch_docs = Vec::new();
+    let mut skipped_drafts = Vec::new();
     for db_id in recoverable_ids {
         match blocking_call(&bridge, || store.reconstruct_scratch(rune_db::DocId(db_id))) {
             Ok(OpOutcome::Reconstructed(Some(recovery))) => {
@@ -223,10 +241,18 @@ pub(crate) fn bootstrap_untitled_db(
             Ok(_) => {
                 return degrade_untitled(
                     store,
+                    scratch_docs,
                     "internal error: unexpected reply to ReconstructScratch",
                 );
             }
-            Err(e) => return degrade_untitled(store, format!("reconstruct scratch failed: {e}")),
+            Err(failure) if failure.kind.is_store_wide() => {
+                return degrade_untitled(
+                    store,
+                    scratch_docs,
+                    format!("reconstruct scratch failed: {failure}"),
+                );
+            }
+            Err(failure) => skipped_drafts.push(failure),
         }
     }
 
@@ -239,10 +265,13 @@ pub(crate) fn bootstrap_untitled_db(
             Ok(_) => {
                 return degrade_untitled(
                     store,
+                    Vec::new(),
                     "internal error: unexpected reply to CreateScratch",
                 );
             }
-            Err(e) => return degrade_untitled(store, format!("create scratch failed: {e}")),
+            Err(e) => {
+                return degrade_untitled(store, Vec::new(), format!("create scratch failed: {e}"));
+            }
         }
     }
 
@@ -262,7 +291,9 @@ pub(crate) fn bootstrap_untitled_db(
     DbBootstrapUntitled {
         db: Some(db),
         scratch_docs,
+        skipped_drafts,
         banner,
+        ..DbBootstrapUntitled::default()
     }
 }
 

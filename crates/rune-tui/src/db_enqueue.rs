@@ -4,18 +4,18 @@ use rune_core::undo::Step;
 use crate::app::App;
 use crate::db::{JournalSync, LoadIssue, LoadPurpose, PendingOp, Refused};
 use crate::db_failure::enqueue_failed;
+use crate::db_undo_map::UndoMap;
 use crate::document::{DocumentId, PendingStep, Replica};
 
 pub fn append_edit(app: &mut App, id: DocumentId, step: &Step) {
     let Ok(_) = app.store() else { return };
     let Some(doc) = app.doc_mut(id) else { return };
     if doc.replica.is_binding() {
-        doc.replica
-            .record_edit(step.clone());
+        doc.replica.record_edit(step.clone());
         return;
     }
-    if doc.replica.is_detached() && doc.path().is_none() {
-        create_scratch(app, id);
+    if doc.replica.is_detached_draft() {
+        create_scratch_for_edit(app, id, step.clone());
         return;
     }
     if !doc.replica.is_bound() {
@@ -28,7 +28,7 @@ fn append_edit_bound(app: &mut App, id: DocumentId, step: &Step) {
     if catch_up(app, id) == CaughtUp::Bridged {
         return;
     }
-    send_append(app, id, step);
+    send_append(app, id, step, AppendOf::UserEdit);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -79,10 +79,16 @@ pub(crate) fn flush_pending_rebase(app: &mut App, id: DocumentId) {
     else {
         return;
     };
-    send_append(app, id, &step);
+    send_append(app, id, &step, AppendOf::Bridge);
 }
 
-fn send_append(app: &mut App, id: DocumentId, step: &Step) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AppendOf {
+    UserEdit,
+    Bridge,
+}
+
+fn send_append(app: &mut App, id: DocumentId, step: &Step, of: AppendOf) {
     let Some(db_id) = app.doc_db_id(id) else {
         return;
     };
@@ -108,11 +114,12 @@ fn send_append(app: &mut App, id: DocumentId, step: &Step) {
     match result {
         Ok(op_id) => {
             app.db_ops.insert(op_id, PendingOp::append(id, token));
-            if let Some(doc_db) = app
-                .doc_mut(id)
-                .and_then(crate::document::Document::doc_db_mut)
+            if of == AppendOf::UserEdit
+                && let Some(doc_db) = app
+                    .doc_mut(id)
+                    .and_then(crate::document::Document::doc_db_mut)
             {
-                doc_db.undo_ceiling = None;
+                doc_db.undo.redo_tail_truncated();
             }
         }
         Err(e) => enqueue_failed(app, PendingOp::append(id, token), &e),
@@ -219,14 +226,6 @@ pub(crate) fn replay_pending(app: &mut App, id: DocumentId, pending: Vec<Pending
     }
 }
 
-// `local_pos` is mapped through `DocDb::undo_offset` into `token`'s own
-// numbering and carried to the writer thread as-is: only the writer, which
-// has already executed every `AppendEdit` this token enqueued, can resolve
-// it exactly. A position mapping below `DocDb::undo_floor` predates this
-// token's numbering entirely and cannot be sent as an exact position —
-// mis-resolving it would land `current_seq` on another lineage's seq and
-// silently truncate or resurrect content on recovery. Such a move is
-// journaled as a forward re-base instead (`rebase_move`).
 pub fn move_undo_pos(app: &mut App, id: DocumentId, local_pos: usize) {
     let Ok(_) = app.store() else { return };
     if let Some(doc) = app.doc_mut(id)
@@ -251,11 +250,10 @@ fn move_undo_pos_bound(app: &mut App, id: DocumentId, local_pos: usize) {
     let db_id = doc_db.db_id;
     let token = doc_db.token;
     let token_origin = doc_db.token_origin.clone();
-    let resolved_pos = journal_i64(local_pos) - doc_db.undo_offset;
-    if resolved_pos < doc_db.undo_floor || doc_db.undo_ceiling.is_some_and(|c| resolved_pos > c) {
+    let Some(resolved_pos) = doc_db.undo.resolve(journal_i64(local_pos)) else {
         rebase(app, id);
         return;
-    }
+    };
     let Ok(store) = app.store() else { return };
     let result = store.move_undo_pos(rune_db::DocId(db_id), token, &token_origin, resolved_pos);
     match result {
@@ -284,9 +282,7 @@ fn rebase(app: &mut App, id: DocumentId) {
     let Some(doc_db) = doc.doc_db_mut() else {
         return;
     };
-    doc_db.undo_floor = 1;
-    doc_db.undo_ceiling = Some(1);
-    doc_db.undo_offset = pos - 1;
+    doc_db.undo = UndoMap::of_rebase(pos);
 }
 
 fn send_bridge(app: &mut App, id: DocumentId) {
@@ -314,6 +310,7 @@ fn send_bridge(app: &mut App, id: DocumentId) {
 
 #[path = "db_enqueue_load.rs"]
 mod db_enqueue_load;
+use db_enqueue_load::create_scratch_for_edit;
 pub use db_enqueue_load::{
     LoadIntent, create_scratch, forget_scratch, load_document, load_document_best_effort, probe,
     probe_all,

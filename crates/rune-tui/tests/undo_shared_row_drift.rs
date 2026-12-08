@@ -4,10 +4,8 @@
 //! off by the bridge entry it never learns about). Both drive a bare `App`
 //! over a real file-backed `Store` so a restart proves what crash recovery
 //! actually reconstructs — the same idiom `db_wiring_undo_rebase.rs` uses.
-//! Neither test asserts on `DocDb`'s private bookkeeping (`token`/
-//! `undo_offset`/`undo_floor` are `pub(crate)`, unreachable from here
-//! anyway): both assert on what a restarted session recovers, which is the
-//! only way a wrong undo resolution is ever user-visible.
+//! Neither test asserts on `DocDb`'s private bookkeeping: both assert on what a restarted session
+//! recovers, which is the only way a wrong undo resolution is ever user-visible.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

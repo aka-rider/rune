@@ -67,7 +67,7 @@ fn degrade_untitled_formats_the_banner() {
     let home = ScratchHome::new("degrade-untitled-banner");
     let (_bridge, store) = open_store_at(&home.0);
 
-    let result = degrade_untitled(store, "boom");
+    let result = degrade_untitled(store, Vec::new(), "boom");
 
     assert_eq!(result.banner.as_deref(), Some("recovery disabled: boom"));
 }

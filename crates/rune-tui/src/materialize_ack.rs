@@ -153,7 +153,7 @@ fn record_outcome(
 fn warn_saved_but_unrecorded(app: &mut App, id: DocumentId, failure: &rune_db::DbFailure) {
     let detached = app
         .doc(id)
-        .is_some_and(|doc| matches!(doc.replica, crate::document::Replica::Detached));
+        .is_some_and(|doc| matches!(doc.replica, crate::document::Replica::Detached(_)));
     let consequence = if detached {
         "recovery no longer covers this document"
     } else {
@@ -190,7 +190,7 @@ pub(crate) fn on_store_failure(app: &mut App, error: &str) {
         if let Some(doc) = app.doc_mut(*id)
             && matches!(doc.replica, crate::document::Replica::Binding { .. })
         {
-            doc.replica = crate::document::Replica::Detached;
+            doc.replica.detach();
         }
     }
     settle_saves(app, ids, error);

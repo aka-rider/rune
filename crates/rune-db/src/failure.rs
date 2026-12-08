@@ -11,6 +11,7 @@ pub enum FailureKind {
     RowGone,
     Rejected,
     Damaged,
+    DocumentDamaged,
     Io,
     WriterGone,
 }
@@ -19,7 +20,10 @@ impl FailureKind {
     pub fn is_store_wide(self) -> bool {
         match self {
             FailureKind::Damaged | FailureKind::Io | FailureKind::WriterGone => true,
-            FailureKind::Busy | FailureKind::RowGone | FailureKind::Rejected => false,
+            FailureKind::Busy
+            | FailureKind::RowGone
+            | FailureKind::Rejected
+            | FailureKind::DocumentDamaged => false,
         }
     }
 }
@@ -58,9 +62,8 @@ fn kind_of(error: &Error) -> FailureKind {
         Error::NotFound(_) => FailureKind::RowGone,
         Error::Invalid(_) => FailureKind::Rejected,
         Error::WriterGone => FailureKind::WriterGone,
-        Error::CorruptPayload(_) | Error::BlobHashMismatch { .. } | Error::ReplayFailed(_) => {
-            FailureKind::Damaged
-        }
+        Error::CorruptPayload(_) | Error::BlobHashMismatch { .. } => FailureKind::Damaged,
+        Error::ReplayFailed(_) => FailureKind::DocumentDamaged,
         Error::Io(_)
         | Error::ReaderGone
         | Error::SessionEstablish(_)

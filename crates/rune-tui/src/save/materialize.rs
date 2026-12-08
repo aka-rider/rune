@@ -10,6 +10,7 @@ use crate::document::{DocumentId, PublishParams};
 use crate::materialize_ack::MaterializeVfsOutcome;
 use crate::messages;
 use crate::rename::Commit;
+use crate::rename_create::StoreFailed;
 use crate::runtime::{Effects, Msg, TimerKey};
 use crate::save::gate::SaveClearance;
 use crate::save::{SaveMode, SaveStart};
@@ -120,19 +121,19 @@ pub(crate) fn bind_new_now(
     id: DocumentId,
     path: crate::resolved::ResolvedPath,
     _clearance: &SaveClearance,
-) -> Commit {
+) -> Result<Commit, StoreFailed> {
     crate::commands::strip_trailing::leave_reading_then_strip(app, id);
     let Some(doc) = app.doc(id) else {
-        return Commit::Accepted;
+        return Ok(Commit::Accepted);
     };
     let version = doc.buffer().version();
     let Some(db_id) = doc.doc_db().map(|d| d.db_id) else {
-        return Commit::Accepted;
+        return Ok(Commit::Accepted);
     };
     let content: Arc<str> = Arc::from(doc.buffer().content());
     crate::db_enqueue::catch_up(app, id);
     let Some(db) = app.db.as_ref() else {
-        return Commit::Accepted;
+        return Ok(Commit::Accepted);
     };
     let result = db.store.materialize_prepare(
         rune_db::DocId(db_id),
@@ -157,19 +158,16 @@ pub(crate) fn bind_new_now(
                     op_id,
                 );
             }
-            Commit::Accepted
+            Ok(Commit::Accepted)
         }
-        // No direct-vfs fallback here: unlike an overwrite, a plain save has
-        // no no-clobber guarantee, so it would silently create the file
-        // without ever giving the draft its name.
         Err(e) => match degrade_if_store_wide(app, &e) {
-            Reach::StoreWide => Commit::Accepted,
+            Reach::StoreWide => Err(StoreFailed),
             Reach::Scoped(failure) => {
                 messages::error(
                     app,
                     format!("name not applied \u{2014} {failure}; try again"),
                 );
-                Commit::Refused
+                Ok(Commit::Refused)
             }
         },
     }

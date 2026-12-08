@@ -6,7 +6,7 @@ pub(crate) mod sync;
 mod tests;
 
 pub use crate::read_only::ReadOnly;
-pub(crate) use replica::{PendingStep, Replica};
+pub(crate) use replica::{Backing, PendingStep, Replica};
 pub(crate) use save_state::PublishParams;
 pub use save_state::{SaveCapture, SavePhase, SaveTicket};
 use save_state::{SaveState, SaveTicketMint};
@@ -133,7 +133,7 @@ impl Document {
             save: SaveState::default(),
             next_save_ticket: SaveTicketMint::default(),
             view: None,
-            replica: Replica::Detached,
+            replica: Replica::Detached(Backing::Draft),
             display_name: None,
             catalogue: Vec::new(),
             reading_link_focus: None,
@@ -412,6 +412,7 @@ impl Document {
             self.kind = kind;
             self.doc.set_kind(self.kind);
         }
+        self.replica.file_now_exists();
         self.file_path = Some(path);
         self.display_name = None;
     }

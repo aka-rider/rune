@@ -27,7 +27,7 @@ enum Via {
 fn route(app: &App, id: DocumentId) -> Option<Route> {
     let replica = &app.doc(id)?.replica;
     Some(match (replica, app.db.is_some()) {
-        (_, false) | (Replica::Detached, true) => Route::Now(Via::Plain),
+        (_, false) | (Replica::Detached(_), true) => Route::Now(Via::Plain),
         (Replica::Binding { .. }, true) => Route::AfterBind,
         (Replica::Bound(doc_db), true) => Route::Now(Via::Store {
             db_id: doc_db.db_id,
@@ -86,74 +86,86 @@ fn commit_now(
     via: Via,
     effects: &mut Effects,
 ) -> Commit {
-    let Some(from) = app
-        .doc(id)
-        .and_then(|doc| doc.path())
-        .map(Path::to_path_buf)
-    else {
-        return create_now(app, id, to, via, effects);
-    };
-    if let Via::Store {
-        create_only: true, ..
-    } = via
-    {
-        let Ok(clearance) = gate::clear(app, id, SaveEntry::BindNew) else {
-            return Commit::Refused;
-        };
-        return crate::save::bind_new_now(app, id, to, &clearance);
-    }
-    match enqueue_rename(app, id, &from, &to, via, effects) {
-        Ok(ticket) => {
-            app.rename = RenameState::Committing {
-                doc: id,
-                from,
-                to,
-                ticket,
-                draft_baseline: None,
-            };
-            Commit::Accepted
+    match via {
+        Via::Store { db_id, create_only } => {
+            commit_via_store(app, id, to.clone(), db_id, create_only)
+                .unwrap_or_else(|StoreFailed| commit_plain(app, id, to, effects))
         }
-        Err(commit) => commit,
+        Via::Plain => commit_plain(app, id, to, effects),
     }
 }
 
-fn enqueue_rename(
+pub(crate) struct StoreFailed;
+
+fn current_path(app: &App, id: DocumentId) -> Option<PathBuf> {
+    app.doc(id)
+        .and_then(|doc| doc.path())
+        .map(Path::to_path_buf)
+}
+
+fn commit_via_store(
     app: &mut App,
     id: DocumentId,
-    from: &Path,
-    to: &Path,
-    via: Via,
-    effects: &mut Effects,
-) -> Result<Ticket, Commit> {
-    if let Via::Store { db_id, .. } = via
-        && let Some(db) = app.db.as_ref()
-    {
-        return match db.store.rename_file(rune_db::DocId(db_id), from, to) {
-            Ok(op_id) => {
-                app.db_ops.insert(op_id, crate::db::PendingOp::new(id));
-                Ok(Ticket::Db(op_id))
-            }
-            Err(e) => Err(match degrade_if_store_wide(app, &e) {
-                Reach::StoreWide => Commit::Accepted,
-                Reach::Scoped(failure) => {
-                    messages::error(
-                        app,
-                        format!("rename not started \u{2014} {failure}; try again"),
-                    );
-                    Commit::Refused
-                }
-            }),
+    to: ResolvedPath,
+    db_id: i64,
+    create_only: bool,
+) -> Result<Commit, StoreFailed> {
+    let Some(from) = current_path(app, id).filter(|_| !create_only) else {
+        let Ok(clearance) = gate::clear(app, id, SaveEntry::BindNew) else {
+            return Ok(Commit::Refused);
         };
+        return crate::save::bind_new_now(app, id, to, &clearance);
+    };
+    let Some(db) = app.db.as_ref() else {
+        return Err(StoreFailed);
+    };
+    match db.store.rename_file(rune_db::DocId(db_id), &from, &to) {
+        Ok(op_id) => {
+            app.db_ops.insert(op_id, crate::db::PendingOp::new(id));
+            Ok(committing(app, id, from, to, Ticket::Db(op_id)))
+        }
+        Err(e) => match degrade_if_store_wide(app, &e) {
+            Reach::StoreWide => Err(StoreFailed),
+            Reach::Scoped(failure) => {
+                messages::error(
+                    app,
+                    format!("rename not started \u{2014} {failure}; try again"),
+                );
+                Ok(Commit::Refused)
+            }
+        },
     }
+}
 
+fn commit_plain(app: &mut App, id: DocumentId, to: ResolvedPath, effects: &mut Effects) -> Commit {
+    let Some(from) = current_path(app, id) else {
+        return create_plain_gated(app, id, to, effects);
+    };
     let generation = app.next_rename_gen.mint();
     effects.cmds.push(rename_cmd(
         Arc::clone(&app.vfs),
-        from.to_path_buf(),
-        to.to_path_buf(),
+        from.clone(),
+        to.as_path().to_path_buf(),
         generation,
     ));
-    Ok(Ticket::Cmd(generation))
+    committing(app, id, from, to, Ticket::Cmd(generation))
+}
+
+fn committing(
+    app: &mut App,
+    id: DocumentId,
+    from: PathBuf,
+    to: ResolvedPath,
+    ticket: Ticket,
+) -> Commit {
+    app.rename = RenameState::Committing {
+        doc: id,
+        from,
+        to,
+        ticket,
+        draft_baseline: None,
+    };
+    Commit::Accepted
 }
 
 /// No `rename_replace` counterpart here: without a store there is nowhere
@@ -196,23 +208,17 @@ pub(crate) fn bind_new(app: &mut App, id: DocumentId, name: &str, effects: &mut 
     commit_or_await(app, id, path, effects)
 }
 
-fn create_now(
+fn create_plain_gated(
     app: &mut App,
     id: DocumentId,
     path: ResolvedPath,
-    via: Via,
     effects: &mut Effects,
 ) -> Commit {
-    let Ok(clearance) = gate::clear(app, id, SaveEntry::BindNew) else {
+    if gate::clear(app, id, SaveEntry::BindNew).is_err() {
         return Commit::Refused;
-    };
-    match via {
-        Via::Store { .. } => crate::save::bind_new_now(app, id, path, &clearance),
-        Via::Plain => {
-            create_plain(app, id, path, effects);
-            Commit::Accepted
-        }
     }
+    create_plain(app, id, path, effects);
+    Commit::Accepted
 }
 
 fn create_plain(app: &mut App, id: DocumentId, path: ResolvedPath, effects: &mut Effects) {

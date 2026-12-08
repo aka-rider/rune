@@ -151,6 +151,7 @@ pub struct PendingOp {
     pub doc_scoped: bool,
     pub is_append: bool,
     pub write_token: Option<rune_db::BindingToken>,
+    pub scratch_name: Option<std::path::PathBuf>,
 }
 
 impl PendingOp {
@@ -164,6 +165,14 @@ impl PendingOp {
             doc_scoped: false,
             is_append: false,
             write_token: None,
+            scratch_name: None,
+        }
+    }
+
+    pub fn create_scratch(doc: DocumentId, scratch_name: Option<std::path::PathBuf>) -> PendingOp {
+        PendingOp {
+            scratch_name,
+            ..PendingOp::new(doc)
         }
     }
 

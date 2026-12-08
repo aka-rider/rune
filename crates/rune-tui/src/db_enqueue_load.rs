@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::*;
+use crate::document::Backing;
 
 // Returns whether the op was actually enqueued: a re-baseline caller must
 // drop `id`'s existing `db` binding on `false` rather than leave it
@@ -85,7 +86,9 @@ fn load_document_inner(
             // A document with no binding yet starts buffering: every edit
             // committed before this op's ack lands must reach the store
             // eventually, not be dropped.
-            open_binding_window(app, id);
+            if let Some(start) = app.doc(id).map(WindowStart::now) {
+                open_binding_window(app, id, Backing::File, start, None);
+            }
             true
         }
         Err(e) => {
@@ -181,20 +184,86 @@ fn enqueue_probe(app: &mut App, id: DocumentId) -> Result<(), Unschedulable> {
     Ok(())
 }
 
-fn open_binding_window(app: &mut App, id: DocumentId) {
+struct WindowStart {
+    base: String,
+    opened_at: usize,
+}
+
+impl WindowStart {
+    fn now(doc: &crate::document::Document) -> WindowStart {
+        WindowStart {
+            base: doc.buffer().content().to_string(),
+            opened_at: doc.journal.pos(),
+        }
+    }
+
+    fn before(doc: &crate::document::Document, step: &Step) -> Result<WindowStart, String> {
+        let opened_at = doc
+            .journal
+            .pos()
+            .checked_sub(1)
+            .ok_or("its journal does not contain the edit that triggered recovery")?;
+        let before = rune_core::undo::apply_inverse(doc.buffer(), &step.edits)
+            .map_err(|e| format!("the edit that triggered recovery cannot be undone: {e}"))?;
+        Ok(WindowStart {
+            base: before.content().to_string(),
+            opened_at,
+        })
+    }
+}
+
+fn open_binding_window(
+    app: &mut App,
+    id: DocumentId,
+    backing: Backing,
+    start: WindowStart,
+    first_step: Option<Step>,
+) {
     if let Some(doc) = app.doc_mut(id)
-        && matches!(doc.replica, Replica::Detached)
+        && matches!(doc.replica, Replica::Detached(_))
     {
-        doc.replica = Replica::binding(doc.buffer().content().to_string(), doc.journal.len());
+        doc.replica = Replica::binding(backing, start.base, start.opened_at);
+        if let Some(step) = first_step {
+            doc.replica.record_edit(step);
+        }
     }
 }
 
 pub fn create_scratch(app: &mut App, id: DocumentId) {
+    let Some(start) = app.doc(id).map(WindowStart::now) else {
+        return;
+    };
+    enqueue_scratch(app, id, start, None);
+}
+
+pub(crate) fn create_scratch_for_edit(app: &mut App, id: DocumentId, step: Step) {
+    let Some(doc) = app.doc(id) else { return };
+    match WindowStart::before(doc, &step) {
+        Ok(start) => enqueue_scratch(app, id, start, Some(step)),
+        Err(reason) => crate::db_ack::detach_unrecoverable(app, id, reason),
+    }
+}
+
+fn enqueue_scratch(
+    app: &mut App,
+    id: DocumentId,
+    start: WindowStart,
+    first_step: Option<Step>,
+) {
+    let intended = app
+        .doc(id)
+        .and_then(|doc| doc.path())
+        .map(std::path::Path::to_path_buf);
     let Ok(store) = app.store() else { return };
-    match store.create_scratch() {
+    let enqueued = match &intended {
+        Some(path) => store.create_named_scratch(&path.to_string_lossy()),
+        None => store.create_scratch(),
+    };
+    match enqueued {
         Ok(op_id) => {
-            app.db_ops.insert(op_id, PendingOp::new(id));
-            open_binding_window(app, id);
+            app.db_ops
+                .insert(op_id, PendingOp::create_scratch(id, intended));
+            open_binding_window(app, id, Backing::Draft, start, first_step);
         }
         Err(e) => enqueue_failed(app, PendingOp::new(id), &e),
     }

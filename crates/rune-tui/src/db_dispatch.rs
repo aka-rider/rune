@@ -107,7 +107,12 @@ pub(crate) fn handle_db_event(app: &mut App, evt: DbEvent, effects: &mut Effects
             result: rune_db::OpOutcome::ScratchDocId(doc_id),
         } => {
             if let Some(pending) = app.db_ops.remove(&op_id) {
-                crate::db_ack::handle_create_scratch_ack(app, pending.doc, doc_id.0);
+                crate::db_ack::handle_create_scratch_ack(
+                    app,
+                    pending.doc,
+                    doc_id.0,
+                    pending.scratch_name.as_deref(),
+                );
             }
         }
         DbEvent::Ok {

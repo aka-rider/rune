@@ -11,6 +11,7 @@ mod db_dispatch;
 pub mod db_enqueue;
 mod db_failure;
 mod db_types;
+mod db_undo_map;
 pub mod diff_view;
 mod dispatch;
 pub mod document;

@@ -84,3 +84,15 @@ fn the_message_is_the_errors_own_display() {
     let failure = DbFailure::from(&Error::WriterGone);
     assert_eq!(failure.to_string(), Error::WriterGone.to_string());
 }
+
+#[test]
+fn a_journal_that_does_not_replay_damages_its_document_and_never_the_whole_store() {
+    let error = Error::ReplayFailed(Box::new(crate::error::ReplayFailure {
+        doc_id: crate::DocId(1),
+        session_id: crate::SessionId(1),
+        seq: crate::Seq(1),
+        source: rune_core::buffer::BufferError::DuplicateEditStart { start: 0 },
+    }));
+    assert_eq!(kind(&error), FailureKind::DocumentDamaged);
+    assert!(!FailureKind::DocumentDamaged.is_store_wide());
+}

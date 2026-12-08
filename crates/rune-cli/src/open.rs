@@ -193,16 +193,6 @@ fn open_first_text(
     Ok((app, db_bootstrap))
 }
 
-/// Builds the default no-positional launch: an untitled document genuinely
-/// backed by the recovery store. `bootstrap_untitled_db` does the actual
-/// store/scratch-row work (opening/creating/recovering rows, GC); this only
-/// wires its result onto a freshly constructed `App`. `scratch_docs` is
-/// ordered newest first: the
-/// first entry adopts the already-open default document (through
-/// `Document::hydrate`, the same chokepoint every other hydration route
-/// uses) and becomes the active tab; every remaining recovered draft opens
-/// as its OWN background tab, bound to its OWN row (never a fresh row
-/// copying the text in — `ScratchDoc`'s own doc comment explains why).
 pub(crate) fn open_untitled(
     vfs: &Arc<dyn Vfs + Send + Sync>,
     home: Option<&Path>,
@@ -211,18 +201,22 @@ pub(crate) fn open_untitled(
 
     let mut app = App::new_untitled(Arc::clone(vfs), bootstrap.db.take());
 
-    let mut docs = bootstrap.scratch_docs.into_iter();
-    if let Some(first) = docs.next() {
-        let active = app.active;
-        adopt_scratch_doc(&mut app, active, &first);
+    let mut first = true;
+    for draft in &bootstrap.scratch_docs {
+        let id = next_draft_tab(&mut app, &mut first);
+        adopt_scratch_doc(&mut app, id, draft);
     }
-    for extra in docs {
-        let id = app.open_document(rune_core::buffer::Buffer::new(""));
-        let name = workspace::next_untitled_name(&app);
-        if let Some(doc) = app.doc_mut(id) {
-            doc.display_name = Some(name);
-        }
-        adopt_scratch_doc(&mut app, id, &extra);
+    for draft in &bootstrap.unbound_drafts {
+        let id = next_draft_tab(&mut app, &mut first);
+        adopt_unbound_draft(&mut app, id, draft);
+    }
+    for failure in &bootstrap.skipped_drafts {
+        rune_tui::messages::error(
+            &mut app,
+            format!(
+                "skipped a draft that could not be recovered ({failure}); it stays in the recovery store"
+            ),
+        );
     }
 
     (
@@ -232,6 +226,27 @@ pub(crate) fn open_untitled(
             ..DbBootstrap::default()
         },
     )
+}
+
+fn next_draft_tab(app: &mut App, first: &mut bool) -> DocumentId {
+    if std::mem::take(first) {
+        return app.active;
+    }
+    let id = app.open_document(rune_core::buffer::Buffer::new(""));
+    let name = workspace::next_untitled_name(app);
+    if let Some(doc) = app.doc_mut(id) {
+        doc.display_name = Some(name);
+    }
+    id
+}
+
+fn adopt_unbound_draft(app: &mut App, id: DocumentId, draft: &rune_db::Recovered) {
+    let Some(doc) = app.doc_mut(id) else { return };
+    if let rune_tui::document::Hydration::Refused(reason) =
+        doc.hydrate("", &draft.content, &draft.cursors)
+    {
+        rune_tui::messages::error(app, format!("crash recovery: {reason}"));
+    }
 }
 
 /// Binds `scratch.db_id` onto `id`'s `Document` and adopts any recovered

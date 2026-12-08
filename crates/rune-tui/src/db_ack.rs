@@ -1,5 +1,6 @@
 use crate::app::App;
 use crate::db::{DocDb, JournalSync, LoadIssue, LoadPurpose, PublishMode};
+use crate::db_undo_map::{BindOutcome, TokenNumbering, UndoMap};
 use crate::document::{DocumentId, PendingStep, Replica};
 use crate::messages;
 use rune_core::buffer::AppliedEdit;
@@ -170,10 +171,12 @@ enum BindMode {
 }
 
 impl BindMode {
-    fn seeded_len(self) -> i64 {
+    fn numbering(self) -> TokenNumbering {
         match self {
-            BindMode::Seeded { pos } => crate::db_enqueue::journal_i64(pos),
-            BindMode::Restarted | BindMode::Preserved => 0,
+            BindMode::Seeded { pos } => TokenNumbering::Seeded {
+                lineage_len: crate::db_enqueue::journal_i64(pos),
+            },
+            BindMode::Restarted | BindMode::Preserved => TokenNumbering::FromBridge,
         }
     }
 }
@@ -184,55 +187,12 @@ struct PriorBinding {
     pending_rebase: Option<Step>,
     token: rune_db::BindingToken,
     token_origin: rune_db::TokenOrigin,
-    undo_offset: i64,
-    undo_floor: i64,
-    undo_ceiling: Option<i64>,
+    undo: UndoMap,
     diverged: bool,
     journal: JournalSync,
     synced_content: String,
 }
 
-/// The one chokepoint every fresh `Replica::Bound` install goes through.
-/// `row_content` is what the bound row's durable journal reconstructs to
-/// right now — every bind refreshes the shared `FileBinding::shared_content`
-/// to it.
-///
-/// `doc_db` already carries a fresh `BindingToken`; this function decides
-/// whether to keep it.
-///
-/// `Preserved` (a same-row re-baseline that touched neither the buffer nor
-/// the durable journal) carries the prior `DocDb`'s whole mapping across
-/// instead, discarding the fresh token: the local journal gained nothing
-/// across such a load, so switching tokens would abandon a numbering the
-/// writer still holds and can resolve exactly.
-///
-/// `Seeded` is a `Restarted` whose local journal was installed from the
-/// durable lineage: the fresh token already numbers every historical
-/// position, so local position `p` maps to `p - pos` and every position
-/// down to `0` resolves exactly.
-///
-/// `Restarted` on the SAME row keeps the fresh token and sets
-/// `diverged`/`synced_content` from a direct comparison against
-/// `row_content` — no bridge is journaled, so `undo_offset`/`undo_floor`
-/// are the trivial identity: position `0` under the fresh token already IS
-/// `row_content`.
-///
-/// Binding to a DIFFERENT row must re-base the writer-side replica, or the
-/// very next `AppendEdit` replays buffer-coordinate edits against content
-/// of the wrong length and recovery dies with an out-of-bounds replay.
-/// When the content the pending window's coordinates assume differs from
-/// `row_content`, one synthetic replace-all bridge is computed and
-/// DEFERRED onto `pending_rebase` rather than journaled eagerly — a
-/// never-edited re-baseline bind must leave the row's reconstruction
-/// intact. `undo_floor` becomes `1`, since that bridge, once flushed,
-/// occupies the fresh token's own first entry, one ahead of position `0`.
-/// The window replays verbatim only while it still mirrors the whole local
-/// journal; a journal that moved underneath it (an undo inside the window,
-/// or a window opened over an existing journal) makes its coordinates
-/// unreplayable, so it is subsumed into a single bridge to the live buffer
-/// instead — flushed eagerly, because the subsumed keystrokes exist
-/// nowhere durable until it lands. The prior row's now-unreferenced
-/// `FileBinding` is pruned.
 fn bind_document_row(
     app: &mut App,
     id: DocumentId,
@@ -251,27 +211,23 @@ fn bind_document_row(
         pending_rebase: db.pending_rebase.take(),
         token: db.token,
         token_origin: db.token_origin.clone(),
-        undo_offset: db.undo_offset,
-        undo_floor: db.undo_floor,
-        undo_ceiling: db.undo_ceiling,
+        undo: db.undo,
         diverged: db.diverged,
         journal: db.journal,
         synced_content: db.synced_content.clone(),
     });
     let window = doc.replica.take_window();
     let journal_pos = doc.journal.pos();
-    let window_intact = window.mirrors_journal_at(journal_pos);
+    let mirrored_steps = window.mirrored_steps(journal_pos);
     let mut pending = window.pending;
-    let pos = crate::db_enqueue::journal_i64(journal_pos);
+    let local_pos = crate::db_enqueue::journal_i64(journal_pos);
     match prior {
         Some(prior) if prior.db_id == new_db_id => {
             match mode {
                 BindMode::Preserved => {
                     doc_db.token = prior.token;
                     doc_db.token_origin = prior.token_origin;
-                    doc_db.undo_offset = prior.undo_offset;
-                    doc_db.undo_floor = prior.undo_floor;
-                    doc_db.undo_ceiling = prior.undo_ceiling;
+                    doc_db.undo = prior.undo;
                     doc_db.diverged = prior.diverged;
                     doc_db.journal = prior.journal;
                     doc_db.synced_content = prior.synced_content;
@@ -280,8 +236,12 @@ fn bind_document_row(
                     doc_db.journal = prior.journal.after_restart();
                     doc_db.diverged = doc.buffer().content() != row_content;
                     doc_db.synced_content = row_content.to_string();
-                    doc_db.undo_offset = pos - mode.seeded_len();
-                    doc_db.undo_floor = 0;
+                    doc_db.undo = UndoMap::of_bind(BindOutcome {
+                        local_pos,
+                        numbering: mode.numbering(),
+                        bridged: false,
+                        replayed: 0,
+                    });
                 }
             }
             doc_db.last_known_seq = doc_db.last_known_seq.max(prior.last_known_seq);
@@ -290,16 +250,16 @@ fn bind_document_row(
             pending
         }
         prior => {
-            let flush_now = !pending.is_empty() && !window_intact;
-            let base = match (window.base, window_intact) {
-                (Some(base), true) => base,
+            let flush_now = !pending.is_empty() && mirrored_steps.is_none();
+            let base = match (window.base, mirrored_steps) {
+                (Some(base), Some(_)) => base,
                 _ => {
                     pending.clear();
                     doc.buffer().content().to_string()
                 }
             };
-            let mut bridged = 0;
-            if base != row_content {
+            let bridged = base != row_content;
+            if bridged {
                 doc_db.pending_rebase = Some(Step {
                     edits: vec![AppliedEdit {
                         start: 0,
@@ -310,12 +270,14 @@ fn bind_document_row(
                     kind: EditKind::Other,
                     ..Step::default()
                 });
-                doc_db.undo_floor = 1;
-                bridged = 1;
             }
             doc_db.synced_content = row_content.to_string();
-            let replayed = if window_intact { pos } else { 0 };
-            doc_db.undo_offset = pos - replayed - bridged - mode.seeded_len();
+            doc_db.undo = UndoMap::of_bind(BindOutcome {
+                local_pos,
+                numbering: mode.numbering(),
+                bridged,
+                replayed: crate::db_enqueue::journal_i64(mirrored_steps.unwrap_or(0)),
+            });
             doc.replica = Replica::Bound(doc_db);
             if let Some(prior) = prior {
                 app.prune_file_binding(prior.db_id);
@@ -343,7 +305,7 @@ pub(crate) fn detach_unrecoverable(app: &mut App, id: DocumentId, reason: impl s
 fn detach_file_binding(app: &mut App, id: DocumentId) {
     let old_db_id = app.doc_db_id(id);
     if let Some(doc) = app.doc_mut(id) {
-        doc.replica = Replica::Detached;
+        doc.replica.detach();
     }
     if let Some(db_id) = old_db_id {
         app.prune_file_binding(db_id);
@@ -370,22 +332,25 @@ pub fn resolve_append_ack(app: &mut App, id: DocumentId, seq: rune_db::Seq) {
     }
 }
 
-pub fn handle_create_scratch_ack(app: &mut App, id: DocumentId, row_id: i64) {
+pub fn handle_create_scratch_ack(
+    app: &mut App,
+    id: DocumentId,
+    row_id: i64,
+    scratch_name: Option<&std::path::Path>,
+) {
     let Some(doc) = app.doc(id) else {
         crate::db_enqueue::forget_scratch(app, id, crate::db::DraftRow::just_created(row_id));
         return;
     };
-    let Some(path) = doc.path().map(std::path::Path::to_path_buf) else {
+    if doc.path() == scratch_name {
         bind_scratch_doc(app, id, row_id);
         return;
-    };
+    }
+    let shown = doc.file_name().to_string();
     crate::db_enqueue::forget_scratch(app, id, crate::db::DraftRow::just_created(row_id));
     messages::error(
         app,
-        format!(
-            "internal error: a recovery row arrived for {} after it already had a file",
-            crate::rename::display_name(&path)
-        ),
+        format!("internal error: a recovery row arrived for {shown} after it already had a file"),
     );
 }
 

@@ -100,6 +100,13 @@ impl Launch {
         .expect("count the draft rows")
     }
 
+    pub(super) fn delete_rows_of_kind(&self, kind: &str) {
+        let conn =
+            rune_db::open_raw_connection_at_path_for_test(&self.db_path()).expect("open db file");
+        conn.execute("DELETE FROM documents WHERE kind = ?1", [kind])
+            .expect("delete the document rows");
+    }
+
     fn send(&mut self, msg: Msg) {
         let mut effects = std::mem::take(&mut self.effects);
         update(self.app(), msg, &mut effects);

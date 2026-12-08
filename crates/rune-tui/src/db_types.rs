@@ -1,6 +1,7 @@
 use rune_db::{BindingToken, ObsId, Seq, TokenOrigin};
 
 use crate::db::PublishMode;
+use crate::db_undo_map::UndoMap;
 
 pub struct DocDb {
     pub db_id: i64,
@@ -17,18 +18,7 @@ pub struct DocDb {
     /// frozen when `token` was minted, carried on
     /// every op that might be `token`'s first sighting at the writer.
     pub(crate) token_origin: TokenOrigin,
-    /// `local_pos - undo_offset` is the position sent to the writer as
-    /// `token`'s own local position; `undo_floor` is the smallest resolved
-    /// position `token` can answer exactly (a deep undo below it re-anchors
-    /// via `db_enqueue::rebase_move` instead). Both are fixed the instant
-    /// `token` is minted and never grow — see `db_ack::bind_document_row`.
-    pub(crate) undo_offset: i64,
-    pub(crate) undo_floor: i64,
-    /// The largest resolved position `token` can answer after a rebase: the
-    /// local redo tail above the bridge was never sent under `token`, so a
-    /// move past it re-bridges instead. `None` once an append has truncated
-    /// that tail, and on a freshly minted token.
-    pub(crate) undo_ceiling: Option<i64>,
+    pub(crate) undo: UndoMap,
     /// Whether this binding has ever had to send an edit whose coordinates
     /// were computed against a buffer that no longer matches what the row
     /// actually durably reconstructs to (`db_enqueue::resolve_drift`'s own
@@ -95,9 +85,7 @@ impl DocDb {
             snapshot_generation: 0,
             token: BindingToken::next(),
             token_origin: TokenOrigin::at(last_known_seq),
-            undo_offset: 0,
-            undo_floor: 0,
-            undo_ceiling: None,
+            undo: UndoMap::IDENTITY,
             diverged: false,
             synced_content: String::new(),
             pending_rebase: None,
