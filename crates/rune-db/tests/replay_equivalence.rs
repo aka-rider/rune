@@ -19,10 +19,10 @@ use proptest::prelude::*;
 use rusqlite::Connection;
 
 use rune_core::buffer::{Buffer, Edit, SortedEdits};
-use rune_core::undo::{EditKind, Journal, Step as CoreStep, apply_inverse, reapply};
+use rune_core::undo::{EditKind, Journal, Step, apply_inverse, reapply};
 use rune_db::{
-    DocId, EditBatch, SessionId, append_edit, current_seq, move_undo_pos, recover_document,
-    redo_peek, undo_peek,
+    DocId, SessionId, append_edit, current_seq, move_undo_pos, recover_document, redo_peek,
+    undo_peek,
 };
 
 #[derive(Debug, Clone)]
@@ -121,18 +121,17 @@ proptest! {
                         .expect("insert must apply");
                     buf = new_buf;
 
-                    journal.push(CoreStep {
-                        edits: applied.clone(),
-                        cursors_before: vec![],
-                        cursors_after: vec![],
+                    let step = Step {
+                        edits: applied,
                         kind: EditKind::Insert,
-                        seals_before: false,
-                    });
+                        ..Step::default()
+                    };
 
                     let tx = conn.transaction().expect("begin tx");
-                    append_edit(&tx, session_id, now, doc_id, EditBatch { edits: &applied, cursors_before: &[], cursors_after: &[], kind: EditKind::Insert, seals_before: false })
+                    append_edit(&tx, session_id, now, doc_id, &step)
                         .expect("db append_edit (insert)");
                     tx.commit().expect("commit");
+                    journal.push(step);
                 }
                 Action::Delete { at_frac, len_frac } => {
                     let Some((start, end)) = resolve_delete(buf.len(), at_frac, len_frac) else {
@@ -148,18 +147,17 @@ proptest! {
                         .expect("delete must apply");
                     buf = new_buf;
 
-                    journal.push(CoreStep {
-                        edits: applied.clone(),
-                        cursors_before: vec![],
-                        cursors_after: vec![],
+                    let step = Step {
+                        edits: applied,
                         kind: EditKind::DeleteRight,
-                        seals_before: false,
-                    });
+                        ..Step::default()
+                    };
 
                     let tx = conn.transaction().expect("begin tx");
-                    append_edit(&tx, session_id, now, doc_id, EditBatch { edits: &applied, cursors_before: &[], cursors_after: &[], kind: EditKind::DeleteRight, seals_before: false })
-                    .expect("db append_edit (delete)");
+                    append_edit(&tx, session_id, now, doc_id, &step)
+                        .expect("db append_edit (delete)");
                     tx.commit().expect("commit");
+                    journal.push(step);
                 }
                 Action::Undo => {
                     let ground = journal.undo_peek().map(|(step, pos)| (step.clone(), pos));

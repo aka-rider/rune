@@ -11,9 +11,9 @@ use rune_core::undo::EditKind;
 
 use super::*;
 use crate::journal::{append_edit, move_undo_pos};
-use crate::journal_append::EditBatch;
 use crate::snapshot::{create_snapshot, recover_document};
 use crate::test_support::{insert_test_document, open};
+use rune_core::undo::Step;
 
 struct Fixture {
     conn: Connection,
@@ -66,12 +66,12 @@ impl Fixture {
             self.session,
             SystemTime::now(),
             self.doc,
-            EditBatch {
-                edits: &[edit],
-                cursors_before: before,
-                cursors_after: after,
+            &Step {
+                edits: vec![edit],
+                cursors_before: before.to_vec(),
+                cursors_after: after.to_vec(),
                 kind: EditKind::Insert,
-                seals_before: false,
+                ..Step::default()
             },
         )
         .expect("append");
@@ -467,12 +467,11 @@ fn a_sealed_step_reads_back_sealed_and_a_row_without_the_marker_reads_unsealed()
         f.session,
         SystemTime::now(),
         f.doc,
-        EditBatch {
-            edits: &[insert(3, "b")],
-            cursors_before: &[],
-            cursors_after: &[],
+        &Step {
+            edits: vec![insert(3, "b")],
             kind: EditKind::Insert,
             seals_before: true,
+            ..Step::default()
         },
     )
     .expect("append a sealed step");

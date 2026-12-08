@@ -1,9 +1,8 @@
 use super::tests::{cursor_at, insert_test_session, text_insert};
 use super::*;
 use crate::journal::{append_edit, move_undo_pos, undo_peek};
-use crate::journal_append::EditBatch;
 use crate::test_support::{insert_test_document, open};
-use rune_core::undo::EditKind;
+use rune_core::undo::Step;
 
 #[test]
 fn recover_restores_the_caret_the_last_replayed_row_journaled() {
@@ -17,12 +16,11 @@ fn recover_restores_the_caret_the_last_replayed_row_journaled() {
         session_id,
         SystemTime::now(),
         doc_id,
-        EditBatch {
-            edits: &text_insert("hello"),
-            cursors_before: &[cursor_at(0)],
-            cursors_after: &[cursor_at(5)],
-            kind: EditKind::Other,
-            seals_before: false,
+        &Step {
+            edits: text_insert("hello"),
+            cursors_before: vec![cursor_at(0)],
+            cursors_after: vec![cursor_at(5)],
+            ..Step::default()
         },
     )
     .expect("append hello");
@@ -31,12 +29,11 @@ fn recover_restores_the_caret_the_last_replayed_row_journaled() {
         session_id,
         SystemTime::now(),
         doc_id,
-        EditBatch {
-            edits: &text_insert("X"),
-            cursors_before: &[cursor_at(5)],
-            cursors_after: &[cursor_at(1)],
-            kind: EditKind::Other,
-            seals_before: false,
+        &Step {
+            edits: text_insert("X"),
+            cursors_before: vec![cursor_at(5)],
+            cursors_after: vec![cursor_at(1)],
+            ..Step::default()
         },
     )
     .expect("append X");
@@ -59,12 +56,11 @@ fn recover_stops_at_the_undone_positions_own_caret() {
         session_id,
         SystemTime::now(),
         doc_id,
-        EditBatch {
-            edits: &text_insert("a"),
-            cursors_before: &[cursor_at(0)],
-            cursors_after: &[cursor_at(1)],
-            kind: EditKind::Other,
-            seals_before: false,
+        &Step {
+            edits: text_insert("a"),
+            cursors_before: vec![cursor_at(0)],
+            cursors_after: vec![cursor_at(1)],
+            ..Step::default()
         },
     )
     .expect("append a");
@@ -73,12 +69,11 @@ fn recover_stops_at_the_undone_positions_own_caret() {
         session_id,
         SystemTime::now(),
         doc_id,
-        EditBatch {
-            edits: &text_insert("b"),
-            cursors_before: &[cursor_at(1)],
-            cursors_after: &[cursor_at(2)],
-            kind: EditKind::Other,
-            seals_before: false,
+        &Step {
+            edits: text_insert("b"),
+            cursors_before: vec![cursor_at(1)],
+            cursors_after: vec![cursor_at(2)],
+            ..Step::default()
         },
     )
     .expect("append b");
@@ -108,12 +103,11 @@ fn an_empty_replay_range_reports_no_journaled_caret() {
         session_id,
         SystemTime::now(),
         doc_id,
-        EditBatch {
-            edits: &text_insert("anchored"),
-            cursors_before: &[cursor_at(0)],
-            cursors_after: &[cursor_at(8)],
-            kind: EditKind::Other,
-            seals_before: false,
+        &Step {
+            edits: text_insert("anchored"),
+            cursors_before: vec![cursor_at(0)],
+            cursors_after: vec![cursor_at(8)],
+            ..Step::default()
         },
     )
     .expect("append_edit");
@@ -138,12 +132,9 @@ fn an_empty_cursors_payload_reports_no_journaled_caret() {
         session_id,
         SystemTime::now(),
         doc_id,
-        EditBatch {
-            edits: &text_insert("no caret"),
-            cursors_before: &[],
-            cursors_after: &[],
-            kind: EditKind::Other,
-            seals_before: false,
+        &Step {
+            edits: text_insert("no caret"),
+            ..Step::default()
         },
     )
     .expect("append_edit");
@@ -167,12 +158,11 @@ fn a_null_cursors_column_reports_no_journaled_caret() {
         session_id,
         SystemTime::now(),
         doc_id,
-        EditBatch {
-            edits: &text_insert("legacy row"),
-            cursors_before: &[cursor_at(0)],
-            cursors_after: &[cursor_at(10)],
-            kind: EditKind::Other,
-            seals_before: false,
+        &Step {
+            edits: text_insert("legacy row"),
+            cursors_before: vec![cursor_at(0)],
+            cursors_after: vec![cursor_at(10)],
+            ..Step::default()
         },
     )
     .expect("append_edit");

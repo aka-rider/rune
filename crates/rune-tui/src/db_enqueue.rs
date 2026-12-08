@@ -1,8 +1,6 @@
 use rune_core::buffer::AppliedEdit;
 use rune_core::undo::{EditKind, Step};
 
-use rune_db::EditBatch;
-
 use crate::app::App;
 use crate::db::{LoadIssue, LoadPurpose, PendingOp};
 use crate::document::{DocumentId, Replica};
@@ -64,12 +62,9 @@ fn send_append(app: &mut App, id: DocumentId, step: &Step) {
         rune_db::DocId(db_id),
         token,
         &token_origin,
-        EditBatch {
-            edits: &resolved_edits,
-            cursors_before: &step.cursors_before,
-            cursors_after: &step.cursors_after,
-            kind: step.kind,
-            seals_before: step.seals_before,
+        Step {
+            edits: resolved_edits,
+            ..step.clone()
         },
     );
     match result {

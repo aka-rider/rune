@@ -19,8 +19,11 @@
 use rusqlite::OptionalExtension;
 use rusqlite::{Transaction, params};
 
+#[cfg(feature = "test-support")]
 use rune_core::buffer::AppliedEdit;
 use rune_core::cursor::Cursor;
+use rune_core::undo;
+#[cfg(feature = "test-support")]
 use rune_core::undo::EditKind;
 
 use crate::Error;
@@ -43,18 +46,14 @@ pub struct Step {
 
 /// One edit row tagged with the journal seq it was recorded at, plus the
 /// caret state the editing session held once the row's edits had landed and
-/// the [`EditKind`] it was journaled under — a row written before this
-/// column existed reads back [`EditKind::Other`], the same "ungrouped"
+/// the `EditKind` it was journaled under — a row written before this
+/// column existed reads back `EditKind::Other`, the same "ungrouped"
 /// behavior recovery already gave every row (`edit_kind_from_text`'s own
 /// doc comment).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct EditRow {
     pub seq: Seq,
-    pub edits: Vec<AppliedEdit>,
-    pub cursors_before: Vec<Cursor>,
-    pub cursors_after: Vec<Cursor>,
-    pub kind: EditKind,
-    pub seals_before: bool,
+    pub step: undo::Step,
 }
 
 /// Returns the most recent event at or before `session_id`'s current
@@ -222,14 +221,15 @@ pub(crate) fn edits_in_range(
 
     rows.map(|row| {
         let (seq, edits_json, before_json, after_json, kind_text, seals_before) = row?;
-        let edits = edits_from_json(&edits_json)?;
         Ok(EditRow {
             seq,
-            edits,
-            cursors_before: optional_cursors(before_json)?,
-            cursors_after: optional_cursors(after_json)?,
-            kind: edit_kind_from_text(kind_text.as_deref()),
-            seals_before: seals_before.unwrap_or(false),
+            step: undo::Step {
+                edits: edits_from_json(&edits_json)?,
+                cursors_before: optional_cursors(before_json)?,
+                cursors_after: optional_cursors(after_json)?,
+                kind: edit_kind_from_text(kind_text.as_deref()),
+                seals_before: seals_before.unwrap_or(false),
+            },
         })
     })
     .collect::<Result<Vec<_>, Error>>()

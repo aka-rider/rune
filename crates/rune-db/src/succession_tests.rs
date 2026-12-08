@@ -12,12 +12,12 @@ use rune_vfs::{Mem, VfsTestExt};
 use crate::history::HistoryLoss;
 use crate::ids::{DocId, Seq, SessionId};
 use crate::journal::{append_edit, current_seq, move_undo_pos};
-use crate::journal_append::EditBatch;
 use crate::load::{LoadResult, load};
 use crate::obs_origin::ObsOrigin;
 use crate::sync::SyncKind;
 use crate::test_support::{always_dead, open};
 use crate::{adopt, confirmation::Confirmation, observation, retry};
+use rune_core::undo::Step;
 
 const PATH: &str = "/doc.md";
 
@@ -66,17 +66,15 @@ impl World {
             session,
             SystemTime::now(),
             doc,
-            EditBatch {
-                edits: &[AppliedEdit {
+            &Step {
+                edits: vec![AppliedEdit {
                     start: 0,
                     end: 0,
                     deleted: String::new(),
                     insert: text.to_string(),
                 }],
-                cursors_before: &[],
-                cursors_after: &[],
                 kind: EditKind::Insert,
-                seals_before: false,
+                ..Step::default()
             },
         )
         .expect("append_edit");
@@ -258,17 +256,14 @@ fn an_unreplayable_dead_lineage_falls_back_to_inheriting_the_draft_and_says_its_
             a,
             SystemTime::now(),
             doc,
-            EditBatch {
-                edits: &[AppliedEdit {
+            &Step {
+                edits: vec![AppliedEdit {
                     start: 0,
                     end: 1,
                     deleted: "X".to_string(),
                     insert: String::new(),
                 }],
-                cursors_before: &[],
-                cursors_after: &[],
-                kind: EditKind::Other,
-                seals_before: false,
+                ..Step::default()
             },
         )
         .expect("append_edit");

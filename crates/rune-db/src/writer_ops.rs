@@ -6,9 +6,7 @@
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-use rune_core::buffer::AppliedEdit;
-use rune_core::cursor::Cursor;
-use rune_core::undo::EditKind;
+use rune_core::undo::Step;
 use rune_vfs::Stat;
 
 use crate::ids::{BindingToken, BlobHash, DocId, ObsId, SessionId};
@@ -88,11 +86,7 @@ pub(crate) enum OpKind {
         session_id: SessionId,
         now: SystemTime,
         doc_id: DocId,
-        edits: Vec<AppliedEdit>,
-        cursors_before: Vec<Cursor>,
-        cursors_after: Vec<Cursor>,
-        kind: EditKind,
-        seals_before: bool,
+        step: Step,
         token: BindingToken,
         token_origin: TokenOrigin,
     },

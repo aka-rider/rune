@@ -2,9 +2,8 @@
 
 use super::tests::{always_alive, text_insert};
 use super::*;
-use crate::journal_append::EditBatch;
 use crate::test_support::{always_dead, open};
-use rune_core::undo::EditKind;
+use rune_core::undo::Step;
 use std::time::SystemTime;
 
 #[test]
@@ -20,12 +19,9 @@ fn forget_scratch_removes_a_row_with_events_and_snapshots_and_its_history() {
             session_id,
             SystemTime::now(),
             doc_id,
-            EditBatch {
-                edits: &text_insert("closed draft"),
-                cursors_before: &[],
-                cursors_after: &[],
-                kind: EditKind::Other,
-                seals_before: false,
+            &Step {
+                edits: text_insert("closed draft"),
+                ..Step::default()
             },
         )
         .expect("append edit");

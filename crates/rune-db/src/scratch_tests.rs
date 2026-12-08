@@ -1,10 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use super::*;
-use crate::journal_append::EditBatch;
 use crate::test_support::{always_dead, open};
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::EditKind;
+use rune_core::undo::Step;
 use std::time::SystemTime;
 
 pub(super) fn always_alive(_pid: i64, _started_at: &str) -> bool {
@@ -35,12 +34,9 @@ fn scratch_with_history_from_a_dead_session_is_recoverable_and_reconstructs() {
             dead_session,
             SystemTime::now(),
             doc_id,
-            EditBatch {
-                edits: &text_insert("unsaved draft"),
-                cursors_before: &[],
-                cursors_after: &[],
-                kind: EditKind::Other,
-                seals_before: false,
+            &Step {
+                edits: text_insert("unsaved draft"),
+                ..Step::default()
             },
         )
         .expect("append edit");
@@ -81,12 +77,9 @@ fn empty_scratch_is_gc_d_but_the_kept_id_and_history_bearing_rows_survive() {
             session_id,
             SystemTime::now(),
             with_history_id,
-            EditBatch {
-                edits: &text_insert("x"),
-                cursors_before: &[],
-                cursors_after: &[],
-                kind: EditKind::Other,
-                seals_before: false,
+            &Step {
+                edits: text_insert("x"),
+                ..Step::default()
             },
         )
         .expect("append edit");
@@ -182,12 +175,9 @@ fn evicted_bound_row_is_neither_offered_nor_gc_d() {
             session_id,
             SystemTime::now(),
             DocId(evicted_id),
-            EditBatch {
-                edits: &text_insert("real file content"),
-                cursors_before: &[],
-                cursors_after: &[],
-                kind: EditKind::Other,
-                seals_before: false,
+            &Step {
+                edits: text_insert("real file content"),
+                ..Step::default()
             },
         )
         .expect("append edit");
@@ -229,12 +219,9 @@ fn reconstruct_scratch_finds_nothing_for_a_still_alive_session() {
             session_id,
             SystemTime::now(),
             doc_id,
-            EditBatch {
-                edits: &text_insert("still being edited"),
-                cursors_before: &[],
-                cursors_after: &[],
-                kind: EditKind::Other,
-                seals_before: false,
+            &Step {
+                edits: text_insert("still being edited"),
+                ..Step::default()
             },
         )
         .expect("append edit");
@@ -276,12 +263,9 @@ fn find_named_scratch_surfaces_a_dead_sessions_named_draft() {
             dead_session,
             SystemTime::now(),
             doc_id,
-            EditBatch {
-                edits: &text_insert("typed before the crash"),
-                cursors_before: &[],
-                cursors_after: &[],
-                kind: EditKind::Other,
-                seals_before: false,
+            &Step {
+                edits: text_insert("typed before the crash"),
+                ..Step::default()
             },
         )
         .expect("append edit");
@@ -316,12 +300,9 @@ fn find_named_scratch_ignores_a_different_intended_path() {
             dead_session,
             SystemTime::now(),
             doc_id,
-            EditBatch {
-                edits: &text_insert("typed before the crash"),
-                cursors_before: &[],
-                cursors_after: &[],
-                kind: EditKind::Other,
-                seals_before: false,
+            &Step {
+                edits: text_insert("typed before the crash"),
+                ..Step::default()
             },
         )
         .expect("append edit");
@@ -351,12 +332,9 @@ fn find_named_scratch_lists_a_live_sessions_row_but_reconstruct_refuses_to_steal
             live_session,
             SystemTime::now(),
             doc_id,
-            EditBatch {
-                edits: &text_insert("still being typed"),
-                cursors_before: &[],
-                cursors_after: &[],
-                kind: EditKind::Other,
-                seals_before: false,
+            &Step {
+                edits: text_insert("still being typed"),
+                ..Step::default()
             },
         )
         .expect("append edit");
@@ -388,12 +366,9 @@ fn reconstruct_scratch_refuses_an_empty_draft_when_the_candidates_footprint_has_
             dead_session,
             SystemTime::now(),
             doc_id,
-            EditBatch {
-                edits: &text_insert("unsaved draft"),
-                cursors_before: &[],
-                cursors_after: &[],
-                kind: EditKind::Other,
-                seals_before: false,
+            &Step {
+                edits: text_insert("unsaved draft"),
+                ..Step::default()
             },
         )
         .expect("append edit");

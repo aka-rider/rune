@@ -276,7 +276,7 @@ pub fn recover_document(
     let mut cursors = Vec::new();
     for row in rows {
         let seq = row.seq;
-        buf = reapply(&buf, &row.edits).map_err(|e| {
+        buf = reapply(&buf, &row.step.edits).map_err(|e| {
             Error::ReplayFailed(Box::new(crate::error::ReplayFailure {
                 doc_id,
                 session_id,
@@ -284,7 +284,7 @@ pub fn recover_document(
                 source: e,
             }))
         })?;
-        cursors = row.cursors_after;
+        cursors = row.step.cursors_after;
     }
     Ok(Recovered {
         content: buf.content().to_string(),

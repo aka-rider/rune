@@ -11,10 +11,8 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::EditKind;
-use rune_db::{
-    BindingToken, DbEvent, DocId, EditBatch, OnEvent, OpOutcome, Seq, Store, TokenOrigin,
-};
+use rune_core::undo::Step;
+use rune_db::{BindingToken, DbEvent, DocId, OnEvent, OpOutcome, Seq, Store, TokenOrigin};
 use rune_vfs::Disk;
 
 fn temp_db_dir(label: &str) -> PathBuf {
@@ -70,12 +68,9 @@ fn append(store: &Store, rx: &mpsc::Receiver<DbEvent>, doc_id: DocId, insert: &s
             doc_id,
             BindingToken::next(),
             &TokenOrigin::at(Seq(0)),
-            EditBatch {
-                edits: &[edit],
-                cursors_before: &[],
-                cursors_after: &[],
-                kind: EditKind::Other,
-                seals_before: false,
+            Step {
+                edits: vec![edit],
+                ..Step::default()
             },
         )
         .expect("enqueue append_edit");

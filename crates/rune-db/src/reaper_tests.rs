@@ -1,9 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use super::*;
-use crate::journal_append::EditBatch;
 use crate::test_support::open;
-use rune_core::undo::EditKind;
+use rune_core::undo::Step;
 use std::time::SystemTime;
 
 fn seed_doc(conn: &Connection) -> DocId {
@@ -65,17 +64,14 @@ fn journal_one_edit(conn: &mut Connection, session_id: SessionId, doc_id: DocId)
         session_id,
         SystemTime::now(),
         doc_id,
-        EditBatch {
-            edits: &[rune_core::buffer::AppliedEdit {
+        &Step {
+            edits: vec![rune_core::buffer::AppliedEdit {
                 start: 0,
                 end: 0,
                 deleted: String::new(),
                 insert: "x".to_string(),
             }],
-            cursors_before: &[],
-            cursors_after: &[],
-            kind: EditKind::Other,
-            seals_before: false,
+            ..Step::default()
         },
     )
     .expect("append_edit");
@@ -293,17 +289,14 @@ fn diverged_load_bridge_survives_reaping_the_dead_session_it_inherited_from() {
             session_a,
             SystemTime::now(),
             doc_id,
-            EditBatch {
-                edits: &[rune_core::buffer::AppliedEdit {
+            &Step {
+                edits: vec![rune_core::buffer::AppliedEdit {
                     start: 0,
                     end: 0,
                     deleted: String::new(),
                     insert: "UNSAVED ".to_string(),
                 }],
-                cursors_before: &[],
-                cursors_after: &[],
-                kind: EditKind::Other,
-                seals_before: false,
+                ..Step::default()
             },
         )
         .expect("append_edit");

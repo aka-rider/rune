@@ -50,7 +50,7 @@ fn seals(conn: &Connection, doc_id: i64, session_id: i64) -> Vec<bool> {
     )
     .expect("read the rows back")
     .into_iter()
-    .map(|row| row.seals_before)
+    .map(|row| row.step.seals_before)
     .collect()
 }
 

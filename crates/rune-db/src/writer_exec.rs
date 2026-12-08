@@ -11,9 +11,7 @@ use std::time::SystemTime;
 
 use rusqlite::Connection;
 
-use rune_core::buffer::AppliedEdit;
-use rune_core::cursor::Cursor;
-use rune_core::undo::EditKind;
+use rune_core::undo::Step;
 use rune_vfs::{Stat, Vfs};
 
 use crate::Error;
@@ -39,11 +37,7 @@ pub(crate) struct AppendEditArgs {
     pub(crate) session_id: SessionId,
     pub(crate) now: SystemTime,
     pub(crate) doc_id: DocId,
-    pub(crate) edits: Vec<AppliedEdit>,
-    pub(crate) cursors_before: Vec<Cursor>,
-    pub(crate) cursors_after: Vec<Cursor>,
-    pub(crate) kind: EditKind,
-    pub(crate) seals_before: bool,
+    pub(crate) step: Step,
     pub(crate) token: BindingToken,
     pub(crate) token_origin: TokenOrigin,
 }
@@ -54,19 +48,7 @@ pub(crate) fn append_edit(
     args: AppendEditArgs,
 ) -> Result<OpOutcome, Error> {
     let seq = retry::with_retry(conn, |tx| {
-        crate::journal::append_edit(
-            tx,
-            args.session_id,
-            args.now,
-            args.doc_id,
-            crate::journal_append::EditBatch {
-                edits: &args.edits,
-                cursors_before: &args.cursors_before,
-                cursors_after: &args.cursors_after,
-                kind: args.kind,
-                seals_before: args.seals_before,
-            },
-        )
+        crate::journal::append_edit(tx, args.session_id, args.now, args.doc_id, &args.step)
     })?;
     // A real edit batch (never empty — see `db_enqueue::append_edit`'s
     // caller) always lands a genuine row, so `seq` is always > 0

@@ -1,11 +1,11 @@
 use super::*;
 use crate::journal::{append_edit, move_undo_pos, undo_peek};
-use crate::journal_append::EditBatch;
 use crate::test_support::{insert_test_document, open};
 use rune_core::buffer::AppliedEdit;
 use rune_core::coords::{BufferOffset, VisualCol};
 use rune_core::cursor::CursorId;
 use rune_core::undo::EditKind;
+use rune_core::undo::Step;
 
 pub(super) fn cursor_at(offset: usize) -> Cursor {
     Cursor {
@@ -61,12 +61,9 @@ fn recover_surfaces_a_journal_row_with_colliding_applied_starts_as_replay_failed
         session_id,
         SystemTime::now(),
         doc_id,
-        EditBatch {
-            edits: &colliding,
-            cursors_before: &[],
-            cursors_after: &[],
-            kind: EditKind::Other,
-            seals_before: false,
+        &Step {
+            edits: colliding,
+            ..Step::default()
         },
     )
     .expect("append_edit");
@@ -90,12 +87,9 @@ fn recover_with_no_snapshot_replays_from_empty() {
         session_id,
         SystemTime::now(),
         doc_id,
-        EditBatch {
-            edits: &text_insert("hello"),
-            cursors_before: &[],
-            cursors_after: &[],
-            kind: EditKind::Other,
-            seals_before: false,
+        &Step {
+            edits: text_insert("hello"),
+            ..Step::default()
         },
     )
     .expect("append_edit");
@@ -117,12 +111,9 @@ fn recover_uses_newest_anchor_at_or_before_target_and_replays_the_rest() {
         session_id,
         SystemTime::now(),
         doc_id,
-        EditBatch {
-            edits: &text_insert("file-edit-1"),
-            cursors_before: &[],
-            cursors_after: &[],
-            kind: EditKind::Other,
-            seals_before: false,
+        &Step {
+            edits: text_insert("file-edit-1"),
+            ..Step::default()
         },
     )
     .expect("append_edit 1");
@@ -142,12 +133,9 @@ fn recover_uses_newest_anchor_at_or_before_target_and_replays_the_rest() {
         session_id,
         SystemTime::now(),
         doc_id,
-        EditBatch {
-            edits: &text_insert("-more"),
-            cursors_before: &[],
-            cursors_after: &[],
-            kind: EditKind::Other,
-            seals_before: false,
+        &Step {
+            edits: text_insert("-more"),
+            ..Step::default()
         },
     )
     .expect("append_edit 2");
@@ -169,12 +157,9 @@ fn recover_respects_current_seq_after_undo() {
         session_id,
         SystemTime::now(),
         doc_id,
-        EditBatch {
-            edits: &text_insert("a"),
-            cursors_before: &[],
-            cursors_after: &[],
-            kind: EditKind::Other,
-            seals_before: false,
+        &Step {
+            edits: text_insert("a"),
+            ..Step::default()
         },
     )
     .expect("append a");
@@ -183,12 +168,9 @@ fn recover_respects_current_seq_after_undo() {
         session_id,
         SystemTime::now(),
         doc_id,
-        EditBatch {
-            edits: &text_insert("b"),
-            cursors_before: &[],
-            cursors_after: &[],
-            kind: EditKind::Other,
-            seals_before: false,
+        &Step {
+            edits: text_insert("b"),
+            ..Step::default()
         },
     )
     .expect("append b");
@@ -236,7 +218,7 @@ fn an_old_shape_row_with_no_kind_recovers_exactly_as_before() {
     let rows =
         crate::journal::edits_in_range(&tx, session_id, doc_id, Seq(0), target).expect("rows");
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].kind, EditKind::Other);
+    assert_eq!(rows[0].step.kind, EditKind::Other);
     tx.commit().expect("commit");
 }
 
@@ -266,12 +248,10 @@ fn recovery_reconstructs_the_same_edit_kind_sequence_the_live_session_pushed() {
             session_id,
             SystemTime::now(),
             doc_id,
-            EditBatch {
-                edits: &text_insert(&format!("s{i}")),
-                cursors_before: &[],
-                cursors_after: &[],
+            &Step {
+                edits: text_insert(&format!("s{i}")),
                 kind: *kind,
-                seals_before: false,
+                ..Step::default()
             },
         )
         .expect("append");
@@ -280,7 +260,7 @@ fn recovery_reconstructs_the_same_edit_kind_sequence_the_live_session_pushed() {
     let target = crate::journal::current_seq(&tx, session_id, doc_id).expect("current_seq");
     let rows =
         crate::journal::edits_in_range(&tx, session_id, doc_id, Seq(0), target).expect("rows");
-    let recovered_kinds: Vec<EditKind> = rows.iter().map(|r| r.kind).collect();
+    let recovered_kinds: Vec<EditKind> = rows.iter().map(|r| r.step.kind).collect();
     assert_eq!(recovered_kinds, pushed);
     tx.commit().expect("commit");
 }
@@ -297,17 +277,14 @@ fn an_undo_position_below_every_snapshot_recovers_the_newest_content_not_an_empt
             session_id,
             SystemTime::now(),
             doc_id,
-            EditBatch {
-                edits: &[AppliedEdit {
+            &Step {
+                edits: vec![AppliedEdit {
                     start: 0,
                     end: 0,
                     deleted: String::new(),
                     insert: text.to_string(),
                 }],
-                cursors_before: &[],
-                cursors_after: &[],
-                kind: EditKind::Other,
-                seals_before: false,
+                ..Step::default()
             },
         )
         .expect("append");

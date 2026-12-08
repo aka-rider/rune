@@ -1,8 +1,8 @@
 use super::dead_session_recovery::{db_path_under, mark_every_session_dead};
 use super::*;
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::EditKind;
-use rune_db::{BindingToken, EditBatch, OpOutcome, Seq, TokenOrigin};
+use rune_core::undo::Step;
+use rune_db::{BindingToken, OpOutcome, Seq, TokenOrigin};
 
 fn wait_ok(bridge: &rune_tui::db::DbBridge, op: u64) -> OpOutcome {
     match bridge.wait_for_bootstrap_event(|evt| match evt {
@@ -44,12 +44,9 @@ fn dead_session_that_typed(
                 doc_id,
                 token,
                 &TokenOrigin::at(Seq(0)),
-                EditBatch {
-                    edits: &[edit],
-                    cursors_before: &[],
-                    cursors_after: &[],
-                    kind: EditKind::Other,
-                    seals_before: false,
+                Step {
+                    edits: vec![edit],
+                    ..Step::default()
                 },
             )
             .expect("enqueue append");
