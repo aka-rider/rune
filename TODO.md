@@ -352,3 +352,20 @@ Nix on the forge runner in `scripts/ci/setup.sh`, then add `make nix-build` to `
 (`homepage` and `repository` are both `https://github.com/aka-rider/rune`). It is a warning, not an error, so
 `make lint` passes. Fix: drop `homepage` from that manifest, or keep it and drop `repository`, after checking
 that the release tooling (`cargo-dist`, the Homebrew formula) does not read the one that goes.
+
+## Undo: an unseeded hydrate makes one undo wipe a recovered draft
+
+`Document::hydrate` and `swap_in_recovered` (`crates/rune-tui/src/document/mod.rs`) turn a recovered draft into
+one whole-buffer `Other` step when the store hands back no lineage to seed the journal with. An `Other` step is
+its own undo group, so a single undo removes the entire recovered text. A draft that carries its lineage
+(adoption of a dead session's draft) groups like live typing and is not affected. The branch
+`fix/draft-forget-undo-durability` owns the hydrate path; the fix belongs there: seed the journal from the
+recovered lineage instead of collapsing it.
+
+## Undo: saving does not close the undo group
+
+VS Code closes the current undo group when a document is saved, so typing after a save never joins the text
+typed before it. Rune derives groups from the journal steps alone (kind, inserted text, cursor continuity), and
+a save leaves no trace in those steps, so typing before and after a save can share one group. Fix: persist a
+save marker in the journal (a new nullable column in the step row, per the schema rules in the Constitution)
+and make the group classifier start a new group after it. Worth doing only if users notice.
