@@ -75,6 +75,7 @@ fn journal_one_edit(conn: &mut Connection, session_id: SessionId, doc_id: DocId)
             cursors_before: &[],
             cursors_after: &[],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append_edit");
@@ -302,6 +303,7 @@ fn diverged_load_bridge_survives_reaping_the_dead_session_it_inherited_from() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("append_edit");

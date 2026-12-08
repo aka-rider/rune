@@ -187,6 +187,7 @@ fn step(kind: EditKind, before: usize, after: usize) -> Step {
         cursors_before: vec![cursor_at(before)],
         cursors_after: vec![cursor_at(after)],
         kind,
+        seals_before: false,
     }
 }
 

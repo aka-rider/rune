@@ -1,50 +1,35 @@
 use rune_core::buffer::AppliedEdit;
-use rune_core::cursor::Cursor;
-use rune_core::undo::EditKind;
+use rune_core::undo::{EditKind, Step};
 
 use rune_db::EditBatch;
 
 use crate::app::App;
 use crate::db::{LoadIssue, LoadPurpose, PendingOp};
-use crate::document::{DocumentId, Replica, ReplicaStep};
+use crate::document::{DocumentId, Replica};
 
 // While a `Load`/`CreateScratch` op is still in flight (`Binding`), an edit
-// batch is buffered as a `ReplicaStep` rather than dropped, and replayed in
+// batch is buffered as a pending `Step` rather than dropped, and replayed in
 // order once the binding completes: silently dropping a pre-bind edit would
 // break the 1:1 correspondence between local journal positions and durable
 // `events` rows.
-pub fn append_edit(
-    app: &mut App,
-    id: DocumentId,
-    edits: &[AppliedEdit],
-    cursors_before: &[Cursor],
-    cursors_after: &[Cursor],
-    kind: EditKind,
-) {
+pub fn append_edit(app: &mut App, id: DocumentId, step: &Step) {
     if app.db.as_ref().is_none_or(|db| db.degraded) {
         return;
     }
     let Some(doc) = app.doc_mut(id) else { return };
     if let Replica::Binding { pending, .. } = &mut doc.replica {
-        pending.push(ReplicaStep::new(edits, cursors_before, cursors_after, kind));
+        pending.push(step.clone());
         return;
     }
     if !doc.replica.is_bound() {
         return;
     }
-    append_edit_bound(app, id, edits, cursors_before, cursors_after, kind);
+    append_edit_bound(app, id, step);
 }
 
-fn append_edit_bound(
-    app: &mut App,
-    id: DocumentId,
-    edits: &[AppliedEdit],
-    cursors_before: &[Cursor],
-    cursors_after: &[Cursor],
-    kind: EditKind,
-) {
+fn append_edit_bound(app: &mut App, id: DocumentId, step: &Step) {
     flush_pending_rebase(app, id);
-    send_append(app, id, edits, cursors_before, cursors_after, kind);
+    send_append(app, id, step);
 }
 
 // Ops that only read the reconstruction (probe, merge prep) deliberately
@@ -58,24 +43,10 @@ pub(crate) fn flush_pending_rebase(app: &mut App, id: DocumentId) {
     else {
         return;
     };
-    send_append(
-        app,
-        id,
-        &step.edits,
-        &step.cursors_before,
-        &step.cursors_after,
-        step.kind,
-    );
+    send_append(app, id, &step);
 }
 
-fn send_append(
-    app: &mut App,
-    id: DocumentId,
-    edits: &[AppliedEdit],
-    cursors_before: &[Cursor],
-    cursors_after: &[Cursor],
-    kind: EditKind,
-) {
+fn send_append(app: &mut App, id: DocumentId, step: &Step) {
     if app.db.as_ref().is_none_or(|db| db.degraded) {
         return;
     }
@@ -83,7 +54,7 @@ fn send_append(
     let Some(db_id) = doc.doc_db().map(|d| d.db_id) else {
         return;
     };
-    let resolved_edits = resolve_drift(app, id, db_id, edits);
+    let resolved_edits = resolve_drift(app, id, db_id, &step.edits);
     let Some(doc) = app.doc(id) else { return };
     let Some(doc_db) = doc.doc_db() else { return };
     let token = doc_db.token;
@@ -95,9 +66,10 @@ fn send_append(
         &token_origin,
         EditBatch {
             edits: &resolved_edits,
-            cursors_before,
-            cursors_after,
-            kind,
+            cursors_before: &step.cursors_before,
+            cursors_after: &step.cursors_after,
+            kind: step.kind,
+            seals_before: step.seals_before,
         },
     );
     match result {
@@ -199,16 +171,9 @@ pub(crate) fn journal_i64(n: usize) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
-pub(crate) fn replay_pending(app: &mut App, id: DocumentId, pending: Vec<ReplicaStep>) {
+pub(crate) fn replay_pending(app: &mut App, id: DocumentId, pending: Vec<Step>) {
     for step in pending {
-        append_edit_bound(
-            app,
-            id,
-            &step.edits,
-            &step.cursors_before,
-            &step.cursors_after,
-            step.kind,
-        );
+        append_edit_bound(app, id, &step);
     }
 }
 
@@ -277,15 +242,16 @@ fn rebase_move(app: &mut App, id: DocumentId, pre_content: &str) {
         send_append(
             app,
             id,
-            &[AppliedEdit {
-                start: 0,
-                end: pre_content.len(),
-                deleted: pre_content.to_string(),
-                insert: current,
-            }],
-            &[],
-            &[],
-            EditKind::Other,
+            &Step {
+                edits: vec![AppliedEdit {
+                    start: 0,
+                    end: pre_content.len(),
+                    deleted: pre_content.to_string(),
+                    insert: current,
+                }],
+                kind: EditKind::Other,
+                ..Step::default()
+            },
         );
     }
     let Some(doc) = app.doc_mut(id) else { return };

@@ -71,6 +71,7 @@ impl Fixture {
                 cursors_before: before,
                 cursors_after: after,
                 kind: EditKind::Insert,
+                seals_before: false,
             },
         )
         .expect("append");
@@ -448,4 +449,38 @@ fn a_corrupt_event_row_below_the_newest_snapshot_loses_the_history_but_not_the_c
             .content,
         "hiabc"
     );
+}
+
+#[test]
+fn a_sealed_step_reads_back_sealed_and_a_row_without_the_marker_reads_unsealed() {
+    let mut f = fixture("hi");
+    f.conn
+        .execute(
+            "INSERT INTO events(doc_id, session_id, edits, cursors_before, cursors_after, kind, at) \
+             VALUES (?1, ?2, ?3, '[]', '[]', 'Insert', 'x')",
+            params![f.doc, f.session, r#"[{"Start":2,"End":2,"Deleted":"","Insert":"a"}]"#],
+        )
+        .expect("seed a row written before the seal marker existed");
+    let tx = f.conn.transaction().expect("tx");
+    append_edit(
+        &tx,
+        f.session,
+        SystemTime::now(),
+        f.doc,
+        EditBatch {
+            edits: &[insert(3, "b")],
+            cursors_before: &[],
+            cursors_after: &[],
+            kind: EditKind::Insert,
+            seals_before: true,
+        },
+    )
+    .expect("append a sealed step");
+    tx.commit().expect("commit");
+
+    let (lineage, loss) = f.read("hiab");
+
+    assert_eq!(loss, None);
+    let seals: Vec<bool> = lineage.done.iter().map(|s| s.step.seals_before).collect();
+    assert_eq!(seals, [false, true]);
 }

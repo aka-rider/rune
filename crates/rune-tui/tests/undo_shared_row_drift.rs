@@ -134,10 +134,11 @@ fn restart_recovered(mem: &Arc<Mem>, db_path: &Path) -> String {
 }
 
 /// #119: tab A and tab B are two `Document`s bound to the SAME recovery
-/// row. B writes its own edit first, then A writes two edits of its own.
-/// A's own local undo journal counts only A's own edits — position 1 is
-/// "right after my first edit, before my second" — but the writer thread's
-/// `DocUndoState` numbers `AppendEdit`s across BOTH tabs in landing order,
+/// row. B writes its own edit first, then A types a word and then a space
+/// and a word (two undo groups). A's own local undo journal counts only A's
+/// own edits — position 1 is "right after my first group, before my
+/// second" — but the writer thread's `DocUndoState` numbers
+/// `AppendEdit`s across BOTH tabs in landing order,
 /// so A's position-1 resolves to the writer's index 0, which is B's edit,
 /// not A's own first edit. A one-step undo in A must only drop A's own
 /// second edit; it must never resolve to a state that has dropped A's own
@@ -161,11 +162,11 @@ fn undo_in_one_tab_never_resolves_past_its_own_first_edit_when_a_sibling_tab_sha
     workspace::switch_to(&mut app, id_a);
     type_text(&mut app, "\u{3b1}");
     drain_db_ops(&mut app, &bridge);
-    type_text(&mut app, "\u{3c9}");
+    type_text(&mut app, " \u{3c9}");
     drain_db_ops(&mut app, &bridge);
 
-    assert_eq!(app.doc(id_a).unwrap().buffer().content(), "\u{3b1}\u{3c9}");
-    assert_eq!(app.doc(id_a).unwrap().journal.pos(), 2);
+    assert_eq!(app.doc(id_a).unwrap().buffer().content(), "\u{3b1} \u{3c9}");
+    assert_eq!(app.doc(id_a).unwrap().journal.pos(), 3);
 
     rune_tui::commands::edit::undo(&mut app, id_a);
     assert_eq!(

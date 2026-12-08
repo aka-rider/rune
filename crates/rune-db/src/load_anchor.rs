@@ -122,6 +122,7 @@ fn bridge_edit_tx(
             cursors_before: &[],
             cursors_after,
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
 }

@@ -362,10 +362,19 @@ its own undo group, so a single undo removes the entire recovered text. A draft 
 `fix/draft-forget-undo-durability` owns the hydrate path; the fix belongs there: seed the journal from the
 recovered lineage instead of collapsing it.
 
-## Undo: saving does not close the undo group
+## Up or Down after typing jumps to column 0
 
-VS Code closes the current undo group when a document is saved, so typing after a save never joins the text
-typed before it. Rune derives groups from the journal steps alone (kind, inserted text, cursor continuity), and
-a save leaves no trace in those steps, so typing before and after a save can share one group. Fix: persist a
-save marker in the journal (a new nullable column in the step row, per the schema rules in the Constitution)
-and make the group classifier start a new group after it. Worth doing only if users notice.
+Every edit batch that `commit_edits_with_followers` (`crates/rune-tui/src/commands/edit_core.rs`) applies places
+each landed caret with `desired_col: VisualCol(0)`, and no later step recomputes it. Vertical motion reads
+`desired_col` to pick the target column, so typing `X` at the end of a 12-column line and pressing Up lands the
+caret at column 0 of the line above, not at its end. Found while writing `typing_after_a_vertical_move_is_one_group`
+in `crates/rune-tui/tests/undo_groups.rs`. Fix: set `desired_col` from the landed caret's visual column (the same
+wrap-aware conversion `nav.rs` uses) when the batch places the caret.
+
+## Flaky test: `db_ack::rebind_tests::a_load_that_lands_after_its_file_was_renamed_never_binds_the_old_name` hangs
+
+In a full `cargo test -p rune-tui --lib` run the test sometimes never returns: it blocks in `pump_next_load_ack`,
+which waits on `DbBridge::wait_for_bootstrap_event` for a `Load` ack that never arrives. Alone it passes. On
+`feat/undo-groups` before the undo seal work it hung in 2 of 4 full runs, so the cause predates that work. The wait
+has no bound, so a lost ack turns into a hung suite instead of a failure. Fix: find why the `Load` ack for
+`other.md` goes missing when the store degrades mid-test, and give the bootstrap wait a bounded, failing exit.

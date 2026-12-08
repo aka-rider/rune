@@ -40,6 +40,7 @@ fn scratch_with_history_from_a_dead_session_is_recoverable_and_reconstructs() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("append edit");
@@ -85,6 +86,7 @@ fn empty_scratch_is_gc_d_but_the_kept_id_and_history_bearing_rows_survive() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("append edit");
@@ -185,6 +187,7 @@ fn evicted_bound_row_is_neither_offered_nor_gc_d() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("append edit");
@@ -231,6 +234,7 @@ fn reconstruct_scratch_finds_nothing_for_a_still_alive_session() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("append edit");
@@ -277,6 +281,7 @@ fn find_named_scratch_surfaces_a_dead_sessions_named_draft() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("append edit");
@@ -316,6 +321,7 @@ fn find_named_scratch_ignores_a_different_intended_path() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("append edit");
@@ -350,6 +356,7 @@ fn find_named_scratch_lists_a_live_sessions_row_but_reconstruct_refuses_to_steal
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("append edit");
@@ -386,6 +393,7 @@ fn reconstruct_scratch_refuses_an_empty_draft_when_the_candidates_footprint_has_
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("append edit");
@@ -437,6 +445,7 @@ fn forget_scratch_removes_a_row_with_events_and_snapshots_and_its_history() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("append edit");

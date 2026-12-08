@@ -27,6 +27,7 @@ fn edit_at(conn: &mut Connection, session_id: SessionId, doc_id: DocId, at: Syst
             cursors_before: &[],
             cursors_after: &[],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append_edit");

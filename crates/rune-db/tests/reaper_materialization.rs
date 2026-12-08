@@ -75,6 +75,7 @@ fn append(store: &Store, rx: &mpsc::Receiver<DbEvent>, doc_id: DocId, insert: &s
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("enqueue append_edit");

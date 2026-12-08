@@ -94,6 +94,7 @@ fn load_through_inheritance_reports_the_bridge_as_one_undoable_step() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("append_edit");
@@ -201,6 +202,7 @@ fn diverged_load_bridges_the_dead_sessions_own_baseline_not_disk() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("append_edit");

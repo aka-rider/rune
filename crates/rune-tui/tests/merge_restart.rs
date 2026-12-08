@@ -219,6 +219,7 @@ fn journaled_edit_past_the_install_abandons_the_merge_on_restart() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("journal a stray edit past the install");

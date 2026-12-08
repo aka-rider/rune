@@ -119,6 +119,7 @@ fn child_sigkilled_mid_storm_recovers_and_reaper_spares_its_unmaterialized_footp
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("enqueue append");
@@ -368,6 +369,7 @@ fn a_second_processs_real_save_is_a_real_divergence_for_merge_prep() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("enqueue session A's edit");

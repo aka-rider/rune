@@ -126,10 +126,11 @@ proptest! {
                         cursors_before: vec![],
                         cursors_after: vec![],
                         kind: EditKind::Insert,
+                        seals_before: false,
                     });
 
                     let tx = conn.transaction().expect("begin tx");
-                    append_edit(&tx, session_id, now, doc_id, EditBatch { edits: &applied, cursors_before: &[], cursors_after: &[], kind: EditKind::Insert })
+                    append_edit(&tx, session_id, now, doc_id, EditBatch { edits: &applied, cursors_before: &[], cursors_after: &[], kind: EditKind::Insert, seals_before: false })
                         .expect("db append_edit (insert)");
                     tx.commit().expect("commit");
                 }
@@ -152,10 +153,11 @@ proptest! {
                         cursors_before: vec![],
                         cursors_after: vec![],
                         kind: EditKind::DeleteRight,
+                        seals_before: false,
                     });
 
                     let tx = conn.transaction().expect("begin tx");
-                    append_edit(&tx, session_id, now, doc_id, EditBatch { edits: &applied, cursors_before: &[], cursors_after: &[], kind: EditKind::DeleteRight })
+                    append_edit(&tx, session_id, now, doc_id, EditBatch { edits: &applied, cursors_before: &[], cursors_after: &[], kind: EditKind::DeleteRight, seals_before: false })
                     .expect("db append_edit (delete)");
                     tx.commit().expect("commit");
                 }

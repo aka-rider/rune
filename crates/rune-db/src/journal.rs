@@ -54,6 +54,7 @@ pub(crate) struct EditRow {
     pub cursors_before: Vec<Cursor>,
     pub cursors_after: Vec<Cursor>,
     pub kind: EditKind,
+    pub seals_before: bool,
 }
 
 /// Returns the most recent event at or before `session_id`'s current
@@ -205,7 +206,7 @@ pub(crate) fn edits_in_range(
     to_seq: Seq,
 ) -> Result<Vec<EditRow>, Error> {
     let mut stmt = conn.prepare(
-        "SELECT seq, edits, cursors_before, cursors_after, kind FROM events \
+        "SELECT seq, edits, cursors_before, cursors_after, kind, seals_before FROM events \
          WHERE doc_id=?1 AND session_id=?2 AND seq > ?3 AND seq <= ?4 ORDER BY seq ASC",
     )?;
     let rows = stmt.query_map(params![doc_id, session_id, from_seq, to_seq], |r| {
@@ -215,11 +216,12 @@ pub(crate) fn edits_in_range(
             r.get::<_, Option<String>>(2)?,
             r.get::<_, Option<String>>(3)?,
             r.get::<_, Option<String>>(4)?,
+            r.get::<_, Option<bool>>(5)?,
         ))
     })?;
 
     rows.map(|row| {
-        let (seq, edits_json, before_json, after_json, kind_text) = row?;
+        let (seq, edits_json, before_json, after_json, kind_text, seals_before) = row?;
         let edits = edits_from_json(&edits_json)?;
         Ok(EditRow {
             seq,
@@ -227,6 +229,7 @@ pub(crate) fn edits_in_range(
             cursors_before: optional_cursors(before_json)?,
             cursors_after: optional_cursors(after_json)?,
             kind: edit_kind_from_text(kind_text.as_deref()),
+            seals_before: seals_before.unwrap_or(false),
         })
     })
     .collect::<Result<Vec<_>, Error>>()

@@ -106,6 +106,7 @@ fn a_second_bare_launch_never_disables_recovery_for_the_first_sessions_fresh_dra
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("enqueue append_edit");

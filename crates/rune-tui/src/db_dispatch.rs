@@ -69,7 +69,7 @@ pub(crate) fn handle_db_event(app: &mut App, evt: DbEvent, effects: &mut Effects
                 .doc_file_binding(pending.doc)
                 .map(|binding| binding.baseline_epoch);
             if pending.baseline_epoch != current_epoch {
-                let _ = crate::db_enqueue::probe(app, pending.doc);
+                crate::db_enqueue::probe(app, pending.doc);
                 return;
             }
             if let Some(doc) = app.doc_mut(pending.doc) {
@@ -243,7 +243,7 @@ mod tests {
         ));
         app.install_or_join_file_binding(1, None);
 
-        let _ = crate::db_enqueue::probe(&mut app, id);
+        crate::db_enqueue::probe(&mut app, id);
         let op_id = *app
             .db_ops
             .iter()

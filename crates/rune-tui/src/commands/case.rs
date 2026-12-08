@@ -141,7 +141,7 @@ mod tests {
         uppercase(&mut app, id);
 
         assert_eq!(app.doc(id).unwrap().buffer().content(), "HELLO world");
-        let steps = app.doc(id).unwrap().journal.steps();
+        let steps: Vec<_> = app.doc(id).unwrap().journal.steps().collect();
         assert_eq!(
             steps.len(),
             1,

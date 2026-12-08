@@ -110,8 +110,16 @@ fn load_document_inner(
 // materialize-ack handler re-calls this function for every bound document
 // once any of their saves resolves, so each ends up reading the disk fact
 // fresh from the post-save world, exactly once.
-#[must_use]
-pub fn probe(app: &mut App, id: DocumentId) -> bool {
+const PROBE_NOT_SCHEDULED: &str =
+    "disk-sync check couldn't be scheduled for this file \u{2014} switch tabs to retry";
+
+pub fn probe(app: &mut App, id: DocumentId) {
+    if !enqueue_probe(app, id) {
+        crate::messages::warn(app, PROBE_NOT_SCHEDULED);
+    }
+}
+
+fn enqueue_probe(app: &mut App, id: DocumentId) -> bool {
     if app.db.as_ref().is_none_or(|db| db.degraded) {
         return true;
     }
@@ -190,6 +198,8 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::Arc;
 
+    use super::PROBE_NOT_SCHEDULED;
+
     use rune_core::buffer::Buffer;
     use rune_vfs::Mem;
 
@@ -236,8 +246,11 @@ mod tests {
             .expect("doc open")
             .begin_save(version, content);
 
-        assert!(
-            !probe(&mut app, id),
+        probe(&mut app, id);
+
+        assert_eq!(
+            crate::messages::newest_text(&app),
+            Some(PROBE_NOT_SCHEDULED),
             "a deferral that could not be recorded must be reported, not silently dropped"
         );
     }
@@ -272,7 +285,12 @@ mod tests {
             .expect("doc open")
             .begin_save(version, content);
 
-        assert!(probe(&mut app, id));
+        probe(&mut app, id);
+
+        assert_ne!(
+            crate::messages::newest_text(&app),
+            Some(PROBE_NOT_SCHEDULED)
+        );
         assert!(
             app.file_binding(1)
                 .expect("binding installed")

@@ -6,7 +6,7 @@ pub(crate) mod sync;
 mod tests;
 
 pub use crate::read_only::ReadOnly;
-pub(crate) use replica::{Replica, ReplicaStep};
+pub(crate) use replica::Replica;
 pub(crate) use save_state::PublishParams;
 pub use save_state::{SaveCapture, SavePhase, SaveTicket};
 use save_state::{SaveState, SaveTicketMint};
@@ -153,6 +153,7 @@ impl Document {
     }
 
     pub fn begin_save(&mut self, version: u64, content: Arc<str>) -> SaveTicket {
+        self.journal.seal();
         let ticket = self.next_save_ticket.mint();
         self.save.begin_direct(ticket, version, content);
         ticket
@@ -169,6 +170,7 @@ impl Document {
         params: PublishParams,
         prep_op: u64,
     ) -> SaveTicket {
+        self.journal.seal();
         let ticket = self.next_save_ticket.mint();
         self.save
             .begin_prepare(ticket, version, content, params, prep_op);
@@ -241,6 +243,11 @@ impl Document {
     }
 
     pub fn set_cursors(&mut self, cursors: CursorSet) {
+        self.seat_cursors(cursors);
+        self.journal.seal();
+    }
+
+    fn seat_cursors(&mut self, cursors: CursorSet) {
         let buffer = &self.buffer;
         self.cursors = cursors.map(|c| buffer.outside_crlf_pair(c));
     }
@@ -251,7 +258,7 @@ impl Document {
 
     pub fn install(&mut self, buffer: Buffer, cursors: CursorSet) {
         self.buffer = buffer;
-        self.set_cursors(cursors);
+        self.seat_cursors(cursors);
     }
 
     pub fn pending_save_version(&self) -> Option<u64> {
@@ -296,6 +303,7 @@ impl Document {
             }
         };
         self.journal = journal;
+        self.journal.seal();
         hydration
     }
 
@@ -345,6 +353,7 @@ impl Document {
             cursors_before,
             cursors_after: self.cursors.all().to_vec(),
             kind: EditKind::Other,
+            seals_before: false,
         })
     }
 

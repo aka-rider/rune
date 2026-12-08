@@ -232,3 +232,22 @@ fn groups_are_identical_after_a_restart() {
     assert_eq!(run.content(), "base");
     run.assert_nothing_to_undo();
 }
+
+#[test]
+fn typing_after_an_undo_stays_its_own_group_after_a_restart() {
+    let mut run = Run::first_launch("restart-undo-seal", b"base");
+    run.type_at_end("foo bar");
+    run.undo();
+    assert_eq!(run.content(), "basefoo");
+    assert!(run.session.type_("x").is_none());
+    run.settle();
+    assert_eq!(run.content(), "basefoox");
+
+    let mut run = run.restart();
+    assert_eq!(run.content(), "basefoox");
+
+    run.undo();
+    assert_eq!(run.content(), "basefoo");
+    run.undo();
+    assert_eq!(run.content(), "base");
+}

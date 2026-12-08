@@ -1,7 +1,7 @@
 use crate::undo::{EditKind, Step};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum OpType {
+enum OpType {
     #[default]
     Other,
     DeletingLeft,
@@ -9,6 +9,12 @@ pub(crate) enum OpType {
     TypingOther,
     TypingFirstSpace,
     TypingConsecutiveSpace,
+}
+
+#[derive(PartialEq, Eq)]
+enum OpClass {
+    Space,
+    Op(OpType),
 }
 
 impl OpType {
@@ -19,15 +25,8 @@ impl OpType {
         )
     }
 
-    fn is_space(self) -> bool {
-        matches!(
-            self,
-            OpType::TypingFirstSpace | OpType::TypingConsecutiveSpace
-        )
-    }
-
     fn typing_space_after(prev: OpType) -> OpType {
-        if prev.is_space() {
+        if prev.class() == OpClass::Space {
             OpType::TypingConsecutiveSpace
         } else {
             OpType::TypingFirstSpace
@@ -41,23 +40,22 @@ impl OpType {
         if prev == OpType::TypingFirstSpace {
             return false;
         }
-        prev.normalized() != next.normalized()
+        prev.class() != next.class()
     }
 
-    fn normalized(self) -> OpType {
-        if self.is_space() {
-            OpType::TypingFirstSpace
-        } else {
-            self
+    fn class(self) -> OpClass {
+        match self {
+            OpType::TypingFirstSpace | OpType::TypingConsecutiveSpace => OpClass::Space,
+            op => OpClass::Op(op),
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Mark {
-    pub op: OpType,
-    pub starts_group: bool,
-    pub closes_group: bool,
+struct Mark {
+    op: OpType,
+    starts_group: bool,
+    ends_group_after: bool,
 }
 
 impl Mark {
@@ -65,7 +63,7 @@ impl Mark {
         Mark {
             op,
             starts_group: false,
-            closes_group: false,
+            ends_group_after: false,
         }
     }
 
@@ -73,7 +71,7 @@ impl Mark {
         Mark {
             op,
             starts_group: true,
-            closes_group: false,
+            ends_group_after: false,
         }
     }
 
@@ -81,27 +79,48 @@ impl Mark {
         Mark {
             op: OpType::Other,
             starts_group: true,
-            closes_group: true,
+            ends_group_after: true,
         }
     }
 }
 
-pub(crate) fn classify(prev: Option<(&Step, Mark)>, step: &Step) -> Mark {
-    let Some((prev_step, prev_mark)) = prev else {
-        return Mark {
-            starts_group: true,
-            ..classify_content(OpType::Other, step)
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Entry {
+    step: Step,
+    mark: Mark,
+}
+
+impl Entry {
+    pub(crate) fn after(prev: Option<&Entry>, step: Step) -> Entry {
+        let mark = match prev {
+            None => Mark {
+                starts_group: true,
+                ..classify(OpType::Other, &step)
+            },
+            Some(prev) => {
+                let content = classify(prev.mark.op, &step);
+                let forced = step.seals_before
+                    || prev.mark.ends_group_after
+                    || step.cursors_before != prev.step.cursors_after;
+                Mark {
+                    starts_group: content.starts_group || forced,
+                    ..content
+                }
+            }
         };
-    };
-    let content = classify_content(prev_mark.op, step);
-    let discontinuous = step.cursors_before != prev_step.cursors_after;
-    Mark {
-        starts_group: content.starts_group || prev_mark.closes_group || discontinuous,
-        ..content
+        Entry { step, mark }
+    }
+
+    pub(crate) fn step(&self) -> &Step {
+        &self.step
+    }
+
+    pub(crate) fn starts_group(&self) -> bool {
+        self.mark.starts_group
     }
 }
 
-fn classify_content(prev_op: OpType, step: &Step) -> Mark {
+fn classify(prev_op: OpType, step: &Step) -> Mark {
     match step.kind {
         EditKind::Insert => match single_inserted_char(step) {
             Some('\n') | None => Mark::starting(OpType::TypingOther),
@@ -116,6 +135,8 @@ fn classify_content(prev_op: OpType, step: &Step) -> Mark {
         }
         EditKind::DeleteLeft
         | EditKind::DeleteRight
+        | EditKind::DeleteWordLeft
+        | EditKind::DeleteWordRight
         | EditKind::Paste
         | EditKind::Cut
         | EditKind::StripTrailingWhitespace
@@ -127,7 +148,7 @@ fn typing(prev_op: OpType, op: OpType) -> Mark {
     Mark {
         op,
         starts_group: OpType::should_push_between(prev_op, op),
-        closes_group: false,
+        ends_group_after: false,
     }
 }
 
@@ -170,3 +191,7 @@ fn one_char(text: &str) -> Option<char> {
 #[cfg(test)]
 #[path = "undo_group_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "undo_group_journal_tests.rs"]
+mod journal_tests;

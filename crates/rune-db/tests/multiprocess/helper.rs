@@ -82,6 +82,7 @@ pub(crate) fn append_storm() {
                     cursors_before: &[],
                     cursors_after: &[],
                     kind: EditKind::Other,
+                    seals_before: false,
                 },
             )
             .expect("enqueue append");
@@ -133,6 +134,7 @@ pub(crate) fn append_storm_checkpoint() {
                     cursors_before: &[],
                     cursors_after: &[],
                     kind: EditKind::Other,
+                    seals_before: false,
                 },
             )
             .expect("enqueue append");

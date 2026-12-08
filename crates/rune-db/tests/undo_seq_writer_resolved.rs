@@ -93,6 +93,7 @@ fn undo_then_append_with_in_flight_style_interleaving_matches_the_buffer() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("enqueue append alpha");
@@ -112,6 +113,7 @@ fn undo_then_append_with_in_flight_style_interleaving_matches_the_buffer() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("enqueue append beta");
@@ -126,6 +128,7 @@ fn undo_then_append_with_in_flight_style_interleaving_matches_the_buffer() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("enqueue append gamma");
@@ -154,6 +157,7 @@ fn undo_then_append_with_in_flight_style_interleaving_matches_the_buffer() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("enqueue append delta");
@@ -227,6 +231,7 @@ fn edit_after_undo_then_redo_keeps_the_document_recoverable() {
                     cursors_before: &[],
                     cursors_after: &[],
                     kind: EditKind::Other,
+                    seals_before: false,
                 },
             )
             .expect("enqueue append")

@@ -113,6 +113,7 @@ fn append_edit_op_runs_through_the_writer_and_echoes_seq() {
                 kind: EditKind::Other,
                 token: crate::ids::BindingToken::next(),
                 token_origin: TokenOrigin::at(Seq(0)),
+                seals_before: false,
             },
         })
         .expect("enqueue AppendEdit");

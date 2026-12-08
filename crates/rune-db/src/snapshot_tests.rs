@@ -66,6 +66,7 @@ fn recover_surfaces_a_journal_row_with_colliding_applied_starts_as_replay_failed
             cursors_before: &[],
             cursors_after: &[],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append_edit");
@@ -94,6 +95,7 @@ fn recover_with_no_snapshot_replays_from_empty() {
             cursors_before: &[],
             cursors_after: &[],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append_edit");
@@ -120,6 +122,7 @@ fn recover_uses_newest_anchor_at_or_before_target_and_replays_the_rest() {
             cursors_before: &[],
             cursors_after: &[],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append_edit 1");
@@ -144,6 +147,7 @@ fn recover_uses_newest_anchor_at_or_before_target_and_replays_the_rest() {
             cursors_before: &[],
             cursors_after: &[],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append_edit 2");
@@ -170,6 +174,7 @@ fn recover_respects_current_seq_after_undo() {
             cursors_before: &[],
             cursors_after: &[],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append a");
@@ -183,6 +188,7 @@ fn recover_respects_current_seq_after_undo() {
             cursors_before: &[],
             cursors_after: &[],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append b");
@@ -217,6 +223,7 @@ fn recover_restores_the_caret_the_last_replayed_row_journaled() {
             cursors_before: &[cursor_at(0)],
             cursors_after: &[cursor_at(5)],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append hello");
@@ -230,6 +237,7 @@ fn recover_restores_the_caret_the_last_replayed_row_journaled() {
             cursors_before: &[cursor_at(5)],
             cursors_after: &[cursor_at(1)],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append X");
@@ -257,6 +265,7 @@ fn recover_stops_at_the_undone_positions_own_caret() {
             cursors_before: &[cursor_at(0)],
             cursors_after: &[cursor_at(1)],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append a");
@@ -270,6 +279,7 @@ fn recover_stops_at_the_undone_positions_own_caret() {
             cursors_before: &[cursor_at(1)],
             cursors_after: &[cursor_at(2)],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append b");
@@ -304,6 +314,7 @@ fn an_empty_replay_range_reports_no_journaled_caret() {
             cursors_before: &[cursor_at(0)],
             cursors_after: &[cursor_at(8)],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append_edit");
@@ -333,6 +344,7 @@ fn an_empty_cursors_payload_reports_no_journaled_caret() {
             cursors_before: &[],
             cursors_after: &[],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append_edit");
@@ -361,6 +373,7 @@ fn a_null_cursors_column_reports_no_journaled_caret() {
             cursors_before: &[cursor_at(0)],
             cursors_after: &[cursor_at(10)],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append_edit");
@@ -441,6 +454,7 @@ fn recovery_reconstructs_the_same_edit_kind_sequence_the_live_session_pushed() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: *kind,
+                seals_before: false,
             },
         )
         .expect("append");
@@ -476,6 +490,7 @@ fn an_undo_position_below_every_snapshot_recovers_the_newest_content_not_an_empt
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("append");

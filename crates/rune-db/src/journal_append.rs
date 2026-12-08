@@ -25,6 +25,7 @@ pub struct EditBatch<'a> {
     pub cursors_before: &'a [Cursor],
     pub cursors_after: &'a [Cursor],
     pub kind: EditKind,
+    pub seals_before: bool,
 }
 
 /// Records an edit event in the durable journal for `doc_id`, tagged with
@@ -48,6 +49,7 @@ pub fn append_edit(
         cursors_before,
         cursors_after,
         kind,
+        seals_before,
     } = batch;
     if edits.is_empty() {
         return Ok(Seq(0));
@@ -92,8 +94,8 @@ pub fn append_edit(
     let after_json = cursors_to_json(cursors_after)?;
 
     let new_seq: i64 = tx.query_row(
-        "INSERT INTO events(doc_id, session_id, edits, cursors_before, cursors_after, kind, at) \
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING seq",
+        "INSERT INTO events(doc_id, session_id, edits, cursors_before, cursors_after, kind, seals_before, at) \
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING seq",
         params![
             doc_id,
             session_id,
@@ -101,6 +103,7 @@ pub fn append_edit(
             before_json,
             after_json,
             edit_kind_to_text(kind),
+            seals_before,
             now_str
         ],
         |r| r.get(0),
@@ -132,6 +135,7 @@ mod tests {
             cursors_before: &[],
             cursors_after: &[],
             kind: EditKind::Other,
+            seals_before: false,
         }
     }
 

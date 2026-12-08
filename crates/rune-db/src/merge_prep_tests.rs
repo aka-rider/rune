@@ -120,6 +120,7 @@ fn merge_prep_on_a_diverged_document_returns_both_sides_bytes() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("append_edit");
@@ -232,6 +233,7 @@ fn merge_prep_reports_unstable_when_disk_keeps_disagreeing_with_itself() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("append_edit");

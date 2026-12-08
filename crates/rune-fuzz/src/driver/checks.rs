@@ -248,11 +248,7 @@ pub(super) fn drive_end_of_session_checks(
 }
 
 fn undone_group_violation(state: &State, pos_after: usize, pos_before: usize) -> Option<Violation> {
-    let undone = state
-        .app
-        .active_doc()
-        .journal
-        .steps()
-        .get(pos_after..pos_before)?;
-    invariant::undo_group(undone)
+    let steps: Vec<rune_core::undo::Step> =
+        state.app.active_doc().journal.steps().cloned().collect();
+    invariant::undo_group(steps.get(pos_after..pos_before)?)
 }

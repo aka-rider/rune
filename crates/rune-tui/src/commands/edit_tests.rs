@@ -1,7 +1,7 @@
 use super::*;
 use crate::commands::test_support::selecting;
 use rune_core::coords::{BufferOffset, VisualCol};
-use rune_core::cursor::CursorSpec;
+use rune_core::cursor::{CursorSet, CursorSpec};
 use rune_vfs::Mem;
 use std::sync::Arc;
 

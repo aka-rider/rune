@@ -255,12 +255,7 @@ pub fn switch_to(app: &mut App, id: DocumentId) {
     if let Some(idx) = app.documents.order().iter().position(|&t| t == id) {
         app.tabs.nav.cursor = idx;
     }
-    if !crate::db_enqueue::probe(app, id) {
-        crate::messages::warn(
-            app,
-            "disk-sync check couldn't be scheduled for this file \u{2014} try switching tabs again",
-        );
-    }
+    crate::db_enqueue::probe(app, id);
 }
 
 pub fn select_tab(app: &mut App, idx: usize) -> bool {

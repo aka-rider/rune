@@ -36,7 +36,7 @@ pub struct DocDb {
     /// `FileBinding::shared_content` to detect drift a SIBLING binding (or
     /// an external reload this binding never saw) introduced.
     pub(crate) synced_content: String,
-    pub(crate) pending_rebase: Option<crate::document::ReplicaStep>,
+    pub(crate) pending_rebase: Option<rune_core::undo::Step>,
 }
 
 impl DocDb {

@@ -43,6 +43,7 @@ impl Store {
             cursors_before: batch.cursors_before.to_vec(),
             cursors_after: batch.cursors_after.to_vec(),
             kind: batch.kind,
+            seals_before: batch.seals_before,
             token,
             token_origin: token_origin.clone(),
         })

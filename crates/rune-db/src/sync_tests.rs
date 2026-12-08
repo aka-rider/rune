@@ -71,6 +71,7 @@ fn type_text(tx: &Transaction<'_>, session_id: SessionId, doc_id: DocId, text: &
             cursors_before: &[],
             cursors_after: &[],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append_edit")

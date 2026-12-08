@@ -260,6 +260,7 @@ fn fold(window: Window, position: Seq, shown: &str) -> Option<Replay> {
                 cursors_before,
                 cursors_after,
                 kind: row.kind,
+                seals_before: row.seals_before,
             },
         });
         if i + 1 == done_count {

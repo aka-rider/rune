@@ -213,6 +213,7 @@ fn execute_op(
             cursors_before,
             cursors_after,
             kind,
+            seals_before,
             token,
             token_origin,
         } => exec::append_edit(
@@ -226,6 +227,7 @@ fn execute_op(
                 cursors_before,
                 cursors_after,
                 kind,
+                seals_before,
                 token,
                 token_origin,
             },

@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
+use std::path::Path;
 use std::sync::Arc;
 
 use rune_core::buffer::{AppliedEdit, Buffer};
@@ -22,6 +23,10 @@ const ALT: Mods = Mods {
 };
 const SHIFT: Mods = Mods {
     shift: true,
+    ..Mods::NONE
+};
+const SUP: Mods = Mods {
+    sup: true,
     ..Mods::NONE
 };
 const ALT_SUP: Mods = Mods {
@@ -179,13 +184,33 @@ fn multi_cursor_typing_groups_like_single_cursor() {
 }
 
 #[test]
-fn held_ctrl_z_undoes_one_group_per_event() {
+fn every_press_over_a_long_mixed_history_removes_exactly_one_group() {
     let mut app = app_with("");
-    type_str(&mut app, "alpha beta gamma");
-    assert_undo_sequence(&mut app, &["alpha beta", "alpha", ""]);
+    type_str(&mut app, "one two");
+    press(&mut app, KeyCode::Enter, Mods::NONE);
+    send(&mut app, Msg::Paste("PQ".to_string()));
+    press_n(&mut app, 2, KeyCode::Backspace, Mods::NONE);
+    type_str(&mut app, "x");
+    press(&mut app, KeyCode::Backspace, ALT);
+    assert_eq!(content(&app), "one two\n");
+
+    assert_undo_sequence(
+        &mut app,
+        &[
+            "one two\nx",
+            "one two\n",
+            "one two\nPQ",
+            "one two\n",
+            "one two",
+            "one",
+            "",
+        ],
+    );
     undo(&mut app);
-    assert_eq!(content(&app), "");
-    assert_eq!(pos(&app), 0);
+    assert_eq!(
+        rune_tui::messages::newest_text(&app),
+        Some("nothing to undo")
+    );
 }
 
 #[test]
@@ -253,13 +278,8 @@ fn undo_on_an_empty_journal_changes_nothing() {
     );
 }
 
-#[test]
-fn merge_active_consumes_exactly_one_step_per_press() {
-    let mut app = app_with("");
-    type_str(&mut app, "hello");
+fn activate_merge(app: &mut App) {
     let id = app.active;
-    assert_eq!(app.doc(id).unwrap().journal.undo_group_len(), 5);
-
     app.merge = MergeState::Active {
         doc: id,
         session: rune_tui::merge::MergeSession {
@@ -270,6 +290,16 @@ fn merge_active_consumes_exactly_one_step_per_press() {
             install_pos: 0,
         },
     };
+}
+
+#[test]
+fn merge_active_consumes_exactly_one_step_per_press() {
+    let mut app = app_with("");
+    type_str(&mut app, "hello");
+    let id = app.active;
+    assert_eq!(app.doc(id).unwrap().journal.undo_group_len(), 5);
+
+    activate_merge(&mut app);
 
     edit::undo(&mut app, id);
     assert_eq!(pos(&app), 4);
@@ -278,7 +308,23 @@ fn merge_active_consumes_exactly_one_step_per_press() {
 }
 
 #[test]
-fn a_mid_run_apply_failure_leaves_the_durable_position_at_the_step_actually_reached() {
+fn undo_from_the_middle_of_a_group_lands_on_its_start_and_redo_on_its_end() {
+    let mut app = app_with("");
+    type_str(&mut app, "hello");
+    let id = app.active;
+    activate_merge(&mut app);
+    edit::undo(&mut app, id);
+    assert_eq!((content(&app).as_str(), pos(&app)), ("hell", 4));
+    app.merge = MergeState::Inactive;
+
+    undo(&mut app);
+    assert_eq!((content(&app).as_str(), pos(&app)), ("", 0));
+    redo(&mut app);
+    assert_eq!((content(&app).as_str(), pos(&app)), ("hello", 5));
+}
+
+#[test]
+fn a_mid_run_apply_failure_stops_the_journal_at_the_step_actually_reached() {
     let mut app = app_with("abZ9");
     let id = app.active;
 
@@ -293,6 +339,7 @@ fn a_mid_run_apply_failure_leaves_the_durable_position_at_the_step_actually_reac
         cursors_before: cursors.clone(),
         cursors_after: cursors.clone(),
         kind: EditKind::Insert,
+        seals_before: false,
     };
     {
         let doc = app.doc_mut(id).unwrap();
@@ -315,7 +362,7 @@ fn a_mid_run_apply_failure_leaves_the_durable_position_at_the_step_actually_reac
     assert_eq!(
         pos(&app),
         1,
-        "the journal position (mirrored to the durable store) must sit at \
+        "the journal position must sit at \
          the step actually reached, not the full planned count and not the \
          pre-press position"
     );
@@ -328,12 +375,58 @@ fn a_mid_run_apply_failure_leaves_the_durable_position_at_the_step_actually_reac
 }
 
 #[test]
-fn typing_after_vertical_navigation_is_still_one_group() {
+fn typing_after_a_vertical_move_is_one_group() {
     let mut app = app_with("first line\nsecond line");
+    type_str(&mut app, "X");
+    let after_x = content(&app);
     press(&mut app, KeyCode::Up, Mods::NONE);
-    press(&mut app, KeyCode::Down, Mods::NONE);
-    press(&mut app, KeyCode::Left, Mods::NONE);
     type_str(&mut app, "abc");
-    assert_eq!(content(&app).len(), "first line\nsecond line".len() + 3);
-    assert_undo_sequence(&mut app, &["first line\nsecond line"]);
+    assert_undo_sequence(&mut app, &[&after_x, "first line\nsecond line"]);
+}
+
+#[test]
+fn typing_after_an_undo_starts_a_new_group() {
+    let mut app = app_with("");
+    type_str(&mut app, "foo bar");
+    undo(&mut app);
+    type_str(&mut app, "x");
+    assert_eq!(content(&app), "foox");
+    assert_undo_sequence(&mut app, &["foo", ""]);
+}
+
+#[test]
+fn a_cursor_move_that_returns_to_the_same_spot_still_splits_groups() {
+    let mut app = app_with("");
+    type_str(&mut app, "ab");
+    press(&mut app, KeyCode::Enter, Mods::NONE);
+    let at_line_start = app.active_doc().cursors().primary();
+    press(&mut app, KeyCode::Left, Mods::NONE);
+    press(&mut app, KeyCode::Right, Mods::NONE);
+    assert_eq!(app.active_doc().cursors().primary(), at_line_start);
+    type_str(&mut app, "c");
+    assert_undo_sequence(&mut app, &["ab\n", "ab", ""]);
+}
+
+#[test]
+fn saving_closes_the_group() {
+    let vfs = Arc::new(Mem::new());
+    let path = rune_tui::resolved::ResolvedPath::resolve(vfs.as_ref(), Path::new("/doc.md"))
+        .expect("the launch path resolves");
+    let mut app = App::new(Buffer::new(""), Some(path), vfs, None);
+    app.active_doc_mut().viewport.set_size(80, 23);
+    type_str(&mut app, "foo");
+    press(&mut app, KeyCode::Char('s'), SUP);
+    type_str(&mut app, "bar");
+    assert_eq!(content(&app), "foobar");
+    assert_undo_sequence(&mut app, &["foo", ""]);
+}
+
+#[test]
+fn deleting_a_one_letter_word_is_its_own_group() {
+    let mut app = app_with("");
+    type_str(&mut app, "abc d");
+    press(&mut app, KeyCode::Backspace, ALT);
+    press(&mut app, KeyCode::Backspace, Mods::NONE);
+    assert_eq!(content(&app), "abc");
+    assert_undo_sequence(&mut app, &["abc ", "abc d"]);
 }

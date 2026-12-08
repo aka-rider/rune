@@ -70,6 +70,7 @@ fn replace_at_start(
             cursors_before: &[],
             cursors_after: &[],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append_edit");

@@ -49,6 +49,7 @@ fn dead_session_that_typed(
                     cursors_before: &[],
                     cursors_after: &[],
                     kind: EditKind::Other,
+                    seals_before: false,
                 },
             )
             .expect("enqueue append");

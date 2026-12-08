@@ -141,6 +141,7 @@ fn probe_after_resolve_adopt_with_unchanged_disk_is_not_diverged() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("append_edit");
@@ -276,6 +277,7 @@ fn probe_auto_adopts_when_disk_hash_equals_journal_head() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("append_edit");

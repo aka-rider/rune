@@ -125,6 +125,7 @@ fn same_session_reopen_with_unsaved_edits_stays_diverged() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("append_edit");

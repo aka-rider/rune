@@ -71,6 +71,7 @@ fn type_text(tx: &Transaction<'_>, session_id: SessionId, doc_id: DocId, text: &
             cursors_before: &[],
             cursors_after: &[],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append_edit")
@@ -254,6 +255,7 @@ fn untitled_nonempty_buffer_with_no_disk_fact_is_buffer_ahead() {
             cursors_before: &[],
             cursors_after: &[],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append_edit");
@@ -337,6 +339,7 @@ fn seed_resolve_at_head(
             cursors_before: &[],
             cursors_after: &[],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append_edit");
@@ -415,6 +418,7 @@ fn edit_after_resolve_still_classifies_buffer_ahead() {
             cursors_before: &[],
             cursors_after: &[],
             kind: EditKind::Other,
+            seals_before: false,
         },
     )
     .expect("append_edit after resolve");

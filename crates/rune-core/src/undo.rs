@@ -3,7 +3,9 @@
 
 use crate::buffer::{AppliedEdit, Buffer, BufferError, Edit, SortedEdits, duplicate_applied_start};
 use crate::cursor::Cursor;
-use crate::undo_group::{Mark, classify};
+use std::ops::Range;
+
+use crate::undo_group::Entry;
 
 /// Merge every pair of adjacent/overlapping edits where the EARLIER edit
 /// is a PURE DELETE (`insert` empty) into one covering their union,
@@ -222,6 +224,8 @@ pub enum EditKind {
     Insert,
     DeleteLeft,
     DeleteRight,
+    DeleteWordLeft,
+    DeleteWordRight,
     Paste,
     Cut,
     StripTrailingWhitespace,
@@ -237,6 +241,7 @@ pub struct Step {
     pub cursors_before: Vec<Cursor>,
     pub cursors_after: Vec<Cursor>,
     pub kind: EditKind,
+    pub seals_before: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -253,9 +258,9 @@ impl JournalCommit {
 /// same peek-then-commit shape, not a new one).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Journal {
-    steps: Vec<Step>,
-    marks: Vec<Mark>,
+    entries: Vec<Entry>,
     pos: usize,
+    sealed: bool,
 }
 
 impl Journal {
@@ -275,67 +280,101 @@ impl Journal {
 
     /// Record a new step, discarding any redo tail past the current
     /// position.
-    pub fn push(&mut self, step: Step) {
-        self.steps.truncate(self.pos);
-        self.marks.truncate(self.pos);
-        self.append(step);
-        self.pos = self.steps.len();
+    pub fn push(&mut self, mut step: Step) -> &Step {
+        self.entries.truncate(self.pos);
+        step.seals_before |= std::mem::take(&mut self.sealed);
+        self.pos += 1;
+        self.append(step).step()
     }
 
-    fn append(&mut self, step: Step) {
-        let prev = self.steps.last().zip(self.marks.last().copied());
-        self.marks.push(classify(prev, &step));
-        self.steps.push(step);
+    pub fn seal(&mut self) {
+        self.sealed = true;
+    }
+
+    fn append(&mut self, step: Step) -> &Entry {
+        let entry = Entry::after(self.entries.last(), step);
+        self.entries.push_mut(entry)
     }
 
     pub fn undo_group_len(&self) -> usize {
-        let done = self.marks.get(..self.pos).unwrap_or_default();
-        match done.iter().rposition(|m| m.starts_group) {
-            Some(start) => self.pos - start,
-            None => done.len(),
+        match self.pos.checked_sub(1) {
+            Some(newest_done) => self.pos - self.group_around(newest_done).start,
+            None => 0,
         }
     }
 
     pub fn redo_group_len(&self) -> usize {
-        let Some(after_first) = self.marks.get(self.pos + 1..) else {
-            return 0;
-        };
-        1 + after_first.iter().take_while(|m| !m.starts_group).count()
+        if self.pos < self.entries.len() {
+            self.group_around(self.pos).end - self.pos
+        } else {
+            0
+        }
+    }
+
+    fn group_around(&self, step: usize) -> Range<usize> {
+        let joined_before = self
+            .entries
+            .iter()
+            .take(step + 1)
+            .skip(1)
+            .rev()
+            .take_while(|e| !e.starts_group())
+            .count();
+        let joined_after = self
+            .entries
+            .iter()
+            .skip(step + 1)
+            .take_while(|e| !e.starts_group())
+            .count();
+        step - joined_before..step + 1 + joined_after
+    }
+
+    pub fn undo_steps(&self, count: usize) -> impl Iterator<Item = (&Step, JournalCommit)> {
+        self.entries
+            .iter()
+            .enumerate()
+            .take(self.pos)
+            .skip(self.pos.saturating_sub(count))
+            .rev()
+            .map(|(i, e)| (e.step(), JournalCommit(i)))
+    }
+
+    pub fn redo_steps(&self, count: usize) -> impl Iterator<Item = (&Step, JournalCommit)> {
+        self.entries
+            .iter()
+            .enumerate()
+            .skip(self.pos)
+            .take(count)
+            .map(|(i, e)| (e.step(), JournalCommit(i + 1)))
     }
 
     pub fn undo_peek(&self) -> Option<(&Step, JournalCommit)> {
-        if self.pos == 0 {
-            return None;
-        }
-        let new_pos = self.pos - 1;
-        self.steps
-            .get(new_pos)
-            .map(|step| (step, JournalCommit(new_pos)))
+        self.undo_steps(1).next()
     }
 
     pub fn redo_peek(&self) -> Option<(&Step, JournalCommit)> {
-        let step = self.steps.get(self.pos)?;
-        Some((step, JournalCommit(self.pos + 1)))
+        self.redo_steps(1).next()
     }
 
     pub fn commit(&mut self, token: JournalCommit) {
         self.pos = token.0;
+        self.sealed = true;
     }
 
     pub fn pos(&self) -> usize {
         self.pos
     }
 
-    pub fn steps(&self) -> &[Step] {
-        &self.steps
+    pub fn steps(&self) -> impl DoubleEndedIterator<Item = &Step> + ExactSizeIterator {
+        self.entries.iter().map(Entry::step)
     }
 
     pub fn len(&self) -> usize {
-        self.steps.len()
+        self.entries.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.steps.is_empty()
+        self.entries.is_empty()
     }
 }
 

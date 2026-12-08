@@ -303,6 +303,7 @@ fn one_step_journal() -> Journal {
             cursors_before: Vec::new(),
             cursors_after: Vec::new(),
             kind: EditKind::Other,
+            seals_before: false,
         }],
         Vec::new(),
     )

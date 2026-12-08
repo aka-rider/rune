@@ -1,5 +1,5 @@
-use rune_core::buffer::{AppliedEdit, Buffer, Edit};
-use rune_core::cursor::{Cursor, CursorId, CursorSet};
+use rune_core::buffer::{Buffer, Edit};
+use rune_core::cursor::{Cursor, CursorId};
 use rune_core::undo::EditKind;
 
 use crate::app::App;
@@ -7,9 +7,7 @@ use crate::commands::edit_core::commit_edit_batch;
 use crate::commands::edit_newline::{self, SmartBackspace};
 use crate::commands::nav;
 use crate::commands::nav_line;
-use crate::db_enqueue as db;
-use crate::document::{DocumentId, ReadOnly};
-use crate::messages;
+use crate::document::DocumentId;
 
 pub(crate) fn per_cursor_selection_edits(
     app: &mut App,
@@ -69,6 +67,7 @@ pub fn insert_char(app: &mut App, id: DocumentId, ch: char) {
     insert_text(app, id, ch.encode_utf8(&mut buf), EditKind::Insert);
 }
 
+pub use crate::commands::undo_walk::{redo, undo};
 pub use edit_newline::newline;
 
 pub(crate) fn delete_selection_or_line(app: &mut App, id: DocumentId) {
@@ -126,7 +125,7 @@ pub fn delete_word_left(app: &mut App, id: DocumentId) {
     per_cursor_selection_edits(
         app,
         id,
-        EditKind::DeleteLeft,
+        EditKind::DeleteWordLeft,
         |_i, _c, _buf| String::new(),
         |buf, c| {
             if c.position.get() == 0 {
@@ -145,7 +144,7 @@ pub fn delete_word_right(app: &mut App, id: DocumentId) {
     per_cursor_selection_edits(
         app,
         id,
-        EditKind::DeleteRight,
+        EditKind::DeleteWordRight,
         |_i, _c, _buf| String::new(),
         |buf, c| {
             if c.position.get() >= buf.len() {
@@ -158,144 +157,6 @@ pub fn delete_word_right(app: &mut App, id: DocumentId) {
             }
         },
     );
-}
-
-fn merge_active_on(app: &App, id: DocumentId) -> bool {
-    matches!(&app.merge, crate::merge::MergeState::Active { doc, .. } if *doc == id)
-}
-
-pub fn undo(app: &mut App, id: DocumentId) {
-    let Some(read_only) = app.doc(id).map(|doc| doc.read_only) else {
-        return;
-    };
-    if read_only == ReadOnly::Reading {
-        app.refuse_if_read_only(read_only);
-        return;
-    }
-
-    if app
-        .doc(id)
-        .is_some_and(|doc| doc.journal.undo_peek().is_none())
-    {
-        messages::warn(app, "nothing to undo");
-        return;
-    }
-
-    let count = if merge_active_on(app, id) {
-        1
-    } else {
-        app.doc(id).map_or(0, |doc| doc.journal.undo_group_len())
-    };
-
-    let pre_content = app
-        .doc(id)
-        .map_or_default(|doc| doc.buffer().content().to_string());
-    let mut reached = None;
-    for _ in 0..count {
-        let Some(doc) = app.doc(id) else { break };
-        let Some((step, token)) = doc.journal.undo_peek() else {
-            break;
-        };
-        let edits: Vec<AppliedEdit> = step.edits.clone();
-        let cursors_before: Vec<Cursor> = step.cursors_before.clone();
-        let deltas = crate::merge::ranges::inverse_deltas(&edits);
-
-        match rune_core::undo::apply_inverse(doc.buffer(), &edits) {
-            Ok(new_buf) => {
-                let target = token.target();
-                let Some(doc) = app.doc_mut(id) else { break };
-                doc.install(new_buf, CursorSet::new_from(&cursors_before));
-                doc.journal.commit(token);
-                reached = Some(target);
-                for ae in &edits {
-                    app.nav_history
-                        .shift(id, ae.start, ae.insert.len(), ae.deleted.len());
-                }
-                resync_after_journal_jump(app, id, &deltas);
-            }
-            Err(e) => {
-                messages::error(app, format!("undo failed: {e}"));
-                break;
-            }
-        }
-    }
-
-    if let Some(target) = reached {
-        db::move_undo_pos(app, id, target, &pre_content);
-    }
-}
-
-pub fn redo(app: &mut App, id: DocumentId) {
-    let Some(read_only) = app.doc(id).map(|doc| doc.read_only) else {
-        return;
-    };
-    if read_only == ReadOnly::Reading {
-        app.refuse_if_read_only(read_only);
-        return;
-    }
-
-    if app
-        .doc(id)
-        .is_some_and(|doc| doc.journal.redo_peek().is_none())
-    {
-        messages::warn(app, "nothing to redo");
-        return;
-    }
-
-    let count = if merge_active_on(app, id) {
-        1
-    } else {
-        app.doc(id).map_or(0, |doc| doc.journal.redo_group_len())
-    };
-
-    let pre_content = app
-        .doc(id)
-        .map_or_default(|doc| doc.buffer().content().to_string());
-    let mut reached = None;
-    for _ in 0..count {
-        let Some(doc) = app.doc(id) else { break };
-        let Some((step, token)) = doc.journal.redo_peek() else {
-            break;
-        };
-        let edits: Vec<AppliedEdit> = step.edits.clone();
-        let cursors_after: Vec<Cursor> = step.cursors_after.clone();
-        let deltas = crate::merge::ranges::forward_deltas(&edits);
-
-        match rune_core::undo::reapply(doc.buffer(), &edits) {
-            Ok(new_buf) => {
-                let target = token.target();
-                let Some(doc) = app.doc_mut(id) else { break };
-                doc.install(new_buf, CursorSet::new_from(&cursors_after));
-                doc.journal.commit(token);
-                reached = Some(target);
-                for ae in edits.iter().rev() {
-                    app.nav_history
-                        .shift(id, ae.start, ae.deleted.len(), ae.insert.len());
-                }
-                resync_after_journal_jump(app, id, &deltas);
-            }
-            Err(e) => {
-                messages::error(app, format!("redo failed: {e}"));
-                break;
-            }
-        }
-    }
-
-    if let Some(target) = reached {
-        db::move_undo_pos(app, id, target, &pre_content);
-    }
-}
-
-fn resync_after_journal_jump(
-    app: &mut App,
-    id: DocumentId,
-    deltas: &[crate::merge::ranges::Delta],
-) {
-    if merge_active_on(app, id) {
-        crate::merge::ranges::rederive_after_jump(app, id, deltas);
-    } else {
-        let _ = crate::db_enqueue::probe(app, id);
-    }
 }
 
 #[cfg(test)]

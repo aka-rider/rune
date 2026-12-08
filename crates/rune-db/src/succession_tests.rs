@@ -76,6 +76,7 @@ impl World {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Insert,
+                seals_before: false,
             },
         )
         .expect("append_edit");
@@ -267,6 +268,7 @@ fn an_unreplayable_dead_lineage_falls_back_to_inheriting_the_draft_and_says_its_
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("append_edit");

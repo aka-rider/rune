@@ -43,6 +43,7 @@ pub(crate) struct AppendEditArgs {
     pub(crate) cursors_before: Vec<Cursor>,
     pub(crate) cursors_after: Vec<Cursor>,
     pub(crate) kind: EditKind,
+    pub(crate) seals_before: bool,
     pub(crate) token: BindingToken,
     pub(crate) token_origin: TokenOrigin,
 }
@@ -63,6 +64,7 @@ pub(crate) fn append_edit(
                 cursors_before: &args.cursors_before,
                 cursors_after: &args.cursors_after,
                 kind: args.kind,
+                seals_before: args.seals_before,
             },
         )
     })?;

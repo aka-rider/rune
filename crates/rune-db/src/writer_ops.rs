@@ -92,6 +92,7 @@ pub(crate) enum OpKind {
         cursors_before: Vec<Cursor>,
         cursors_after: Vec<Cursor>,
         kind: EditKind,
+        seals_before: bool,
         token: BindingToken,
         token_origin: TokenOrigin,
     },

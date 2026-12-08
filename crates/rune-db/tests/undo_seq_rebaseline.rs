@@ -105,6 +105,7 @@ fn type_at_end(
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("enqueue append");

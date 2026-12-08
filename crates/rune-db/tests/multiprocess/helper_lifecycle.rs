@@ -49,6 +49,7 @@ pub(crate) fn gc_editor() {
                     cursors_before: &[],
                     cursors_after: &[],
                     kind: EditKind::Other,
+                    seals_before: false,
                 },
             )
             .expect("enqueue append a");
@@ -83,6 +84,7 @@ pub(crate) fn gc_editor() {
                     cursors_before: &[],
                     cursors_after: &[],
                     kind: EditKind::Other,
+                    seals_before: false,
                 },
             )
             .expect("enqueue append b");
@@ -135,6 +137,7 @@ pub(crate) fn edit_and_die() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("enqueue append");
@@ -221,6 +224,7 @@ pub(crate) fn save_and_die() {
                 cursors_before: &[],
                 cursors_after: &[],
                 kind: EditKind::Other,
+                seals_before: false,
             },
         )
         .expect("enqueue append");

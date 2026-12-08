@@ -1,9 +1,9 @@
 use crate::app::App;
 use crate::db::{DocDb, LoadIssue, LoadPurpose, PublishMode};
-use crate::document::{DocumentId, Replica, ReplicaStep};
+use crate::document::{DocumentId, Replica};
 use crate::messages;
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::EditKind;
+use rune_core::undo::{EditKind, Step};
 #[cfg(test)]
 use rune_db::BlobHash;
 use rune_db::LoadResult;
@@ -139,7 +139,7 @@ fn install_doc_db(
     id: DocumentId,
     load_result: &LoadResult,
     mode: BindMode,
-) -> Vec<ReplicaStep> {
+) -> Vec<Step> {
     let mut doc_db = DocDb::new(
         load_result.doc_id.0,
         PublishMode::OverwriteExisting,
@@ -170,7 +170,7 @@ impl BindMode {
 struct PriorBinding {
     db_id: i64,
     last_known_seq: rune_db::Seq,
-    pending_rebase: Option<ReplicaStep>,
+    pending_rebase: Option<Step>,
     token: rune_db::BindingToken,
     token_origin: rune_db::TokenOrigin,
     undo_offset: i64,
@@ -226,7 +226,7 @@ fn bind_document_row(
     mut doc_db: DocDb,
     row_content: &str,
     mode: BindMode,
-) -> Vec<ReplicaStep> {
+) -> Vec<Step> {
     let new_db_id = doc_db.db_id;
     app.set_shared_content(new_db_id, row_content);
     let Some(doc) = app.doc_mut(id) else {
@@ -283,17 +283,16 @@ fn bind_document_row(
             };
             let mut bridged = 0;
             if base != row_content {
-                doc_db.pending_rebase = Some(ReplicaStep::new(
-                    &[AppliedEdit {
+                doc_db.pending_rebase = Some(Step {
+                    edits: vec![AppliedEdit {
                         start: 0,
                         end: row_content.len(),
                         deleted: row_content.to_string(),
                         insert: base,
                     }],
-                    &[],
-                    &[],
-                    EditKind::Other,
-                ));
+                    kind: EditKind::Other,
+                    ..Step::default()
+                });
                 doc_db.undo_floor = 1;
                 bridged = 1;
             }
