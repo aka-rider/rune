@@ -5,11 +5,7 @@ use crate::app::App;
 
 use super::{Effects, Msg};
 
-pub(crate) fn join_save_handles(
-    app: &mut App,
-    rx: &Receiver<Msg>,
-    handles: &mut Vec<JoinHandle<()>>,
-) {
+pub fn join_save_handles(app: &mut App, rx: &Receiver<Msg>, handles: &mut Vec<JoinHandle<()>>) {
     while !handles.is_empty() {
         settle_pending_replies(app, rx);
         let (finished, still_running): (Vec<_>, Vec<_>) = std::mem::take(handles)
@@ -24,6 +20,46 @@ pub(crate) fn join_save_handles(
         }
     }
     settle_pending_replies(app, rx);
+    settle_journals(app, rx);
+}
+
+// A journal write queued before the quit can still fail after the run loop
+// stopped listening, and only its reply says which documents now lag. So:
+// hear every in-flight journal reply, queue the whole-content bridge for each
+// lagging document, hear those replies too, and name whatever is still behind
+// together with why the last write failed.
+fn settle_journals(app: &mut App, rx: &Receiver<Msg>) {
+    await_journal_replies(app, rx);
+    crate::db_enqueue::heal_journals_for_exit(app);
+    let heal_failures = await_journal_replies(app, rx);
+    for id in crate::db_enqueue::documents_with_lagging_journal(app) {
+        let name = app
+            .doc(id)
+            .map_or_default(|doc| doc.file_name().to_string());
+        crate::messages::error(
+            app,
+            format!(
+                "{name}: recovery could not record your last change ({}); the next launch may restore older text",
+                heal_failures.join("; ")
+            ),
+        );
+    }
+}
+
+fn await_journal_replies(app: &mut App, rx: &Receiver<Msg>) -> Vec<String> {
+    let mut effects = Effects::default();
+    let mut failures = Vec::new();
+    while app.db_ops.values().any(|op| op.write_token.is_some()) {
+        let Ok(msg) = rx.recv() else {
+            failures.push("the store stopped replying".to_string());
+            break;
+        };
+        if let Msg::Db(rune_db::DbEvent::Err { error, .. }) = &msg {
+            failures.push(error.message.clone());
+        }
+        apply_reply(app, msg, &mut effects);
+    }
+    failures
 }
 
 pub(crate) fn report_unseen_errors(app: &App, posts_on_screen: u64) {
@@ -35,42 +71,46 @@ pub(crate) fn report_unseen_errors(app: &App, posts_on_screen: u64) {
 pub(crate) fn settle_pending_replies(app: &mut App, rx: &Receiver<Msg>) {
     let mut effects = Effects::default();
     while let Ok(msg) = rx.try_recv() {
-        match msg {
-            Msg::MaterializeVfsDone {
-                id,
-                ticket,
-                db_id,
-                seq,
-                content,
-                outcome,
-            } => {
-                crate::materialize_ack::handle_materialize_vfs_done(
-                    app, id, ticket, db_id, seq, &content, outcome,
-                );
-            }
-            Msg::SaveDone {
-                id,
-                ticket,
-                version,
-                result,
-                detail,
-            } => {
-                crate::materialize_ack::handle_save_done(app, id, ticket, version, result, detail);
-            }
-            Msg::RenameDone { generation, result } => {
-                crate::rename::handle_rename_done(app, generation, result, &mut effects);
-            }
-            Msg::TrashDone {
-                generation,
-                path,
-                result,
-            } => {
-                crate::trash::handle_trash_done(app, generation, &path, result, &mut effects);
-            }
-            Msg::Db(evt) => crate::db_dispatch::handle_db_event(app, evt, &mut effects),
-            Msg::Posted { severity, text } => crate::messages::post(app, severity, text),
-            _ => {}
+        apply_reply(app, msg, &mut effects);
+    }
+}
+
+fn apply_reply(app: &mut App, msg: Msg, effects: &mut Effects) {
+    match msg {
+        Msg::MaterializeVfsDone {
+            id,
+            ticket,
+            db_id,
+            seq,
+            content,
+            outcome,
+        } => {
+            crate::materialize_ack::handle_materialize_vfs_done(
+                app, id, ticket, db_id, seq, &content, outcome,
+            );
         }
+        Msg::SaveDone {
+            id,
+            ticket,
+            version,
+            result,
+            detail,
+        } => {
+            crate::materialize_ack::handle_save_done(app, id, ticket, version, result, detail);
+        }
+        Msg::RenameDone { generation, result } => {
+            crate::rename::handle_rename_done(app, generation, result, effects);
+        }
+        Msg::TrashDone {
+            generation,
+            path,
+            result,
+        } => {
+            crate::trash::handle_trash_done(app, generation, &path, result, effects);
+        }
+        Msg::Db(evt) => crate::db_dispatch::handle_db_event(app, evt, effects),
+        Msg::Posted { severity, text } => crate::messages::post(app, severity, text),
+        _ => {}
     }
 }
 
@@ -291,6 +331,51 @@ mod tests {
             crate::messages::newest_text(&app),
             Some("save failed: disk full"),
             "a SaveDone(Err) drained at shutdown must still be reported, not discarded"
+        );
+    }
+
+    #[test]
+    fn a_write_failure_that_lands_during_shutdown_is_healed_before_the_store_drains() {
+        let mem = Arc::new(Mem::new());
+        mem.save_atomic(Path::new("/doc.md"), b"hello")
+            .expect("seed doc.md");
+        let vfs: Arc<dyn Vfs + Send + Sync> = Arc::clone(&mem) as Arc<dyn Vfs + Send + Sync>;
+        let bridge = DbBridge::bootstrap();
+        let clock: rune_db::ClockFn = Arc::new(std::time::SystemTime::now);
+        let store = rune_db::Store::open_in_memory(clock, Arc::clone(&vfs), bridge.on_event())
+            .expect("open store");
+        let db = Db::new(store, Arc::clone(&bridge), false);
+        let mut app = App::new(Buffer::new(""), None, vfs, Some(db));
+        let id = workspace::open_path(&mut app, Path::new("/doc.md")).expect("open doc.md");
+        let mut effects = Effects::default();
+        drain_db_ops(&mut app, &bridge, &mut effects);
+        let token = app
+            .doc(id)
+            .and_then(crate::document::Document::doc_db)
+            .expect("doc is bound")
+            .token;
+        let failed_op = u64::MAX - 1;
+        app.db_ops
+            .insert(failed_op, crate::db::PendingOp::append(id, token));
+        let (tx, rx) = mpsc::channel();
+        bridge.attach(tx.clone());
+        tx.send(Msg::Db(rune_db::DbEvent::Err {
+            id: failed_op,
+            error: rune_db::DbFailure::new(rune_db::FailureKind::Busy, "database is locked"),
+        }))
+        .expect("park the event in the channel");
+
+        join_save_handles(&mut app, &rx, &mut Vec::new());
+
+        assert!(
+            app.db_ops.is_empty(),
+            "every journal reply, the resync's included, is heard before the store drains"
+        );
+        assert!(
+            app.doc(id)
+                .and_then(crate::document::Document::doc_db)
+                .is_some_and(|doc_db| doc_db.journal == crate::db::JournalSync::InSync),
+            "the resync landed, so the journal no longer lags the buffer"
         );
     }
 

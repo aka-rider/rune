@@ -220,6 +220,9 @@ pub(crate) fn after_update(
     frame_width_before: u16,
     effects: &mut Effects,
 ) {
+    if app.should_quit {
+        crate::db_enqueue::heal_journals_for_exit(app);
+    }
     crate::find::project_replace::settle(app, effects);
     crate::rename_create::settle_awaiting_bind(app, effects);
     crate::find::scope::reconcile_history(app, effects);

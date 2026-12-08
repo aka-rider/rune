@@ -162,6 +162,7 @@ impl Launch {
     }
 
     pub(super) fn hangup_reporting_store_errors(&mut self) -> Vec<String> {
+        let posts_on_screen = rune_tui::messages::posts(self.app());
         let mut effects = std::mem::take(&mut self.effects);
         update(self.app(), Msg::Quit, &mut effects);
         self.effects = effects;
@@ -169,7 +170,20 @@ impl Launch {
             self.app().should_quit && self.app().guard.is_none(),
             "a hangup must end the session without asking anything"
         );
-        let errors = self.app().shutdown_store();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let app = self.app();
+        app.db
+            .as_ref()
+            .expect("the store is open")
+            .bridge
+            .attach(tx);
+        rune_tui::runtime::join_save_handles(app, &rx, &mut Vec::new());
+        let mut errors: Vec<String> = rune_tui::messages::errors_since(app, posts_on_screen)
+            .into_iter()
+            .map(String::from)
+            .collect();
+        drop(rx);
+        errors.extend(app.shutdown_store());
         self.app = None;
         errors
     }
@@ -230,9 +244,13 @@ pub(super) struct Fault {
 
 impl Fault {
     pub(super) fn inject(db_path: &Path, table: &str, op: &str) -> Fault {
+        Fault::inject_when(db_path, table, op, "1")
+    }
+
+    pub(super) fn inject_when(db_path: &Path, table: &str, op: &str, condition: &str) -> Fault {
         let conn = rune_db::open_raw_connection_at_path_for_test(db_path).expect("open db file");
         conn.execute_batch(&format!(
-            "CREATE TRIGGER rune_test_fault BEFORE {op} ON {table} \
+            "CREATE TRIGGER rune_test_fault BEFORE {op} ON {table} WHEN {condition} \
              BEGIN SELECT RAISE(ABORT, 'injected'); END"
         ))
         .expect("create the fault trigger");

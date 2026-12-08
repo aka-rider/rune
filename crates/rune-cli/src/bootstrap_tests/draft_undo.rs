@@ -96,3 +96,22 @@ fn an_undo_whose_pointer_write_fails_does_not_resurrect_the_undone_edit_after_re
 
     assert_eq!(run.active_text(), on_screen);
 }
+
+#[test]
+fn a_failed_write_heals_before_quit_so_relaunch_shows_the_text_on_screen() {
+    let home = ScratchHome::new("failed-write-heals-at-quit");
+    let mut run = notes_launch(&home.0);
+    run.caret_to_end();
+    run.type_text(" one");
+    run.type_text(" two");
+    {
+        let _fault = Fault::inject(&run.db_path(), "session_documents", "INSERT");
+        run.undo();
+    }
+    let on_screen = run.active_text();
+    assert_eq!(on_screen, "hello one");
+
+    run.relaunch();
+
+    assert_eq!(run.active_text(), on_screen);
+}

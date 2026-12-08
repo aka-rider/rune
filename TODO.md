@@ -402,13 +402,6 @@ PROPTEST_CASES=512 cargo test -p rune-fuzz --test human_session -- --ignored --e
 That path skips the nextest profiles in `.config/nextest.toml`, including the `ci` profile's timeout. Fix: add
 `cargo-nextest` to `devbox.json`, or have the Makefile fail with a clear message when it is missing.
 
-## A failed recovery write waits for the next edit to heal
-
-After a failed journal write (busy, constraint, queue full), the journal lags the buffer until the user's next edit
-or save sends the whole-content bridge (`db_enqueue::catch_up`). If the user quits first, the next launch recovers the
-older text the journal still holds, for example an edit they had already undone. The user is told once when the write
-fails, but nothing retries on its own. Fix: run `catch_up` and wait for its ack on the quit path.
-
 ## Enqueue failures of save, rename and merge ops still disable recovery for every document
 
 `db_failure::enqueue_failed` judges journal, snapshot, load, probe and draft ops by failure kind. The enqueue sites in

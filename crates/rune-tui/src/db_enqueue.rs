@@ -53,6 +53,24 @@ pub(crate) fn catch_up(app: &mut App, id: DocumentId) -> CaughtUp {
     CaughtUp::Level
 }
 
+pub(crate) fn documents_with_lagging_journal(app: &App) -> Vec<DocumentId> {
+    app.documents
+        .keys()
+        .copied()
+        .filter(|&id| {
+            app.doc(id)
+                .and_then(crate::document::Document::doc_db)
+                .is_some_and(|doc_db| doc_db.journal == JournalSync::NeedsBridge)
+        })
+        .collect()
+}
+
+pub(crate) fn heal_journals_for_exit(app: &mut App) {
+    for id in documents_with_lagging_journal(app) {
+        catch_up(app, id);
+    }
+}
+
 pub(crate) fn flush_pending_rebase(app: &mut App, id: DocumentId) {
     let Some(step) = app
         .doc_mut(id)
