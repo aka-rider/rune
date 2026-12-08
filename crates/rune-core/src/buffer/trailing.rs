@@ -27,14 +27,12 @@ pub fn trailing_whitespace_edits(content: &str) -> Vec<Edit> {
 }
 
 fn line_content_end(content: &str, line_start: usize, newline: Option<usize>) -> usize {
-    let Some(at) = newline else {
-        return content.len();
-    };
-    let before = at.saturating_sub(1);
-    if at > line_start && content.as_bytes().get(before) == Some(&CARRIAGE_RETURN) {
+    let end = newline.unwrap_or(content.len());
+    let before = end.saturating_sub(1);
+    if end > line_start && content.as_bytes().get(before) == Some(&CARRIAGE_RETURN) {
         before
     } else {
-        at
+        end
     }
 }
 
@@ -124,6 +122,13 @@ mod tests {
     #[test]
     fn a_final_line_without_a_terminator_is_stripped_too() {
         assert_eq!(stripped("a\nb  "), "a\nb");
+    }
+
+    #[test]
+    fn a_carriage_return_ending_the_document_is_a_terminator_the_strip_keeps() {
+        assert_eq!(stripped("a\nb  \r"), "a\nb\r");
+        assert!(trailing_whitespace_edits("a\nb\r").is_empty());
+        assert!(trailing_whitespace_edits("\r").is_empty());
     }
 
     #[test]

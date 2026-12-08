@@ -1,0 +1,6 @@
+content 
+key char:f --c-
+key escape ----
+type # 
+clip \r
+key char:s ---u
