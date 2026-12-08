@@ -121,7 +121,7 @@ mod tests {
         let id = app.active;
         app.doc_mut(id)
             .unwrap()
-            .set_cursors(CursorSet::new(cursor_offset.min(content.len())));
+            .move_cursors_closing_undo_group(CursorSet::new(cursor_offset.min(content.len())));
         app.doc_mut(id).unwrap().viewport.set_size(80, 23);
         app
     }

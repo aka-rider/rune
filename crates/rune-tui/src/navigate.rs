@@ -71,7 +71,7 @@ fn follow_same_doc(app: &mut App, anchor: &Anchor) {
         return;
     };
     let doc = app.active_doc_mut();
-    doc.set_cursors(CursorSet::new(offset));
+    doc.move_cursors_closing_undo_group(CursorSet::new(offset));
     doc.viewport.mode = ScrollMode::EnsureVisible;
 }
 
@@ -103,7 +103,7 @@ pub(crate) fn land_anchor(app: &mut App, id: DocumentId, anchor: &Anchor) {
     let Some(doc) = app.doc_mut(id) else {
         return;
     };
-    doc.set_cursors(CursorSet::new(offset));
+    doc.move_cursors_closing_undo_group(CursorSet::new(offset));
     doc.viewport.mode = ScrollMode::EnsureVisible;
 }
 

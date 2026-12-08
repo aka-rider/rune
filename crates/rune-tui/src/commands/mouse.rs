@@ -266,7 +266,7 @@ fn handle_left_down(app: &mut App, input: MouseInput, col: u16, row: u16, effect
         // ⌘+click is unavailable here: the SGR mouse protocol encodes only
         // shift/alt/ctrl, never Super.
         let doc = app.active_doc_mut();
-        doc.set_cursors(CursorSet::new_from_specs(&[CursorSpec {
+        doc.move_cursors_closing_undo_group(CursorSet::new_from_specs(&[CursorSpec {
             position: BufferOffset(offset),
             anchor: BufferOffset(offset),
             desired_col: VisualCol(desired_col),
@@ -281,7 +281,7 @@ fn handle_left_down(app: &mut App, input: MouseInput, col: u16, row: u16, effect
 
     if input.alt {
         let doc = app.active_doc_mut();
-        doc.set_cursors(doc.cursors().add(CursorSpec {
+        doc.move_cursors_closing_undo_group(doc.cursors().add(CursorSpec {
             position: BufferOffset(offset),
             anchor: BufferOffset(offset),
             desired_col: VisualCol(desired_col),
@@ -302,7 +302,7 @@ fn handle_left_down(app: &mut App, input: MouseInput, col: u16, row: u16, effect
             desired_col: VisualCol(desired_col),
             id,
         };
-        doc.set_cursors(CursorSet::new_from(&[extended]));
+        doc.move_cursors_closing_undo_group(CursorSet::new_from(&[extended]));
         app.pointer.drag = Some(Drag::Text {
             anchor: anchor.get(),
             pane: Pane::Editor,
@@ -337,7 +337,7 @@ fn handle_diff_left_click(
         return;
     };
     let offset = line_offset(doc.buffer(), target_line);
-    doc.set_cursors(CursorSet::new(offset));
+    doc.move_cursors_closing_undo_group(CursorSet::new(offset));
     nav_scroll::scroll_to_byte_offset(doc, offset);
 }
 
@@ -357,7 +357,7 @@ pub(crate) fn select_range(doc: &mut Document, start: usize, end: usize) {
         desired_col: VisualCol(0),
         id,
     };
-    doc.set_cursors(CursorSet::new_from(&[selected]));
+    doc.move_cursors_closing_undo_group(CursorSet::new_from(&[selected]));
 }
 
 pub(crate) fn place_click_cursor(
@@ -368,7 +368,7 @@ pub(crate) fn place_click_cursor(
 ) -> bool {
     match count {
         1 => {
-            doc.set_cursors(CursorSet::new_from_specs(&[CursorSpec {
+            doc.move_cursors_closing_undo_group(CursorSet::new_from_specs(&[CursorSpec {
                 position: BufferOffset(offset),
                 anchor: BufferOffset(offset),
                 desired_col: VisualCol(desired_col),
@@ -401,7 +401,7 @@ pub(crate) fn extend_drag_cursor(
         desired_col: VisualCol(desired_col),
         id,
     };
-    doc.set_cursors(CursorSet::new_from(&[extended]));
+    doc.move_cursors_closing_undo_group(CursorSet::new_from(&[extended]));
 }
 
 fn handle_left_drag(app: &mut App, anchor: usize, input: MouseInput) {

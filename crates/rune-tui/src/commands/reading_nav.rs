@@ -21,7 +21,7 @@ fn pin_caret_to_first_visible_line(doc: &mut Document) {
     );
     let buffer_point = view.syntax.syntax_to_buffer(syntax_point);
     let offset = doc.buffer().caret_offset(buffer_point);
-    doc.set_cursors(CursorSet::new(offset));
+    doc.move_cursors_closing_undo_group(CursorSet::new(offset));
 }
 
 pub fn intercept(app: &mut App, command: Command) -> bool {
@@ -140,6 +140,6 @@ fn focus_link(app: &mut App, step: LinkStep) {
 
     let doc = app.active_doc_mut();
     doc.reading_link_focus = Some(site);
-    doc.set_cursors(CursorSet::new(site.start));
+    doc.move_cursors_closing_undo_group(CursorSet::new(site.start));
     doc.viewport.mode = ScrollMode::EnsureVisible;
 }

@@ -239,7 +239,7 @@ pub(crate) fn move_cursors(
         .iter()
         .map(|&c| step(&view, doc.buffer(), c, extend))
         .collect();
-    doc.set_cursors(CursorSet::new_from(&new_cursors));
+    doc.move_cursors_closing_undo_group(CursorSet::new_from(&new_cursors));
 }
 
 pub fn char_left(doc: &mut Document, extend: Extend) {
@@ -297,7 +297,7 @@ pub fn select_all(doc: &mut Document) {
     c.position = BufferOffset(doc.buffer().len());
     c.anchor = BufferOffset(0);
     c.desired_col = VisualCol(0);
-    doc.set_cursors(CursorSet::new_from(&[c]));
+    doc.move_cursors_closing_undo_group(CursorSet::new_from(&[c]));
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -309,12 +309,12 @@ pub enum EscapeOutcome {
 pub fn escape(doc: &mut Document) -> EscapeOutcome {
     if doc.cursors().is_multi() {
         let primary = doc.cursors().primary();
-        doc.set_cursors(doc.cursors().collapse_to(primary));
+        doc.move_cursors_closing_undo_group(doc.cursors().collapse_to(primary));
         return EscapeOutcome::Collapsed;
     }
     let primary = doc.cursors().primary();
     if primary.has_selection() {
-        doc.set_cursors(CursorSet::new_from(&[primary.collapse_to_position()]));
+        doc.move_cursors_closing_undo_group(CursorSet::new_from(&[primary.collapse_to_position()]));
         return EscapeOutcome::Collapsed;
     }
     EscapeOutcome::Unconsumed
@@ -380,7 +380,7 @@ mod tests {
 
     fn doc_with(content: &str, anchor: usize, position: usize) -> Document {
         let mut doc = Document::new(Buffer::new(content));
-        doc.set_cursors(CursorSet::new_from(&[Cursor {
+        doc.move_cursors_closing_undo_group(CursorSet::new_from(&[Cursor {
             position: BufferOffset(position),
             anchor: BufferOffset(anchor),
             desired_col: VisualCol(0),

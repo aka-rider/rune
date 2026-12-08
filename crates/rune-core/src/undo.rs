@@ -1,7 +1,9 @@
 //! In-memory undo journal. The durable store persists every step and hands
 //! the replayable lineage back on load, which `Journal::from_parts` installs.
 
-use crate::buffer::{AppliedEdit, Buffer, BufferError, Edit, SortedEdits, duplicate_applied_start};
+use crate::buffer::{
+    AppliedEdit, Buffer, BufferError, Edit, SortedEdits, duplicate_applied_start, edit_delta,
+};
 use crate::cursor::Cursor;
 use std::ops::Range;
 
@@ -113,6 +115,48 @@ pub fn apply_inverse(buf: &Buffer, edits: &[AppliedEdit]) -> Result<Buffer, Buff
     let inverse = inverse_edits(edits)?;
     let (new_buf, _) = buf.apply_edits(&inverse)?;
     Ok(new_buf)
+}
+
+pub fn apply_inverse_in_place(buf: &mut Buffer, edits: &[AppliedEdit]) -> Result<(), BufferError> {
+    buf.apply_edits_in_place(&inverse_edits(edits)?)
+}
+
+pub fn reapply_in_place(buf: &mut Buffer, edits: &[AppliedEdit]) -> Result<(), BufferError> {
+    buf.apply_edits_in_place(&forward_edits(edits)?)
+}
+
+fn forward_edits(edits: &[AppliedEdit]) -> Result<SortedEdits, BufferError> {
+    if let Some(start) = duplicate_applied_start(edits) {
+        return Err(BufferError::DuplicateEditStart { start });
+    }
+    let mut ascending: Vec<&AppliedEdit> = edits.iter().collect();
+    ascending.sort_by_key(|e| e.start);
+    let mut shift: isize = 0;
+    let mut forward = Vec::with_capacity(ascending.len());
+    for e in ascending {
+        let out_of_bounds = BufferError::OutOfBounds {
+            start: e.start,
+            end: usize::MAX,
+            len: usize::MAX,
+        };
+        let start = shift
+            .checked_neg()
+            .and_then(|back| e.start.checked_add_signed(back))
+            .ok_or(out_of_bounds.clone())?;
+        let end = start
+            .checked_add(e.deleted.len())
+            .ok_or(out_of_bounds.clone())?;
+        shift = shift
+            .checked_add(edit_delta(e.deleted.len(), e.insert.len()))
+            .ok_or(out_of_bounds)?;
+        forward.push(Edit {
+            start,
+            end,
+            insert: e.insert.clone(),
+        });
+    }
+    forward.reverse();
+    SortedEdits::validate(forward)
 }
 
 /// `reapply`'s own single-edit application boundary — [`SortedEdits::validate`]
@@ -381,3 +425,7 @@ impl Journal {
 #[cfg(test)]
 #[path = "undo_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "undo_in_place_tests.rs"]
+mod in_place_tests;

@@ -62,7 +62,7 @@ fn read_requested(effects: &Effects) -> bool {
 
 fn place_origin(app: &mut App, offset: usize, scroll: usize) {
     let doc = app.active_doc_mut();
-    doc.set_cursors(CursorSet::new(offset));
+    doc.move_cursors_closing_undo_group(CursorSet::new(offset));
     doc.viewport.scroll_row = DisplayRow(scroll);
     doc.viewport.mode = ScrollMode::Independent;
     app.sync_view();

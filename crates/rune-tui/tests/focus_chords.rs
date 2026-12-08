@@ -28,7 +28,7 @@ fn app_for(content: &str) -> App {
     // Caret at the END of the seeded content — every test types onto the
     // tail, mirroring how a user would arrive there.
     app.active_doc_mut()
-        .set_cursors(CursorSet::new(content.len()));
+        .move_cursors_closing_undo_group(CursorSet::new(content.len()));
     app.active_doc_mut().viewport.set_size(80, 23);
     app.sync_view();
     app
@@ -55,7 +55,8 @@ fn app_with_file() -> App {
         vfs,
         None,
     );
-    app.active_doc_mut().set_cursors(CursorSet::new(5));
+    app.active_doc_mut()
+        .move_cursors_closing_undo_group(CursorSet::new(5));
     app.active_doc_mut().viewport.set_size(80, 23);
     app.frame = Some(rune_tui::app::FrameSize::new(100, 30));
     app.sync_view();
@@ -224,7 +225,7 @@ fn cmd_x_is_still_cut_never_a_focus_chord() {
     let id = app.active;
     app.doc_mut(id)
         .unwrap()
-        .set_cursors(CursorSet::new(0).map(|c| Cursor {
+        .move_cursors_closing_undo_group(CursorSet::new(0).map(|c| Cursor {
             anchor: BufferOffset(0),
             position: BufferOffset(5),
             ..c
@@ -245,7 +246,7 @@ fn escape_with_multiple_cursors_collapses_and_stays_in_the_editor() {
     let id = app.active;
     app.doc_mut(id)
         .unwrap()
-        .set_cursors(CursorSet::new_from_positions(&[0, 6]));
+        .move_cursors_closing_undo_group(CursorSet::new_from_positions(&[0, 6]));
 
     press(&mut app, KeyCode::Escape, NONE);
 
@@ -262,7 +263,7 @@ fn escape_with_a_selection_collapses_and_stays_in_the_editor() {
     let id = app.active;
     app.doc_mut(id)
         .unwrap()
-        .set_cursors(CursorSet::new(0).map(|c| Cursor {
+        .move_cursors_closing_undo_group(CursorSet::new(0).map(|c| Cursor {
             anchor: BufferOffset(0),
             position: BufferOffset(5),
             ..c

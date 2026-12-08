@@ -40,7 +40,7 @@ fn app_with(content: &str) -> App {
     let id = app.active;
     app.doc_mut(id)
         .unwrap()
-        .set_cursors(CursorSet::new(content.len()));
+        .move_cursors_closing_undo_group(CursorSet::new(content.len()));
     app.doc_mut(id).unwrap().viewport.set_size(80, 23);
     app
 }
@@ -175,7 +175,9 @@ fn word_delete_is_one_group() {
 fn multi_cursor_typing_groups_like_single_cursor() {
     let mut app = app_with("x\nx");
     let id = app.active;
-    app.doc_mut(id).unwrap().set_cursors(CursorSet::new(0));
+    app.doc_mut(id)
+        .unwrap()
+        .move_cursors_closing_undo_group(CursorSet::new(0));
     press(&mut app, KeyCode::Down, ALT_SUP);
     assert_eq!(app.active_doc().cursors().all().len(), 2);
     type_str(&mut app, "foo bar");
@@ -315,7 +317,11 @@ fn undo_from_the_middle_of_a_group_lands_on_its_start_and_redo_on_its_end() {
     activate_merge(&mut app);
     edit::undo(&mut app, id);
     assert_eq!((content(&app).as_str(), pos(&app)), ("hell", 4));
-    app.merge = MergeState::Inactive;
+    press(&mut app, KeyCode::Char('m'), CTRL);
+    assert!(
+        matches!(app.merge, MergeState::Inactive),
+        "^M closes the merge"
+    );
 
     undo(&mut app);
     assert_eq!((content(&app).as_str(), pos(&app)), ("", 0));

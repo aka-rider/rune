@@ -125,7 +125,7 @@ fn land(app: &mut App, id: DocumentId, offset: usize, effects: &mut Effects) {
         return;
     };
     let clamped = rune_core::buffer::clamp_to_char_boundary(doc.buffer().content(), offset);
-    doc.set_cursors(CursorSet::new(clamped));
+    doc.move_cursors_closing_undo_group(CursorSet::new(clamped));
     if cross_doc {
         report_cross_doc_landing(app, id, clamped);
     }

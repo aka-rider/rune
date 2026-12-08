@@ -242,7 +242,7 @@ impl Document {
         &self.cursors
     }
 
-    pub fn set_cursors(&mut self, cursors: CursorSet) {
+    pub fn move_cursors_closing_undo_group(&mut self, cursors: CursorSet) {
         self.seat_cursors(cursors);
         self.journal.seal();
     }

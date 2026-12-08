@@ -195,6 +195,23 @@ impl Buffer {
         ))
     }
 
+    pub fn apply_edits_in_place(&mut self, edits: &SortedEdits) -> Result<(), BufferError> {
+        let edits = edits.as_slice();
+        if edits.is_empty() {
+            return Ok(());
+        }
+        validate_edit_batch(&self.content, edits)?;
+        if let Some(start) = duplicate_start(post_edit_starts(edits)) {
+            return Err(BufferError::DuplicateEditStart { start });
+        }
+        self.line_starts = self.update_line_starts(edits);
+        for e in edits {
+            self.content.replace_range(e.start..e.end, &e.insert);
+        }
+        self.version += 1;
+        Ok(())
+    }
+
     fn build_edited_content(
         &self,
         edits: &[Edit],
@@ -291,7 +308,23 @@ pub fn edit_delta(deleted_len: usize, insert_len: usize) -> isize {
 }
 
 pub(crate) fn duplicate_applied_start(applied: &[AppliedEdit]) -> Option<usize> {
-    let mut starts: Vec<usize> = applied.iter().map(|a| a.start).collect();
+    duplicate_start(applied.iter().map(|a| a.start).collect())
+}
+
+fn post_edit_starts(edits: &[Edit]) -> Vec<usize> {
+    let mut shift: isize = 0;
+    edits
+        .iter()
+        .rev()
+        .map(|e| {
+            let start = e.start.saturating_add_signed(shift);
+            shift += edit_delta(e.end - e.start, e.insert.len());
+            start
+        })
+        .collect()
+}
+
+fn duplicate_start(mut starts: Vec<usize>) -> Option<usize> {
     starts.sort_unstable();
     starts
         .windows(2)

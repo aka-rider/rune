@@ -15,7 +15,7 @@ fn app_with(content: &str, cursor_offset: usize) -> App {
     let id = app.active;
     app.doc_mut(id)
         .unwrap()
-        .set_cursors(CursorSet::new(cursor_offset.min(content.len())));
+        .move_cursors_closing_undo_group(CursorSet::new(cursor_offset.min(content.len())));
     app.doc_mut(id).unwrap().viewport.set_size(80, 23);
     app
 }
@@ -112,7 +112,7 @@ fn two_cursors_on_one_line_still_indent_it_once() {
     let mut app = app_with("ab", 0);
     let id = app.active;
     let doc = app.doc_mut(id).unwrap();
-    doc.set_cursors(doc.cursors().clone().add(CursorSpec {
+    doc.move_cursors_closing_undo_group(doc.cursors().clone().add(CursorSpec {
         position: BufferOffset(2),
         anchor: BufferOffset(2),
         desired_col: VisualCol(0),
