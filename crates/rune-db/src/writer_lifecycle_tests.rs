@@ -145,7 +145,7 @@ fn panic_in_op_posts_fatal_then_shutdown_completes_without_hanging() {
     assert!(
         events.iter().any(|e| matches!(
             e,
-            DbEvent::Err { id: 2, error } if error == "writer in fatal state"
+            DbEvent::Err { id: 2, error } if error.message == "writer in fatal state" && error.kind == crate::FailureKind::WriterGone
         )),
         "expected op 2 to be rejected with the fatal-state error among {events:?}"
     );

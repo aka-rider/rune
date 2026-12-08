@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use rune_core::assert_invariant;
 
+use crate::Error;
 use crate::history::Lineage;
 use crate::ids::{BindingToken, DocId, Seq};
 
@@ -50,6 +51,7 @@ pub(crate) struct DocUndoState {
     pub(crate) base_seq: Seq,
     pub(crate) local_seq: Vec<Seq>,
     pub(crate) pos: usize,
+    poisoned: bool,
 }
 
 impl DocUndoState {
@@ -58,7 +60,25 @@ impl DocUndoState {
             base_seq: origin.base,
             local_seq: origin.history.to_vec(),
             pos: origin.pos,
+            poisoned: false,
         }
+    }
+
+    pub(crate) fn settle<T>(&mut self, outcome: Result<T, Error>) -> Result<T, Error> {
+        if outcome.is_err() {
+            self.poisoned = true;
+        }
+        outcome
+    }
+
+    pub(crate) fn ensure_sound(&self) -> Result<(), Error> {
+        if self.poisoned {
+            return Err(Error::Invalid(
+                "an earlier write for this document failed; its journal must be re-bridged"
+                    .to_string(),
+            ));
+        }
+        Ok(())
     }
 
     /// The durable seq LOCAL undo position `local_pos` resolves to, or
@@ -67,15 +87,27 @@ impl DocUndoState {
     /// invariant violation the writer's single FIFO queue should make
     /// unreachable (see `OpKind::MoveUndoPos`'s doc comment) — never
     /// silently approximated.
-    pub(crate) fn resolve(&mut self, local_pos: i64) -> Option<Seq> {
-        if local_pos == 0 {
-            self.pos = 0;
-            return Some(self.base_seq);
+    pub(crate) fn resolve(&self, local_pos: i64) -> Option<Seq> {
+        match self.position(local_pos)? {
+            0 => Some(self.base_seq),
+            pos => self.local_seq.get(pos - 1).copied(),
         }
-        let idx = usize::try_from(local_pos - 1).ok()?;
-        let seq = *self.local_seq.get(idx)?;
-        self.pos = idx + 1;
-        Some(seq)
+    }
+
+    pub(crate) fn commit_pos(&mut self, local_pos: i64) {
+        let pos = self.position(local_pos);
+        assert_invariant!(pos.is_some(), || format!(
+            "commit_pos: local position {local_pos} was never resolved"
+        ));
+        if let Some(pos) = pos {
+            self.pos = pos;
+        }
+    }
+
+    fn position(&self, local_pos: i64) -> Option<usize> {
+        usize::try_from(local_pos)
+            .ok()
+            .filter(|&pos| pos <= self.local_seq.len())
     }
 
     pub(crate) fn push_seq(&mut self, doc_id: DocId, seq: Seq) {

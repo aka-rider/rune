@@ -45,6 +45,7 @@ mod doc_kind;
 mod doc_search_history;
 mod document;
 mod error;
+mod failure;
 mod gc;
 mod history;
 mod ids;
@@ -79,6 +80,7 @@ mod session;
 mod snapshot;
 mod store;
 mod store_ops;
+mod store_resync;
 mod succession;
 mod sync;
 #[cfg(test)]
@@ -88,6 +90,7 @@ mod ui_settings;
 mod versioning;
 mod writer;
 mod writer_exec;
+mod writer_exec_resync;
 mod writer_exec_scratch;
 mod writer_lifecycle;
 mod writer_ops;
@@ -101,6 +104,7 @@ pub use conn::{
     open_recovery_store_at_path_for_test, open_recovery_store_in_memory_for_test,
 };
 pub use error::Error;
+pub use failure::{DbFailure, FailureKind};
 pub use history::{HistoryLoss, Lineage, LineageStep};
 pub use ids::{BindingToken, BlobHash, DocId, ObsId, Seq, SessionId};
 #[cfg(feature = "test-support")]

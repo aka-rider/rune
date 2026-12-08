@@ -18,6 +18,8 @@ const SUP: Mods = Mods {
     sup: true,
 };
 
+const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(20);
+
 pub(super) struct Launch {
     home: PathBuf,
     vfs: Arc<dyn Vfs + Send + Sync>,
@@ -56,7 +58,20 @@ impl Launch {
         )
         .expect("launch should succeed");
         self.app = Some(app);
+        self.shorten_busy_timeout();
         self.settle();
+    }
+
+    fn shorten_busy_timeout(&mut self) {
+        let app = self.app();
+        let db = app.db.as_ref().expect("the store is open");
+        let op = db
+            .store
+            .set_busy_timeout_for_test(BUSY_TIMEOUT)
+            .expect("enqueue the busy timeout");
+        db.bridge.wait_for_bootstrap_event(
+            |event| matches!(event, rune_db::DbEvent::Ok { id, .. } if *id == op),
+        );
     }
 
     fn app(&mut self) -> &mut AppGuard {

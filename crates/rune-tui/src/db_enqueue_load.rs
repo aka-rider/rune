@@ -53,7 +53,7 @@ fn load_document_inner(
     intent: LoadIntent,
     on_err: LoadErrorPolicy,
 ) -> bool {
-    if app.db.as_ref().is_none_or(|db| db.degraded) {
+    if app.store().is_err() {
         return false;
     }
     let Some(doc) = app.doc(id) else { return false };
@@ -65,10 +65,10 @@ fn load_document_inner(
             expect_row: bound_row,
         },
     };
-    let Some(db) = app.db.as_ref() else {
+    let Ok(store) = app.store() else {
         return false;
     };
-    let enqueued = db.store.load(path.as_path());
+    let enqueued = store.load(path.as_path());
     match enqueued {
         Ok(op_id) => {
             app.db_ops.insert(
@@ -97,7 +97,7 @@ fn load_document_inner(
         }
         Err(e) => {
             if on_err == LoadErrorPolicy::Degrade {
-                crate::materialize_ack::on_store_failure(app, &e.to_string());
+                enqueue_failed(app, PendingOp::housekeeping(id), &e);
             }
             false
         }
@@ -148,7 +148,7 @@ fn probe_not_scheduled(root: Option<&Path>, paths: &[PathBuf]) -> String {
 // once any of their saves resolves, so each ends up reading the disk fact
 // fresh from the post-save world, exactly once.
 fn enqueue_probe(app: &mut App, id: DocumentId) -> Result<(), Unschedulable> {
-    if app.db.as_ref().is_none_or(|db| db.degraded) {
+    if app.store().is_err() {
         return Ok(());
     }
     let Some(doc) = app.doc(id) else {
@@ -175,25 +175,22 @@ fn enqueue_probe(app: &mut App, id: DocumentId) -> Result<(), Unschedulable> {
         return Ok(());
     }
     let baseline_epoch = app.file_binding(db_id).map_or(0, |b| b.baseline_epoch);
-    let Some(db) = app.db.as_ref() else {
+    let Ok(store) = app.store() else {
         return Ok(());
     };
-    match db.store.probe(rune_db::DocId(db_id)) {
+    match store.probe(rune_db::DocId(db_id)) {
         Ok(op_id) => {
             app.db_ops
                 .insert(op_id, PendingOp::probe(id, baseline_epoch));
         }
-        Err(e) => crate::materialize_ack::on_store_failure(app, &e.to_string()),
+        Err(e) => enqueue_failed(app, PendingOp::probe(id, baseline_epoch), &e),
     }
     Ok(())
 }
 
 pub fn create_scratch(app: &mut App, id: DocumentId) {
-    if app.db.as_ref().is_none_or(|db| db.degraded) {
-        return;
-    }
-    let Some(db) = app.db.as_ref() else { return };
-    match db.store.create_scratch() {
+    let Ok(store) = app.store() else { return };
+    match store.create_scratch() {
         Ok(op_id) => {
             app.db_ops.insert(op_id, PendingOp::new(id));
             if let Some(doc) = app.doc_mut(id)
@@ -205,20 +202,27 @@ pub fn create_scratch(app: &mut App, id: DocumentId) {
                 };
             }
         }
-        Err(e) => crate::materialize_ack::on_store_failure(app, &e.to_string()),
+        Err(e) => enqueue_failed(app, PendingOp::new(id), &e),
     }
 }
 
 pub fn forget_scratch(app: &mut App, id: DocumentId, db_id: i64) {
-    if app.db.as_ref().is_none_or(|db| db.degraded) {
-        return;
-    }
-    let Some(db) = app.db.as_ref() else { return };
-    match db.store.forget_scratch(rune_db::DocId(db_id)) {
+    let store = match app.store() {
+        Ok(store) => store,
+        Err(Refused::NoStore) => return,
+        Err(Refused::Disabled) => {
+            crate::messages::warn(
+                app,
+                "draft kept in recovery: recovery is disabled, so it may return at the next launch",
+            );
+            return;
+        }
+    };
+    match store.forget_scratch(rune_db::DocId(db_id)) {
         Ok(op_id) => {
             app.db_ops.insert(op_id, PendingOp::housekeeping(id));
         }
-        Err(e) => crate::materialize_ack::on_store_failure(app, &e.to_string()),
+        Err(e) => enqueue_failed(app, PendingOp::housekeeping(id), &e),
     }
 }
 

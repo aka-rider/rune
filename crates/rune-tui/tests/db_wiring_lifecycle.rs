@@ -57,14 +57,8 @@ fn open_path_enqueues_exactly_one_load_op_and_records_it_in_db_ops() {
     );
 }
 
-/// Regression: closing a document with a `Load` op still in flight
-/// must sweep its entire `PendingOp` — routing fact and issued-version fact
-/// together — out of `db_ops`, not just the routing half. Before the merge
-/// into one map, `workspace::close_now`'s sweep only touched the routing
-/// map, leaking the issued-version entry for every document closed while a
-/// load was outstanding.
 #[test]
-fn closing_a_document_sweeps_its_pending_load_version() {
+fn a_closed_documents_pending_load_is_retired_by_its_reply() {
     let mut session = Session::open("/seed.md", "seed");
     let initial_id = session.app().active;
     publish(session.app().vfs.as_ref(), Path::new("/doc.md"), b"hello");
@@ -84,11 +78,19 @@ fn closing_a_document_sweeps_its_pending_load_version() {
     session.app_mut().active = initial_id;
     let _ = workspace::close_now(session.app_mut(), opened_id, &mut Effects::default());
 
+    assert_eq!(
+        session.app().db_ops.len(),
+        1,
+        "closing a document keeps its in-flight op, so a late failure keeps its scope"
+    );
+
+    assert!(session.deliver_db().is_none());
+
     assert!(
         session.app().db_ops.is_empty(),
-        "closing a document must sweep every fact about its in-flight ops, \
-         not just the routing half of a still-pending Load"
+        "the Load's reply must retire its whole PendingOp — routing and issued-version facts together"
     );
+    assert!(session.app().doc(opened_id).is_none());
 }
 
 /// Regression test: a two-file CLI launch opens BOTH extra

@@ -9,6 +9,7 @@ use std::time::SystemTime;
 use rune_core::undo::Step;
 use rune_vfs::Stat;
 
+use crate::failure::DbFailure;
 use crate::ids::{BindingToken, BlobHash, DocId, ObsId, SessionId};
 use crate::load::LoadResult;
 use crate::materialize::{MatResult, MaterializeOutcome, MaterializePrep, MaterializeTarget};
@@ -111,6 +112,16 @@ pub(crate) enum OpKind {
         token_origin: TokenOrigin,
         local_pos: i64,
     },
+    Resync {
+        session_id: SessionId,
+        now: SystemTime,
+        doc_id: DocId,
+        content: String,
+        token: BindingToken,
+        token_origin: TokenOrigin,
+    },
+    #[cfg(feature = "test-support")]
+    SetBusyTimeout(std::time::Duration),
     /// On success, the completion's `DbEvent::Ok.result` carries the new
     /// `snapshots.id`. Carries no `seq` of its own — the writer resolves the
     /// anchor fresh, inside the same transaction as the insert, via
@@ -388,7 +399,7 @@ pub enum DbEvent {
     },
     Err {
         id: u64,
-        error: String,
+        error: DbFailure,
     },
     /// The writer thread caught a panic while processing `id` (if known)
     /// and has parked itself permanently — no further `WriteOp` will ever

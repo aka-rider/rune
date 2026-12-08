@@ -9,6 +9,7 @@ pub mod db;
 pub mod db_ack;
 mod db_dispatch;
 pub mod db_enqueue;
+mod db_failure;
 mod db_types;
 pub mod diff_view;
 mod dispatch;

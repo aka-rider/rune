@@ -152,10 +152,6 @@ fn stale_vfs_done_never_promotes() {
     assert_eq!(app.doc(id).unwrap().save_phase(), SavePhase::Idle);
 }
 
-/// Invariant (2): closing a document while its save is `Preparing`,
-/// `Publishing`, or `Recording` leaves no `App`-level map referencing it —
-/// every later stale ack/message for that attempt is a silent, panic-free
-/// no-op.
 #[test]
 fn close_mid_save_leaves_no_state() {
     for phase in ["preparing", "publishing", "recording"] {
@@ -207,11 +203,6 @@ fn close_mid_save_leaves_no_state() {
         let mut effects = Effects::default();
         let _ = rune_tui::workspace::close_now(&mut app, id, &mut effects);
         assert!(!app.documents.contains_key(&id), "case {phase}");
-        assert!(
-            !app.db_ops.values().any(|pending| pending.doc == id),
-            "case {phase}: db_ops must not reference a closed document"
-        );
-
         // Every stale reply for the closed document's attempt must be a
         // silent no-op — never a panic, never a reaction.
         send(
@@ -242,6 +233,19 @@ fn close_mid_save_leaves_no_state() {
             !app.documents.contains_key(&id),
             "case {phase}: still closed"
         );
+        while let Some(op_id) = app
+            .db_ops
+            .iter()
+            .find(|(_, pending)| pending.doc == id)
+            .map(|(op_id, _)| *op_id)
+        {
+            let reply = rune_fuzz::driver::wait_for_db_op(&bridge, op_id);
+            send(&mut app, Msg::Db(reply));
+            assert!(
+                !app.db_ops.contains_key(&op_id),
+                "case {phase}: a reply must retire the closed document's op"
+            );
+        }
     }
 }
 

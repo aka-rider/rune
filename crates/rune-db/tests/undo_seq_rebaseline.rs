@@ -38,7 +38,7 @@ fn temp_dir(label: &str) -> PathBuf {
 fn recv(rx: &mpsc::Receiver<DbEvent>, id: u64) -> Result<OpOutcome, String> {
     match rx.recv_timeout(Duration::from_secs(10)) {
         Ok(DbEvent::Ok { id: got, result }) if got == id => Ok(result),
-        Ok(DbEvent::Err { id: got, error }) if got == id => Err(error),
+        Ok(DbEvent::Err { id: got, error }) if got == id => Err(error.message),
         Ok(other) => panic!("op {id}: expected this op's ack, got {other:?}"),
         Err(e) => panic!("op {id}: timed out waiting for ack: {e}"),
     }

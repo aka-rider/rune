@@ -1,8 +1,9 @@
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::{EditKind, Step};
+use rune_core::undo::Step;
 
 use crate::app::App;
-use crate::db::{LoadIssue, LoadPurpose, PendingOp};
+use crate::db::{JournalSync, LoadIssue, LoadPurpose, PendingOp, Refused};
+use crate::db_failure::enqueue_failed;
 use crate::document::{DocumentId, Replica};
 
 // While a `Load`/`CreateScratch` op is still in flight (`Binding`), an edit
@@ -11,9 +12,7 @@ use crate::document::{DocumentId, Replica};
 // break the 1:1 correspondence between local journal positions and durable
 // `events` rows.
 pub fn append_edit(app: &mut App, id: DocumentId, step: &Step) {
-    if app.db.as_ref().is_none_or(|db| db.degraded) {
-        return;
-    }
+    let Ok(_) = app.store() else { return };
     let Some(doc) = app.doc_mut(id) else { return };
     if let Replica::Binding { pending, .. } = &mut doc.replica {
         pending.push(step.clone());
@@ -26,13 +25,34 @@ pub fn append_edit(app: &mut App, id: DocumentId, step: &Step) {
 }
 
 fn append_edit_bound(app: &mut App, id: DocumentId, step: &Step) {
-    flush_pending_rebase(app, id);
+    if catch_up(app, id) == CaughtUp::Bridged {
+        return;
+    }
     send_append(app, id, step);
 }
 
-// Ops that only read the reconstruction (probe, merge prep) deliberately
-// never flush: until the user commits content through this binding, a dead
-// session's recovered-but-not-adopted draft must stay reconstructable.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CaughtUp {
+    Level,
+    Bridged,
+}
+
+pub(crate) fn catch_up(app: &mut App, id: DocumentId) -> CaughtUp {
+    let Some(doc_db) = app
+        .doc_mut(id)
+        .and_then(crate::document::Document::doc_db_mut)
+    else {
+        return CaughtUp::Level;
+    };
+    if doc_db.journal == JournalSync::NeedsBridge {
+        doc_db.pending_rebase = None;
+        rebase(app, id, true);
+        return CaughtUp::Bridged;
+    }
+    flush_pending_rebase(app, id);
+    CaughtUp::Level
+}
+
 pub(crate) fn flush_pending_rebase(app: &mut App, id: DocumentId) {
     let Some(step) = app
         .doc_mut(id)
@@ -45,20 +65,17 @@ pub(crate) fn flush_pending_rebase(app: &mut App, id: DocumentId) {
 }
 
 fn send_append(app: &mut App, id: DocumentId, step: &Step) {
-    if app.db.as_ref().is_none_or(|db| db.degraded) {
-        return;
-    }
-    let Some(doc) = app.doc(id) else { return };
-    let Some(db_id) = doc.doc_db().map(|d| d.db_id) else {
+    let Some(db_id) = app.doc_db_id(id) else {
         return;
     };
     let resolved_edits = resolve_drift(app, id, db_id, &step.edits);
-    let Some(doc) = app.doc(id) else { return };
-    let Some(doc_db) = doc.doc_db() else { return };
+    let Some(doc_db) = app.doc(id).and_then(crate::document::Document::doc_db) else {
+        return;
+    };
     let token = doc_db.token;
     let token_origin = doc_db.token_origin.clone();
-    let Some(db) = app.db.as_ref() else { return };
-    let result = db.store.append_edit(
+    let Ok(store) = app.store() else { return };
+    let result = store.append_edit(
         rune_db::DocId(db_id),
         token,
         &token_origin,
@@ -72,9 +89,9 @@ fn send_append(app: &mut App, id: DocumentId, step: &Step) {
     );
     match result {
         Ok(op_id) => {
-            app.db_ops.insert(op_id, PendingOp::append(id));
+            app.db_ops.insert(op_id, PendingOp::append(id, token));
         }
-        Err(e) => crate::materialize_ack::on_store_failure(app, &e.to_string()),
+        Err(e) => enqueue_failed(app, PendingOp::append(id, token), &e),
     }
 }
 
@@ -184,73 +201,57 @@ pub(crate) fn replay_pending(app: &mut App, id: DocumentId, pending: Vec<Step>) 
 // silently truncate or resurrect content on recovery. Such a move is
 // journaled as a forward re-base instead (`rebase_move`).
 pub fn move_undo_pos(app: &mut App, id: DocumentId, local_pos: usize, pre_content: &str) {
-    if app.db.as_ref().is_none_or(|db| db.degraded) {
+    let Ok(_) = app.store() else { return };
+    if app.doc_db_id(id).is_none() {
         return;
     }
-    if app
-        .doc(id)
-        .and_then(crate::document::Document::doc_db)
-        .is_none()
-    {
+    if catch_up(app, id) == CaughtUp::Bridged {
         return;
     }
-    flush_pending_rebase(app, id);
-    let Some(doc) = app.doc(id) else { return };
-    let Some(doc_db) = doc.doc_db() else { return };
+    let Some(doc_db) = app.doc(id).and_then(crate::document::Document::doc_db) else {
+        return;
+    };
     let db_id = doc_db.db_id;
     let token = doc_db.token;
     let token_origin = doc_db.token_origin.clone();
     let resolved_pos = journal_i64(local_pos) - doc_db.undo_offset;
     if resolved_pos < doc_db.undo_floor {
-        rebase_move(app, id, pre_content);
+        let bridged = app
+            .doc(id)
+            .is_some_and(|doc| doc.buffer().content() != pre_content);
+        rebase(app, id, bridged);
         return;
     }
-    let Some(db) = app.db.as_ref() else { return };
-    let result = db
-        .store
-        .move_undo_pos(rune_db::DocId(db_id), token, &token_origin, resolved_pos);
+    let Ok(store) = app.store() else { return };
+    let result = store.move_undo_pos(rune_db::DocId(db_id), token, &token_origin, resolved_pos);
     match result {
         Ok(op_id) => {
-            app.db_ops.insert(op_id, PendingOp::move_undo_pos(id));
+            app.db_ops
+                .insert(op_id, PendingOp::move_undo_pos(id, token));
         }
-        Err(e) => crate::materialize_ack::on_store_failure(app, &e.to_string()),
+        Err(e) => enqueue_failed(app, PendingOp::move_undo_pos(id, token), &e),
     }
 }
 
 // Mints a fresh `BindingToken` for `id`'s binding — the same "start
 // numbering over" a rebind performs — sends the bridge as that token's own
-// first append, then re-anchors `undo_offset`/`undo_floor` on the position
-// the replica now sits at: every position at or above it resolves exactly
-// from here on under the new token, and any later move back below lands
-// here again.
-fn rebase_move(app: &mut App, id: DocumentId, pre_content: &str) {
-    let current = match app.doc(id) {
-        Some(doc) => doc.buffer().content().to_string(),
-        None => return,
-    };
-    let bridged = pre_content != current;
-    let Some(doc_db) = app.doc_mut(id).and_then(|d| d.doc_db_mut()) else {
+// first append when the journal has to change, then re-anchors
+// `undo_offset`/`undo_floor` on the position the replica now sits at: every
+// position at or above it resolves exactly from here on under the new
+// token, and any later move back below lands here again.
+fn rebase(app: &mut App, id: DocumentId, bridged: bool) {
+    let Some(doc_db) = app
+        .doc_mut(id)
+        .and_then(crate::document::Document::doc_db_mut)
+    else {
         return;
     };
     doc_db.token = rune_db::BindingToken::next();
     doc_db.token_origin = rune_db::TokenOrigin::at(doc_db.last_known_seq);
     doc_db.diverged = false;
-    doc_db.synced_content = pre_content.to_string();
     if bridged {
-        send_append(
-            app,
-            id,
-            &Step {
-                edits: vec![AppliedEdit {
-                    start: 0,
-                    end: pre_content.len(),
-                    deleted: pre_content.to_string(),
-                    insert: current,
-                }],
-                kind: EditKind::Other,
-                ..Step::default()
-            },
-        );
+        doc_db.journal = JournalSync::BridgeSent;
+        send_bridge(app, id);
     }
     let Some(doc) = app.doc_mut(id) else { return };
     let pos = journal_i64(doc.journal.pos());
@@ -259,6 +260,29 @@ fn rebase_move(app: &mut App, id: DocumentId, pre_content: &str) {
     };
     doc_db.undo_floor = i64::from(bridged);
     doc_db.undo_offset = pos - doc_db.undo_floor;
+}
+
+fn send_bridge(app: &mut App, id: DocumentId) {
+    let Some(doc) = app.doc(id) else { return };
+    let content = doc.buffer().content().to_string();
+    let Some(doc_db) = doc.doc_db() else { return };
+    let (db_id, token, token_origin) = (doc_db.db_id, doc_db.token, doc_db.token_origin.clone());
+    let Ok(store) = app.store() else { return };
+    match store.resync_content(rune_db::DocId(db_id), token, &token_origin, &content) {
+        Ok(op_id) => {
+            app.db_ops.insert(op_id, PendingOp::append(id, token));
+            if let Some(doc_db) = app
+                .doc_mut(id)
+                .and_then(crate::document::Document::doc_db_mut)
+            {
+                doc_db.synced_content = content.clone();
+            }
+            if let Some(binding) = app.file_binding_mut(db_id) {
+                binding.shared_content = content;
+            }
+        }
+        Err(e) => enqueue_failed(app, PendingOp::append(id, token), &e),
+    }
 }
 
 #[path = "db_enqueue_load.rs"]

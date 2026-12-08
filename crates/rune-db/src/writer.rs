@@ -39,11 +39,13 @@ use rusqlite::Connection;
 use rune_vfs::Vfs;
 
 use crate::Error;
+use crate::failure::DbFailure;
 use crate::ids::BindingToken;
 #[cfg(test)]
 use crate::ids::SessionId;
 use crate::token_state::DocUndoState;
 use crate::writer_exec as exec;
+use crate::writer_exec_resync as exec_resync;
 use crate::writer_exec_scratch as exec_scratch;
 #[cfg(feature = "test-support")]
 use crate::writer_lifecycle::reject_queued;
@@ -152,7 +154,7 @@ fn writer_loop(
                         Ok(result) => on_event(DbEvent::Ok { id, result }),
                         Err(e) => on_event(DbEvent::Err {
                             id,
-                            error: e.to_string(),
+                            error: DbFailure::from(&e),
                         }),
                     }
                 }));
@@ -240,6 +242,30 @@ fn execute_op(
             token_origin,
             local_pos,
         ),
+        OpKind::Resync {
+            session_id,
+            now,
+            doc_id,
+            content,
+            token,
+            token_origin,
+        } => exec_resync::resync(
+            conn,
+            undo_state,
+            exec_resync::ResyncArgs {
+                session_id,
+                now,
+                doc_id,
+                content,
+                token,
+                token_origin,
+            },
+        ),
+        #[cfg(feature = "test-support")]
+        OpKind::SetBusyTimeout(timeout) => {
+            conn.busy_timeout(timeout)?;
+            Ok(OpOutcome::None)
+        }
         OpKind::CreateSnapshot {
             session_id,
             now,

@@ -44,7 +44,6 @@ fn an_undo_survives_relaunch() {
 }
 
 #[test]
-#[ignore = "repro H6: a failed undo-pointer write leaves the undone edit in the journal"]
 fn an_undo_whose_pointer_write_fails_does_not_resurrect_the_undone_edit_after_relaunch() {
     let home = ScratchHome::new("undo-pointer-fails");
     let mut run = notes_launch(&home.0);

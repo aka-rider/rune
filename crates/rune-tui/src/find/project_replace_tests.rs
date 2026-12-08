@@ -177,7 +177,7 @@ fn closing_the_panel_with_acks_outstanding_warns_and_leaves_the_documents_unedit
             &mut fx.app,
             Msg::Db(DbEvent::Err {
                 id: op_id,
-                error: "store hiccup".to_string(),
+                error: rune_db::DbFailure::new(rune_db::FailureKind::Io, "store hiccup"),
             }),
             &mut fx.effects,
         );
@@ -248,7 +248,7 @@ fn a_queued_file_whose_load_fails_is_left_unchanged_and_named() {
         &mut fx.app,
         Msg::Db(DbEvent::Err {
             id: op_id,
-            error: "store hiccup".to_string(),
+            error: rune_db::DbFailure::new(rune_db::FailureKind::Io, "store hiccup"),
         }),
         &mut fx.effects,
     );

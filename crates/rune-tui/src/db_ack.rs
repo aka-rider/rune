@@ -1,5 +1,5 @@
 use crate::app::App;
-use crate::db::{DocDb, LoadIssue, LoadPurpose, PublishMode};
+use crate::db::{DocDb, JournalSync, LoadIssue, LoadPurpose, PublishMode};
 use crate::document::{DocumentId, Replica};
 use crate::messages;
 use rune_core::buffer::AppliedEdit;
@@ -176,6 +176,7 @@ struct PriorBinding {
     undo_offset: i64,
     undo_floor: i64,
     diverged: bool,
+    journal: JournalSync,
     synced_content: String,
 }
 
@@ -241,6 +242,7 @@ fn bind_document_row(
         undo_offset: db.undo_offset,
         undo_floor: db.undo_floor,
         diverged: db.diverged,
+        journal: db.journal,
         synced_content: db.synced_content.clone(),
     });
     let window = doc.replica.take_window();
@@ -255,9 +257,11 @@ fn bind_document_row(
                     doc_db.undo_offset = prior.undo_offset;
                     doc_db.undo_floor = prior.undo_floor;
                     doc_db.diverged = prior.diverged;
+                    doc_db.journal = prior.journal;
                     doc_db.synced_content = prior.synced_content;
                 }
                 BindMode::Restarted | BindMode::Seeded { .. } => {
+                    doc_db.journal = prior.journal.after_restart();
                     doc_db.diverged = doc.buffer().content() != row_content;
                     doc_db.synced_content = row_content.to_string();
                     doc_db.undo_offset = pos - mode.seeded_len();
@@ -359,14 +363,11 @@ pub fn handle_create_scratch_ack(app: &mut App, id: DocumentId, row_id: i64) {
         bind_scratch_doc(app, id, row_id);
         return;
     };
-    if app.db.as_ref().is_none_or(|db| db.degraded) {
-        return;
-    }
     crate::db_enqueue::forget_scratch(app, id, row_id);
     messages::error(
         app,
         format!(
-            "internal error: a recovery row arrived for {} after it already had a file \u{2014} the row was released",
+            "internal error: a recovery row arrived for {} after it already had a file",
             crate::rename::display_name(&path)
         ),
     );

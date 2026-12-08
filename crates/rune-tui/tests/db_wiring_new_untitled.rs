@@ -248,7 +248,7 @@ fn a_failed_forget_posts_an_error_without_degrading_recovery() {
         session.app_mut(),
         Msg::Db(DbEvent::Err {
             id: forget_op,
-            error: "disk full".to_string(),
+            error: rune_db::DbFailure::new(rune_db::FailureKind::Io, "disk full"),
         }),
         &mut effects,
     );
@@ -267,21 +267,22 @@ fn a_failed_forget_posts_an_error_without_degrading_recovery() {
 fn closing_a_binding_draft_enqueues_no_forget() {
     let mut session = Session::open("/doc.md", "seed");
     let draft = workspace::new_untitled_document(session.app_mut());
-    assert!(
-        !session.app().db_ops.is_empty(),
-        "test setup: create_scratch must have been enqueued"
-    );
+    let create_op = pending_scratch_op(session.app(), draft);
 
     let mut effects = Effects::default();
     let _ = workspace::close_now(session.app_mut(), draft, &mut effects);
 
-    assert!(
-        !session
-            .app()
-            .db_ops
-            .values()
-            .any(|pending| pending.doc == draft),
-        "a still-binding draft must not enqueue a forget op in place of its dropped create op"
+    let ops_of_draft: Vec<u64> = session
+        .app()
+        .db_ops
+        .iter()
+        .filter(|(_, pending)| pending.doc == draft)
+        .map(|(op_id, _)| *op_id)
+        .collect();
+    assert_eq!(
+        ops_of_draft,
+        [create_op],
+        "a still-binding draft keeps only its own create op, orphaned, and enqueues no forget op"
     );
 }
 

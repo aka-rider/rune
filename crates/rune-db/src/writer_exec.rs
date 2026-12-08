@@ -47,9 +47,11 @@ pub(crate) fn append_edit(
     undo_state: &mut HashMap<BindingToken, DocUndoState>,
     args: AppendEditArgs,
 ) -> Result<OpOutcome, Error> {
-    let seq = retry::with_retry(conn, |tx| {
+    let state = ensure_token_state(undo_state, args.token, &args.token_origin);
+    state.ensure_sound()?;
+    let seq = state.settle(retry::with_retry(conn, |tx| {
         crate::journal::append_edit(tx, args.session_id, args.now, args.doc_id, &args.step)
-    })?;
+    }))?;
     // A real edit batch (never empty — see `db_enqueue::append_edit`'s
     // caller) always lands a genuine row, so `seq` is always > 0
     // here; recording it extends this token's local-position mapping
@@ -59,7 +61,6 @@ pub(crate) fn append_edit(
     // strictly greater than the previous entry — a violation would
     // mean the journal grew a coalescing path again without
     // updating this mapping.
-    let state = ensure_token_state(undo_state, args.token, &args.token_origin);
     state.push_seq(args.doc_id, seq);
     Ok(OpOutcome::Seq(seq))
 }
@@ -73,16 +74,22 @@ pub(crate) fn move_undo_pos(
     token_origin: TokenOrigin,
     local_pos: i64,
 ) -> Result<OpOutcome, Error> {
-    let target_seq = ensure_token_state(undo_state, token, &token_origin)
+    let state = ensure_token_state(undo_state, token, &token_origin);
+    state.ensure_sound()?;
+    let moved = state
         .resolve(local_pos)
         .ok_or_else(|| {
-            Error::NotFound(format!(
+            Error::Invalid(format!(
                 "move_undo_pos: doc {doc_id} has no durable seq for local position {local_pos}"
             ))
-        })?;
-    retry::with_retry(conn, |tx| {
-        crate::journal::move_undo_pos(tx, session_id, doc_id, target_seq)
-    })?;
+        })
+        .and_then(|target_seq| {
+            retry::with_retry(conn, |tx| {
+                crate::journal::move_undo_pos(tx, session_id, doc_id, target_seq)
+            })
+        });
+    state.settle(moved)?;
+    state.commit_pos(local_pos);
     Ok(OpOutcome::None)
 }
 

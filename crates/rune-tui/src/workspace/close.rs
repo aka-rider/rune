@@ -107,7 +107,6 @@ pub fn close_now(app: &mut App, id: DocumentId, effects: &mut Effects) -> CloseO
         app.active = neighbor;
         active_changed = true;
     }
-    app.db_ops.retain(|_, pending| pending.doc != id);
     if let Some(db_id) = forget {
         crate::db_enqueue::forget_scratch(app, id, db_id);
     }

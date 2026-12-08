@@ -52,7 +52,7 @@ pub(super) fn materialize_now(
         save_directly(app, id, path, version, content, clearance, effects);
         return;
     };
-    crate::db_enqueue::flush_pending_rebase(app, id);
+    crate::db_enqueue::catch_up(app, id);
     let Some(db) = app.db.as_ref() else { return };
     let result =
         db.store
@@ -116,7 +116,7 @@ pub(crate) fn bind_new_now(
         return;
     };
     let content: Arc<str> = Arc::from(doc.buffer().content());
-    crate::db_enqueue::flush_pending_rebase(app, id);
+    crate::db_enqueue::catch_up(app, id);
     let Some(db) = app.db.as_ref() else { return };
     let seq = app
         .doc(id)

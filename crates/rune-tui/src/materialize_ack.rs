@@ -166,8 +166,6 @@ pub(crate) fn on_store_failure(app: &mut App, error: &str) {
     messages::error(app, format!("recovery disabled: {error}"));
 
     let ids: Vec<DocumentId> = app.documents.keys().copied().collect();
-    let mut abandoned_any = false;
-    let mut resolved_committed = Vec::new();
     for id in &ids {
         if let Some(doc) = app.doc_mut(*id)
             && matches!(doc.replica, crate::document::Replica::Binding { .. })
@@ -175,6 +173,18 @@ pub(crate) fn on_store_failure(app: &mut App, error: &str) {
             doc.replica = crate::document::Replica::Detached;
         }
     }
+    settle_saves(app, ids, error);
+    app.quit = crate::app::QuitNegotiation::Idle;
+}
+
+pub(crate) fn fail_saves_of(app: &mut App, id: DocumentId, error: &str) {
+    settle_saves(app, vec![id], error);
+    app.quit = crate::app::QuitNegotiation::Idle;
+}
+
+fn settle_saves(app: &mut App, ids: Vec<DocumentId>, error: &str) {
+    let mut abandoned_any = false;
+    let mut resolved_committed = Vec::new();
     for id in ids {
         let Some(doc) = app.doc(id) else { continue };
         match doc.save_phase() {
@@ -198,14 +208,10 @@ pub(crate) fn on_store_failure(app: &mut App, error: &str) {
     if abandoned_any {
         messages::error(app, format!("save failed: {error}"));
     }
-
-    app.quit = crate::app::QuitNegotiation::Idle;
 }
 
 pub(crate) fn handle_snapshot_due(app: &mut App, id: DocumentId, generation: u32) {
-    if app.db.as_ref().is_none_or(|db| db.degraded) {
-        return;
-    }
+    let Ok(_) = app.store() else { return };
     let Some(doc) = app.doc(id) else { return };
     let Some(db_id) = doc
         .doc_db()
@@ -215,13 +221,17 @@ pub(crate) fn handle_snapshot_due(app: &mut App, id: DocumentId, generation: u32
         return;
     };
     let content = doc.buffer().content().to_string();
-    crate::db_enqueue::flush_pending_rebase(app, id);
-    let Some(db) = app.db.as_ref() else { return };
-    let result = db.store.create_snapshot(rune_db::DocId(db_id), &content);
-    match result {
+    if crate::db_enqueue::catch_up(app, id) == crate::db_enqueue::CaughtUp::Bridged {
+        return;
+    }
+    let Ok(store) = app.store() else { return };
+    match store.create_snapshot(rune_db::DocId(db_id), &content) {
         Ok(op_id) => {
-            app.db_ops.insert(op_id, crate::db::PendingOp::new(id));
+            app.db_ops
+                .insert(op_id, crate::db::PendingOp::housekeeping(id));
         }
-        Err(e) => on_store_failure(app, &e.to_string()),
+        Err(e) => {
+            crate::db_failure::enqueue_failed(app, crate::db::PendingOp::housekeeping(id), &e)
+        }
     }
 }

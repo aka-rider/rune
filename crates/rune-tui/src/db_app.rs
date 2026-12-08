@@ -17,6 +17,10 @@ impl crate::app::App {
             .or_insert_with(|| FileBinding::new(Some(obs)));
     }
 
+    pub(crate) fn store(&self) -> Result<&rune_db::Store, Refused> {
+        self.db.as_ref().ok_or(Refused::NoStore)?.writable()
+    }
+
     pub fn file_binding(&self, db_id: i64) -> Option<&FileBinding> {
         self.file_bindings.get(&db_id)
     }

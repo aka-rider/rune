@@ -27,7 +27,7 @@ fn state_for(origin: &TokenOrigin) -> DocUndoState {
 
 #[test]
 fn an_origin_at_a_seq_resolves_only_local_position_zero() {
-    let mut state = state_for(&TokenOrigin::at(Seq(7)));
+    let state = state_for(&TokenOrigin::at(Seq(7)));
 
     assert_eq!(state.resolve(0), Some(Seq(7)));
     assert_eq!(state.resolve(1), None);
@@ -35,7 +35,7 @@ fn an_origin_at_a_seq_resolves_only_local_position_zero() {
 
 #[test]
 fn an_origin_from_a_lineage_resolves_every_stored_step_in_both_directions() {
-    let mut state = state_for(&TokenOrigin::from_lineage(&lineage(10, &[12, 15], &[18])));
+    let state = state_for(&TokenOrigin::from_lineage(&lineage(10, &[12, 15], &[18])));
 
     assert_eq!(state.resolve(0), Some(Seq(10)));
     assert_eq!(state.resolve(1), Some(Seq(12)));

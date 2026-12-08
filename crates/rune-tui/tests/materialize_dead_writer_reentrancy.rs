@@ -117,7 +117,7 @@ fn a_dead_writer_racing_its_own_materialize_record_ack_still_resolves_the_save_a
         &mut app,
         Msg::Db(DbEvent::Err {
             id: op_id,
-            error: "simulated write failure".to_string(),
+            error: rune_db::DbFailure::new(rune_db::FailureKind::Io, "simulated write failure"),
         }),
     );
 

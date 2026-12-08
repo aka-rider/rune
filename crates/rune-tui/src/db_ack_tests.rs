@@ -411,7 +411,7 @@ fn a_failed_load_detaches_the_replica_so_later_edits_are_not_buffered_forever() 
         &mut app,
         crate::runtime::Msg::Db(DbEvent::Err {
             id: op_id,
-            error: "disk read failed".to_string(),
+            error: rune_db::DbFailure::new(rune_db::FailureKind::Io, "disk read failed"),
         }),
         &mut effects,
     );

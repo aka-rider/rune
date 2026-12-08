@@ -1,12 +1,13 @@
 use crate::app::App;
 use crate::db::PendingOp;
-use crate::document::Replica;
 use crate::materialize_ack;
 use crate::runtime::Effects;
 use rune_db::DbEvent;
 
 fn with_pending_op(app: &mut App, op_id: u64, react: impl FnOnce(&mut App, PendingOp)) {
-    if let Some(pending) = app.db_ops.remove(&op_id) {
+    if let Some(pending) = app.db_ops.remove(&op_id)
+        && app.doc(pending.doc).is_some()
+    {
         react(app, pending);
     }
 }
@@ -18,6 +19,9 @@ pub(crate) fn handle_db_event(app: &mut App, evt: DbEvent, effects: &mut Effects
             result: rune_db::OpOutcome::Seq(seq),
         } => with_pending_op(app, op_id, |app, pending| {
             crate::db_ack::resolve_append_ack(app, pending.doc, seq);
+            if let Some(token) = pending.write_token {
+                crate::db_failure::write_landed(app, pending.doc, token);
+            }
         }),
         DbEvent::Ok {
             id: op_id,
@@ -161,26 +165,8 @@ pub(crate) fn handle_db_event(app: &mut App, evt: DbEvent, effects: &mut Effects
                 crate::messages::error(app, format!("command history not saved: {error}"));
                 return;
             }
-            crate::rename::fail_op(app, op_id, error.clone(), effects);
-            if let Some(pending) = pending
-                && pending.doc_scoped
-            {
-                let failed_load_was_binding = pending.load.is_some()
-                    && app
-                        .doc(pending.doc)
-                        .is_some_and(|doc| matches!(doc.replica, Replica::Binding { .. }));
-                if failed_load_was_binding {
-                    crate::db_ack::detach_unrecoverable(app, pending.doc, &error);
-                    return;
-                }
-                let text = match app.doc(pending.doc) {
-                    Some(doc) => format!("{}: {error}", doc.file_name()),
-                    None => error,
-                };
-                crate::messages::error(app, text);
-                return;
-            }
-            materialize_ack::on_store_failure(app, &error);
+            crate::rename::fail_op(app, op_id, error.message.clone(), effects);
+            crate::db_failure::route(app, Some(op_id), pending, error);
         }
         DbEvent::Fatal { error } => {
             crate::rename::fail_all(app, error.clone(), effects);
@@ -200,6 +186,7 @@ pub(crate) fn handle_db_event(app: &mut App, evt: DbEvent, effects: &mut Effects
 mod tests {
     use super::*;
     use crate::db::{Db, DbBridge, DocDb};
+    use crate::document::Replica;
     use rune_core::buffer::Buffer;
     use rune_db::{BlobHash, ClockFn, Store, SyncKind, SyncState, Version};
     use rune_vfs::{Mem, Vfs};
@@ -372,7 +359,7 @@ mod tests {
             &mut app,
             crate::runtime::Msg::Db(rune_db::DbEvent::Err {
                 id: 42,
-                error: "disk full".to_string(),
+                error: rune_db::DbFailure::new(rune_db::FailureKind::Rejected, "disk full"),
             }),
             &mut effects,
         );
@@ -395,7 +382,7 @@ mod tests {
             &mut app,
             crate::runtime::Msg::Db(rune_db::DbEvent::Err {
                 id: 7,
-                error: "disk full".to_string(),
+                error: rune_db::DbFailure::new(rune_db::FailureKind::Rejected, "disk full"),
             }),
             &mut effects,
         );

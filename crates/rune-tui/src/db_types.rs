@@ -37,6 +37,29 @@ pub struct DocDb {
     /// an external reload this binding never saw) introduced.
     pub(crate) synced_content: String,
     pub(crate) pending_rebase: Option<rune_core::undo::Step>,
+    pub(crate) journal: JournalSync,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum JournalSync {
+    InSync,
+    NeedsBridge,
+    BridgeSent,
+}
+
+impl JournalSync {
+    pub(crate) fn after_restart(self) -> JournalSync {
+        match self {
+            JournalSync::InSync => JournalSync::InSync,
+            JournalSync::NeedsBridge | JournalSync::BridgeSent => JournalSync::NeedsBridge,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Refused {
+    NoStore,
+    Disabled,
 }
 
 impl DocDb {
@@ -53,11 +76,18 @@ impl DocDb {
             diverged: false,
             synced_content: String::new(),
             pending_rebase: None,
+            journal: JournalSync::InSync,
         }
     }
 
     pub(crate) fn resolve_append_ack(&mut self, seq: Seq) {
         self.last_known_seq = self.last_known_seq.max(seq);
+    }
+
+    pub(crate) fn write_landed(&mut self, token: BindingToken) {
+        if self.journal == JournalSync::BridgeSent && token == self.token {
+            self.journal = JournalSync::InSync;
+        }
     }
 }
 

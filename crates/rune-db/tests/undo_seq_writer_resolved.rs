@@ -18,7 +18,9 @@ use std::time::Duration;
 
 use rune_core::buffer::AppliedEdit;
 use rune_core::undo::Step;
-use rune_db::{BindingToken, DbEvent, OnEvent, OpOutcome, Seq, Store, TokenOrigin};
+use rune_db::{
+    BindingToken, DbEvent, DbFailure, FailureKind, OnEvent, OpOutcome, Seq, Store, TokenOrigin,
+};
 use rune_vfs::Disk;
 
 fn temp_db_dir(label: &str) -> PathBuf {
@@ -38,6 +40,14 @@ fn recv(rx: &mpsc::Receiver<DbEvent>, id: u64) -> OpOutcome {
         Ok(DbEvent::Ok { id: got, result }) if got == id => result,
         Ok(other) => panic!("op {id}: expected Ok, got {other:?}"),
         Err(e) => panic!("op {id}: timed out waiting for ack: {e}"),
+    }
+}
+
+fn recv_err(rx: &mpsc::Receiver<DbEvent>, id: u64) -> DbFailure {
+    match rx.recv_timeout(Duration::from_secs(10)) {
+        Ok(DbEvent::Err { id: got, error }) if got == id => error,
+        Ok(other) => panic!("op {id}: expected Err, got {other:?}"),
+        Err(e) => panic!("op {id}: timed out waiting for err: {e}"),
     }
 }
 
@@ -273,4 +283,93 @@ fn edit_after_undo_then_redo_keeps_the_document_recoverable() {
         "recover_document must equal the caller's own buffer bytes exactly"
     );
     assert_eq!(buf, "ade");
+}
+
+#[test]
+fn after_a_failed_pointer_write_no_later_write_lands_until_a_resync_restores_the_buffer() {
+    let dir = temp_db_dir("failed-pointer-write");
+    let db_path = dir.join("rune-v1.db");
+
+    let (tx, rx) = mpsc::channel::<DbEvent>();
+    let on_event: OnEvent = Box::new(move |evt| {
+        let _ = tx.send(evt);
+    });
+    let (store, warning) = Store::open(&db_path, Arc::new(Disk), on_event).expect("open store");
+    assert!(
+        warning.is_none(),
+        "must not degrade against a real temp path"
+    );
+    let session_id = store.session_id();
+
+    let scratch_op = store.create_scratch().expect("enqueue create_scratch");
+    let doc_id = match recv(&rx, scratch_op) {
+        OpOutcome::ScratchDocId(id) => id,
+        other => panic!("expected ScratchDocId from CreateScratch, got {other:?}"),
+    };
+
+    let mut buf = String::new();
+    let token = BindingToken::next();
+
+    let append = |store: &Store, token: BindingToken, buf: &mut String, text: &str| {
+        let edit = append_and_edit(buf, text);
+        store
+            .append_edit(
+                doc_id,
+                token,
+                &TokenOrigin::at(Seq(0)),
+                Step {
+                    edits: vec![edit],
+                    ..Step::default()
+                },
+            )
+            .expect("enqueue append")
+    };
+
+    for text in ["a", "b", "c"] {
+        let op = append(&store, token, &mut buf, text);
+        assert!(matches!(recv(&rx, op), OpOutcome::Seq(_)));
+    }
+
+    let fault = rune_db::open_raw_connection_at_path_for_test(&db_path).expect("open db file");
+    fault
+        .execute_batch(
+            "CREATE TRIGGER rune_test_fault BEFORE INSERT ON session_documents \
+             BEGIN SELECT RAISE(ABORT, 'injected'); END",
+        )
+        .expect("arm the fault");
+    let op_failed_undo = store
+        .move_undo_pos(doc_id, token, &TokenOrigin::at(Seq(0)), 1)
+        .expect("enqueue move_undo_pos");
+    recv_err(&rx, op_failed_undo);
+    fault
+        .execute_batch("DROP TRIGGER rune_test_fault")
+        .expect("disarm the fault");
+
+    buf.truncate("a".len());
+    let mut typed = buf.clone();
+    let op_refused = append(&store, token, &mut typed, "d");
+    assert_eq!(recv_err(&rx, op_refused).kind, FailureKind::Rejected);
+
+    let recover = || {
+        let conn =
+            rune_db::open_raw_connection_at_path_for_test(&db_path).expect("open db file directly");
+        rune_db::recover_document(&conn, session_id, doc_id)
+            .expect("recover_document")
+            .content
+    };
+
+    let resync_token = BindingToken::next();
+    let op_resync = store
+        .resync_content(doc_id, resync_token, &TokenOrigin::at(Seq(0)), &buf)
+        .expect("enqueue resync");
+    assert!(matches!(recv(&rx, op_resync), OpOutcome::Seq(_)));
+    assert_eq!(recover(), "a", "the resync must replay the buffer");
+
+    let op_e = append(&store, resync_token, &mut buf, "e");
+    assert!(matches!(recv(&rx, op_e), OpOutcome::Seq(_)));
+
+    store.shutdown();
+
+    assert_eq!(recover(), "ae");
+    assert_eq!(buf, "ae");
 }

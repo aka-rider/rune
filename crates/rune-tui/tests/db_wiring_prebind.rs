@@ -230,12 +230,8 @@ fn undo_pos_error_is_doc_scoped() {
     let id = session.app().active;
     assert!(session.app().doc(id).unwrap().is_store_bound());
 
-    // A local position no `AppendEdit` this session has ever run could
-    // possibly resolve to — the app-side mapping never sends one (it
-    // journals a forward re-base instead), so this drives the writer
-    // thread's own `MoveUndoPos` refusal directly to pin its
-    // `Error::NotFound` routing domain.
     let db_id = session.app().active_doc().doc_db().unwrap().db_id;
+    let token = rune_db::BindingToken::next();
     let op_id = session
         .app()
         .db
@@ -244,7 +240,7 @@ fn undo_pos_error_is_doc_scoped() {
         .store
         .move_undo_pos(
             rune_db::DocId(db_id),
-            rune_db::BindingToken::next(),
+            token,
             &rune_db::TokenOrigin::at(rune_db::Seq(0)),
             999,
         )
@@ -252,7 +248,7 @@ fn undo_pos_error_is_doc_scoped() {
     session
         .app_mut()
         .db_ops
-        .insert(op_id, rune_tui::db::PendingOp::move_undo_pos(id));
+        .insert(op_id, rune_tui::db::PendingOp::move_undo_pos(id, token));
     assert!(session.deliver_db().is_none());
 
     assert!(

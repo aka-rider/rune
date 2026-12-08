@@ -11,6 +11,7 @@ use std::time::Duration;
 use rusqlite::Connection;
 
 use crate::diag::background_note;
+use crate::failure::{DbFailure, FailureKind};
 use crate::ids::SessionId;
 use crate::retry;
 use crate::store::LivenessCheckFn;
@@ -114,7 +115,7 @@ fn reject(op: WriteOp, on_event: &OnEvent, reason: &str) {
     let _ = panic::catch_unwind(AssertUnwindSafe(|| {
         on_event(DbEvent::Err {
             id: op.id,
-            error: reason.to_string(),
+            error: DbFailure::new(FailureKind::WriterGone, reason),
         })
     }));
 }

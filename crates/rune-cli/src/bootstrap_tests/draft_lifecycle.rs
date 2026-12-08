@@ -32,7 +32,6 @@ fn closed_drafts_stay_gone_after_relaunch() {
 }
 
 #[test]
-#[ignore = "repro H1: sticky degraded flag skips forget on close"]
 fn a_store_error_on_one_draft_never_stops_closing_other_drafts_from_forgetting_them() {
     let home = ScratchHome::new("error-then-close");
     let mut run = Launch::bare(&home.0);
@@ -79,7 +78,6 @@ fn a_draft_recovered_by_one_live_rune_is_not_recovered_by_another() {
 }
 
 #[test]
-#[ignore = "repro H4: a busy write degrades the store for good"]
 fn a_busy_write_never_stops_closing_drafts_from_forgetting_them() {
     let home = ScratchHome::new("busy-then-close");
     let mut run = Launch::bare(&home.0);

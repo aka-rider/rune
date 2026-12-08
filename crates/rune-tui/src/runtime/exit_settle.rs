@@ -297,7 +297,7 @@ mod tests {
     fn store_failure(error: &str) -> Msg {
         Msg::Db(rune_db::DbEvent::Err {
             id: u64::MAX,
-            error: error.to_string(),
+            error: rune_db::DbFailure::new(rune_db::FailureKind::Io, error),
         })
     }
 

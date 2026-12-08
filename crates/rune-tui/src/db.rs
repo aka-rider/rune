@@ -62,7 +62,8 @@ impl DbBridge {
         };
         buf.drain(..)
             .filter_map(|evt| match evt {
-                DbEvent::Err { error, .. } | DbEvent::Fatal { error } => Some(error),
+                DbEvent::Err { error, .. } => Some(error.message),
+                DbEvent::Fatal { error } => Some(error),
                 DbEvent::Ok { .. } => None,
             })
             .collect()
@@ -148,10 +149,8 @@ pub struct PendingOp {
     // its failure means this document's read didn't land, never that the
     // store itself can no longer be trusted for recovery.
     pub doc_scoped: bool,
-    // True for an `AppendEdit`: counts the appends still in flight past a
-    // same-row rebaseline `Load`, which are exactly the entries the
-    // writer's restarted numbering already holds.
     pub is_append: bool,
+    pub write_token: Option<rune_db::BindingToken>,
 }
 
 impl PendingOp {
@@ -164,12 +163,14 @@ impl PendingOp {
             merge_gen: None,
             doc_scoped: false,
             is_append: false,
+            write_token: None,
         }
     }
 
-    pub fn append(doc: DocumentId) -> PendingOp {
+    pub fn append(doc: DocumentId, token: rune_db::BindingToken) -> PendingOp {
         PendingOp {
             is_append: true,
+            write_token: Some(token),
             ..PendingOp::new(doc)
         }
     }
@@ -184,37 +185,25 @@ impl PendingOp {
 
     pub fn probe(doc: DocumentId, baseline_epoch: u32) -> PendingOp {
         PendingOp {
-            doc,
-            load: None,
             is_probe: true,
             baseline_epoch: Some(baseline_epoch),
-            merge_gen: None,
             doc_scoped: true,
-            is_append: false,
+            ..PendingOp::new(doc)
         }
     }
 
     pub fn prepare(doc: DocumentId, baseline_epoch: u32) -> PendingOp {
         PendingOp {
-            doc,
-            load: None,
-            is_probe: false,
             baseline_epoch: Some(baseline_epoch),
-            merge_gen: None,
-            doc_scoped: false,
-            is_append: false,
+            ..PendingOp::new(doc)
         }
     }
 
-    pub fn move_undo_pos(doc: DocumentId) -> PendingOp {
+    pub fn move_undo_pos(doc: DocumentId, token: rune_db::BindingToken) -> PendingOp {
         PendingOp {
-            doc,
-            load: None,
-            is_probe: false,
-            baseline_epoch: None,
-            merge_gen: None,
             doc_scoped: true,
-            is_append: false,
+            write_token: Some(token),
+            ..PendingOp::new(doc)
         }
     }
 
@@ -227,13 +216,9 @@ impl PendingOp {
 
     pub fn merge_prep(doc: DocumentId, generation: crate::generation::MergeGen) -> PendingOp {
         PendingOp {
-            doc,
-            load: None,
-            is_probe: false,
-            baseline_epoch: None,
             merge_gen: Some(generation),
             doc_scoped: true,
-            is_append: false,
+            ..PendingOp::new(doc)
         }
     }
 }
@@ -253,6 +238,14 @@ impl Db {
             store,
             bridge,
             degraded,
+        }
+    }
+
+    pub(crate) fn writable(&self) -> Result<&Store, Refused> {
+        if self.degraded {
+            Err(Refused::Disabled)
+        } else {
+            Ok(&self.store)
         }
     }
 
@@ -291,6 +284,7 @@ impl PublishMode {
 }
 
 pub use crate::db_types::{DocDb, FileBinding};
+pub(crate) use crate::db_types::{JournalSync, Refused};
 
 #[path = "db_app.rs"]
 mod db_app;
@@ -308,7 +302,7 @@ mod tests {
     fn failure(error: &str) -> DbEvent {
         DbEvent::Err {
             id: 1,
-            error: error.to_string(),
+            error: rune_db::DbFailure::new(rune_db::FailureKind::Io, error),
         }
     }
 
@@ -349,7 +343,7 @@ mod tests {
         let received: Vec<String> = rx
             .try_iter()
             .map(|msg| match msg {
-                Msg::Db(DbEvent::Err { error, .. }) => error,
+                Msg::Db(DbEvent::Err { error, .. }) => error.message,
                 other => panic!("unexpected message {other:?}"),
             })
             .collect();
