@@ -234,3 +234,7 @@ pub fn reconstruct_scratch(
 #[cfg(test)]
 #[path = "scratch_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "scratch_forget_tests.rs"]
+mod forget_tests;
