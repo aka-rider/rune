@@ -44,16 +44,6 @@ the fuzzer's own `CLIP-OSC52` invariant needs a documented read-only carve-out i
 is intentional product behavior. Not investigated further — out of scope for the viewport-clamp
 fix this TODO was filed alongside.
 
-## Double adoption of a dead session's draft
-
-Adopting a recovered scratch row at launch claims nothing in `session_documents` until the first
-journal write (see `adopt_scratch_doc` in crates/rune-tui/src/db_ack.rs and `reconstruct_scratch`
-in crates/rune-db/src/scratch.rs). Two launches racing before either journals can both adopt the
-same row. Now that `forget_scratch` can delete a row and SQLite reuses the freed rowid
-(`documents.id` has no AUTOINCREMENT), the loser can journal onto a rowid that was re-minted for
-a different draft. Fix candidate: claim the row in `session_documents` at adoption time, before
-binding.
-
 ## Chord labels hard-coded in user-facing text
 
 Several messages and footer rows spell a chord by hand instead of reading it from the binding
@@ -220,28 +210,21 @@ cursor beyond the right edge of an unwrapped line is painted nowhere and nothing
 multi-cursor edit can change text the user cannot see. Candidate fix: reveal the cursor the last command
 moved or added, not only the primary one.
 
-## Persistent undo: neither the redo tail nor a long session's history is capped on disk
+## Persistent undo: the redo tail and a long session's history are never trimmed while it runs
 
-`rune-db`'s `history::replay` only hides everything older than the newest 1000 `done` steps (never
-past the undo position) from the lineage it returns; it deletes nothing. Rows are deleted only by
-`history::trim_to_cap`, and its sole caller is `succession::adopt_dead_lineage`, so the cap is
-enforced once per restart. Two consequences:
+`history::replay` keeps a window of the lineage: the 1000 newest done steps counted back from the undo
+pointer, plus the whole redo tail after it. Steps older than the window are hidden from the lineage but not deleted. Rows go only through
+`history::trim_to_cap`, whose sole caller `succession::take_over_lineage` (a dead session's file or draft)
+runs once per restart, and only then does the user see `HistoryLoss::Truncated`. Two consequences:
 
-- A session parked deep in undo (more than 1000 undone steps) keeps its whole redo tail.
-- A single long session's `events` table grows without bound. Every reopen of a document in it reads
-  and verifies every row after the snapshot nearest the cap floor, so the cost of a reopen and the
-  size of the store grow with the length of the session.
+- A session parked more than 1000 steps deep in undo keeps every redo step; the window caps only the done side.
+- A single long session's `events` table grows without bound. Every reopen reads and verifies every row after
+  the snapshot nearest the window floor, so the cost of a reopen and the size of the store grow with the
+  length of the session.
 
-Fix: trim in the same load-time transaction that computes the lineage, which is only safe while no
-binding has numbered undo positions against the rows (see `trim_to_cap`), or make the writer trim
-as it appends. Delete the far end of the redo tail the same way.
-
-## Persistent undo: untitled drafts do not carry their history across a restart
-
-`succession::adopt_dead_lineage` hands a dead session's events, snapshots and observations to the next
-session that opens the same disk-backed document. An untitled draft is reconstructed by `scratch.rs`
-instead, which rebuilds its content but not its undo steps, so a draft recovered after a restart starts
-with an empty undo stack. Fix: make scratch reconstruction re-own the dead session's rows the same way.
+Fix: trim in the same load-time transaction that computes the lineage, which is only safe while no binding
+has numbered undo positions against the rows (see `trim_to_cap`), or make the writer trim as it appends.
+Cap the far end of the redo tail the same way.
 
 ## Persistent undo: a dead session without a saved baseline is not adopted
 
@@ -388,14 +371,13 @@ That path skips the nextest profiles in `.config/nextest.toml`, including the `c
 
 `crates/rune-vfs/src/mem/mod.rs` is 530 lines: the in-memory `Mem` filesystem (lines 1-400) and its `#[cfg(test)] mod tests` (lines 401-530). Split candidate: move the test module into `crates/rune-vfs/src/mem/tests.rs` and register it as `#[cfg(test)] mod tests;`, which leaves `mod.rs` near 400 lines.
 
-## An exit report that stderr cannot take is lost
+## The exit report goes only to stderr, and nobody can read it after a hangup
 
-After a hangup the terminal is gone, so the exit report (`runtime::stderr_report`) cannot be written and
-it is dropped. The writer no longer panics on that (the old `eprintln!` aborted during unwind), but a
-lost report can hide that the next launch may restore older text. Fix: when the stderr write fails, store
-the report lines under one `ui_settings` key through the recovery store before it shuts down, and have
-the next launch post them as errors and delete the key. If the store itself is the failure, nothing can
-be persisted and the loss stays accepted.
+`runtime::stderr_report` writes the exit report (what was and was not saved or recovered) to stderr. After
+SIGHUP the terminal is gone, so the write fails and the report is dropped; that can hide that the next launch
+restores older text. Fix: persist the report lines through the recovery store under one `ui_settings` key
+before it shuts down, and have the next launch post them as errors, then delete the key. If the store itself
+is the failure, nothing can be persisted and the loss stays accepted.
 
 ## A draft named while the recovery store is dead leaves its scratch row behind
 
@@ -417,6 +399,14 @@ persistence channel for a duplicate that harms no data, so it is not done.
 
 A draft whose row was still being created when the store failed is detached without its row id. It gets no
 warning, though its row may still reappear.
+
+## Fuzz: restart invariants excuse a loss that the user was never told about
+
+Seed 2 once failed under a full disk with "store opened degraded". `RESTART-DRAFTS` and `RESTART-UNDO` must
+excuse a lost draft or undo history only when the degraded warning was actually shown to the user in that
+session. That excuse is not implemented, so the invariants either fail on a legitimate degraded run or, if
+loosened, would hide a loss nobody was told about. Fix: have the driver record the warnings it saw
+(`DocFacts`, `Disclosed`) and excuse the loss only when the matching warning is among them.
 
 ## A link-open failure that lands during quit is dropped
 
