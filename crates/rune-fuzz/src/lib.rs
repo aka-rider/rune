@@ -95,10 +95,11 @@
 //! - `REDO-TOTAL` — pressing redo back up to `journal_pos == journal_len`
 //!   restores the pre-undo-drive content byte-for-byte (end-of-session,
 //!   once, immediately after `UNDO-TOTAL`).
-//! - `UNDO-GROUP` — one undo press of the `UNDO-TOTAL` drive never takes a
-//!   `Paste`/`Cut`/`StripTrailingWhitespace`/`Other` step together with
-//!   another step, and never spans a cursor move between two steps
-//!   (end-of-session, after every press).
+//! - `UNDO-GROUP` — every undo press only moves back, never takes an
+//!   isolated-kind step together with another step, never crosses a sealed
+//!   step or a cursor move inside its group (every step); redoing each
+//!   press of the `UNDO-TOTAL` drive lands exactly where that press started
+//!   (end-of-session).
 //! - `HL-CLAMPED` — every stored highlight span satisfies `start < end`,
 //!   `end <= content.len()`, and both endpoints are `char` boundaries
 //!   (plan WP7.S7).

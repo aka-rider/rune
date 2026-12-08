@@ -20,7 +20,6 @@
 //! untitled draft active no longer misreads "the keys went somewhere else"
 //! as "undo doesn't converge".
 
-use rune_core::cursor::Cursor;
 use rune_core::undo::{EditKind, Step};
 
 use super::{Violation, trunc};
@@ -140,14 +139,25 @@ pub fn redo_total(pre_undo: &Snapshot, after: &Snapshot) -> Option<Violation> {
     None
 }
 
-/// `UNDO-GROUP` (end-of-session, after every press of the `UNDO-TOTAL`
-/// drive) — `undone` is the slice of journal steps one undo press just
-/// moved over, oldest first. A press is one undo group: it never takes a
-/// `Paste`/`Cut`/`StripTrailingWhitespace`/`Other` step together with any
-/// other step, and it never spans a place where the cursors moved between
-/// two steps (`cursors_before` of a step not equal to the previous step's
-/// `cursors_after` in position and anchor).
-pub fn undo_group(undone: &[Step]) -> Option<Violation> {
+pub struct UndoPress<'a> {
+    pub history: &'a [&'a Step],
+    pub pos_before: usize,
+    pub pos_after: usize,
+}
+
+pub fn undo_group(press: &UndoPress<'_>) -> Option<Violation> {
+    let Some(undone) = press.history.get(press.pos_after..press.pos_before) else {
+        return Some(Violation::new(
+            "UNDO-GROUP",
+            format!(
+                "one undo press moved the journal from pos={} to pos={} over a history of {} \
+                 steps; an undo press only ever moves back within the history",
+                press.pos_before,
+                press.pos_after,
+                press.history.len()
+            ),
+        ));
+    };
     if undone.len() > 1
         && let Some(step) = undone.iter().find(|s| is_isolated(s.kind))
     {
@@ -160,16 +170,25 @@ pub fn undo_group(undone: &[Step]) -> Option<Violation> {
             ),
         ));
     }
+    if let Some(offset) = undone.iter().skip(1).position(|s| s.seals_before) {
+        return Some(Violation::new(
+            "UNDO-GROUP",
+            format!(
+                "one undo press crossed a sealed step at pos={} inside its group of {} steps",
+                press.pos_after + 1 + offset,
+                undone.len()
+            ),
+        ));
+    }
     for pair in undone.windows(2) {
         let [earlier, later] = pair else { continue };
-        if !same_places(&later.cursors_before, &earlier.cursors_after) {
+        if later.cursors_before != earlier.cursors_after {
             return Some(Violation::new(
                 "UNDO-GROUP",
                 format!(
                     "one undo press crossed a cursor move: a step ended with cursors {:?} and the \
                      next began with {:?}",
-                    places(&earlier.cursors_after),
-                    places(&later.cursors_before)
+                    earlier.cursors_after, later.cursors_before
                 ),
             ));
         }
@@ -177,20 +196,49 @@ pub fn undo_group(undone: &[Step]) -> Option<Violation> {
     None
 }
 
+pub fn undo_round_trip(departed: &Snapshot, landed: &Snapshot) -> Option<Violation> {
+    if landed.journal_pos == departed.journal_pos && landed.content == departed.content {
+        return None;
+    }
+    Some(Violation::new(
+        "UNDO-GROUP",
+        format!(
+            "redoing the group one undo press removed did not land where that press started: \
+             expected pos={} content={:?}, landed at pos={} content={:?}",
+            departed.journal_pos,
+            trunc(&departed.content, 80),
+            landed.journal_pos,
+            trunc(&landed.content, 80)
+        ),
+    ))
+}
+
+pub fn undo_back(first_landing: &Snapshot, landed: &Snapshot) -> Option<Violation> {
+    if landed.journal_pos == first_landing.journal_pos && landed.content == first_landing.content {
+        return None;
+    }
+    Some(Violation::new(
+        "UNDO-GROUP",
+        format!(
+            "undoing again after the redo drive ended past a mid-group start did not land where \
+             the first undo press landed: expected pos={} content={:?}, landed at pos={} \
+             content={:?}",
+            first_landing.journal_pos,
+            trunc(&first_landing.content, 80),
+            landed.journal_pos,
+            trunc(&landed.content, 80)
+        ),
+    ))
+}
+
 fn is_isolated(kind: EditKind) -> bool {
-    matches!(
-        kind,
-        EditKind::Paste | EditKind::Cut | EditKind::StripTrailingWhitespace | EditKind::Other
-    )
-}
-
-fn places(cursors: &[Cursor]) -> Vec<(usize, usize)> {
-    cursors
-        .iter()
-        .map(|c| (c.position.get(), c.anchor.get()))
-        .collect()
-}
-
-fn same_places(a: &[Cursor], b: &[Cursor]) -> bool {
-    places(a) == places(b)
+    match kind {
+        EditKind::Insert | EditKind::DeleteLeft | EditKind::DeleteRight => false,
+        EditKind::DeleteWordLeft
+        | EditKind::DeleteWordRight
+        | EditKind::Paste
+        | EditKind::Cut
+        | EditKind::StripTrailingWhitespace
+        | EditKind::Other => true,
+    }
 }

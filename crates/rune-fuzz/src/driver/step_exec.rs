@@ -272,6 +272,9 @@ pub(super) fn step_and_check(
 
     let mut violation = invariant::check_all(prev, &next, &ctx);
     if violation.is_none() {
+        violation = checks::undo_press_check(&state.app, prev, &next, &ctx.msg);
+    }
+    if violation.is_none() {
         violation = state.rediverge.observe(prev, &next, &ctx);
     }
     if violation.is_none() {

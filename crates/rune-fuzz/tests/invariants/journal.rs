@@ -1,14 +1,16 @@
-//! WP6.S5 detection tests: `REDO-CLEAR`, `UNDO-TOTAL`, `REDO-TOTAL`, `UNDO-GROUP`.
+//! WP6.S5 detection tests: `REDO-CLEAR`, `UNDO-TOTAL`, `REDO-TOTAL`.
 
 use rune_core::coords::{BufferOffset, VisualCol};
 use rune_core::cursor::{Cursor, CursorId};
 use rune_core::undo::{EditKind, Step};
 use rune_fuzz::action::Action;
 use rune_fuzz::driver;
-use rune_fuzz::invariant::{redo_clear, redo_total, undo_group, undo_total};
+use rune_fuzz::invariant::{
+    UndoPress, redo_clear, redo_total, undo_back, undo_group, undo_round_trip, undo_total,
+};
 use rune_tui::keymap::{KeyCode, Mods};
 
-use crate::support::{base_snapshot, key};
+use crate::support::{base_snapshot, key, sup};
 
 // ---------------------------------------------------------------------
 // REDO-CLEAR
@@ -168,10 +170,6 @@ fn redo_total_accepts_a_mid_history_target_not_the_full_tip() {
     assert_eq!(redo_total(&pre_undo, &after), None);
 }
 
-// ---------------------------------------------------------------------
-// UNDO-GROUP
-// ---------------------------------------------------------------------
-
 fn cursor_at(offset: usize) -> Cursor {
     Cursor {
         position: BufferOffset(offset),
@@ -191,24 +189,123 @@ fn step(kind: EditKind, before: usize, after: usize) -> Step {
     }
 }
 
+fn undo_of_all(history: &[Step]) -> Option<rune_fuzz::invariant::Violation> {
+    let history: Vec<&Step> = history.iter().collect();
+    undo_group(&UndoPress {
+        history: &history,
+        pos_before: history.len(),
+        pos_after: 0,
+    })
+}
+
 #[test]
-fn undo_group_detects_a_paste_taken_together_with_another_step() {
+fn undo_group_detects_an_isolated_step_taken_together_with_another() {
     let undone = [step(EditKind::Insert, 0, 1), step(EditKind::Paste, 1, 4)];
-    let v = undo_group(&undone).expect("a paste must never share an undo press with a neighbour");
+    let v = undo_of_all(&undone).expect("a paste must never share an undo press with a neighbour");
+    assert_eq!(v.id, "UNDO-GROUP");
+}
+
+#[test]
+fn undo_group_detects_a_press_crossing_a_sealed_step() {
+    let sealed = Step {
+        seals_before: true,
+        ..step(EditKind::Insert, 1, 2)
+    };
+    let undone = [step(EditKind::Insert, 0, 1), sealed];
+    let v = undo_of_all(&undone).expect("a sealed step must start its own group");
     assert_eq!(v.id, "UNDO-GROUP");
 }
 
 #[test]
 fn undo_group_detects_a_press_crossing_a_cursor_move() {
     let undone = [step(EditKind::Insert, 0, 1), step(EditKind::Insert, 7, 8)];
-    let v = undo_group(&undone).expect("a cursor move between steps must split the press");
+    let v = undo_of_all(&undone).expect("a cursor move between steps must split the press");
     assert_eq!(v.id, "UNDO-GROUP");
 }
 
 #[test]
-fn undo_group_accepts_a_continuous_typing_run_and_a_lone_paste() {
-    let typing = [step(EditKind::Insert, 0, 1), step(EditKind::Insert, 1, 2)];
-    assert_eq!(undo_group(&typing), None);
-    assert_eq!(undo_group(&[step(EditKind::Paste, 0, 3)]), None);
-    assert_eq!(undo_group(&[]), None);
+fn undo_group_detects_a_press_that_moved_the_journal_forward() {
+    let history = [step(EditKind::Insert, 0, 1)];
+    let history: Vec<&Step> = history.iter().collect();
+    let v = undo_group(&UndoPress {
+        history: &history,
+        pos_before: 0,
+        pos_after: 1,
+    })
+    .expect("an undo press never moves forward");
+    assert_eq!(v.id, "UNDO-GROUP");
+}
+
+#[test]
+fn undo_group_accepts_a_sealed_first_step_a_continuous_run_and_a_lone_paste() {
+    let first_sealed = Step {
+        seals_before: true,
+        ..step(EditKind::Insert, 0, 1)
+    };
+    assert_eq!(
+        undo_of_all(&[first_sealed, step(EditKind::Insert, 1, 2)]),
+        None
+    );
+    assert_eq!(undo_of_all(&[step(EditKind::Paste, 0, 3)]), None);
+    assert_eq!(undo_of_all(&[]), None);
+}
+
+#[test]
+fn undo_round_trip_detects_a_redo_landing_past_where_the_undo_started() {
+    let mut departed = base_snapshot("foo b");
+    departed.journal_pos = 5;
+    let mut landed = base_snapshot("foo bar");
+    landed.journal_pos = 7;
+    let v = undo_round_trip(&departed, &landed).expect("redo must land where undo started");
+    assert_eq!(v.id, "UNDO-GROUP");
+}
+
+#[test]
+fn undo_round_trip_accepts_a_redo_landing_where_the_undo_started() {
+    let mut departed = base_snapshot("foo bar");
+    departed.journal_pos = 7;
+    let landed = departed.clone();
+    assert_eq!(undo_round_trip(&departed, &landed), None);
+}
+
+#[test]
+fn a_session_ending_inside_an_undo_group_trips_nothing() {
+    let ctrl_m = Action::Key(key(
+        KeyCode::Char('m'),
+        Mods {
+            ctrl: true,
+            ..Mods::NONE
+        },
+    ));
+    let actions = vec![
+        Action::Type("!".to_string()),
+        Action::DeliverDb,
+        Action::DivergeDisk,
+        Action::DeliverDb,
+        ctrl_m,
+        Action::DeliverDb,
+        Action::Type("abc".to_string()),
+        Action::Key(key(KeyCode::Char('z'), sup())),
+    ];
+    let result = driver::run(driver::DOC_PATH, "hello", &actions);
+    assert!(
+        result.violation.is_none(),
+        "{}",
+        result
+            .violation
+            .as_ref()
+            .map_or_default(|v| format!("{}: {}", v.id, v.message))
+    );
+    assert!(result.merge_activated);
+}
+
+#[test]
+fn undo_back_detects_an_undo_that_misses_where_the_first_undo_landed() {
+    let mut first_landing = base_snapshot("!hello");
+    first_landing.journal_pos = 2;
+    let mut landed = base_snapshot("a!hello");
+    landed.journal_pos = 3;
+    let v = undo_back(&first_landing, &landed).expect("undo must land on the first landing");
+    assert_eq!(v.id, "UNDO-GROUP");
+    assert_eq!(undo_back(&first_landing, &first_landing.clone()), None);
 }
