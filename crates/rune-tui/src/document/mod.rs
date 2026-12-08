@@ -14,7 +14,6 @@ use save_state::{SaveState, SaveTicketMint};
 use std::num::NonZeroU64;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Instant;
 
 use rune_core::buffer::{Buffer, Edit, SortedEdits, clamp_to_char_boundary};
 use rune_core::coords::{BufferOffset, VisualCol};
@@ -29,7 +28,6 @@ use crate::db::DocDb;
 pub use crate::document_support::Hydration;
 use crate::document_support::{is_suspicious_shrink, kind_for};
 use crate::highlight::HighlightState;
-use crate::undogroup::Direction;
 use crate::viewport::Viewport;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -44,10 +42,6 @@ pub struct Document {
     pub reveal_engaged: bool,
     pub(crate) search_reveal_offsets: Vec<usize>,
     pub journal: Journal,
-    pub(crate) ladder_presses: usize,
-    pub(crate) ladder_pressed_at: Option<Instant>,
-    pub(crate) ladder_direction: Option<Direction>,
-    pub(crate) ladder_anchor: Option<usize>,
     pub read_only: ReadOnly,
     pub pinned: bool,
     file_path: Option<crate::resolved::ResolvedPath>,
@@ -132,10 +126,6 @@ impl Document {
             reveal_engaged: true,
             search_reveal_offsets: Vec::new(),
             journal: Journal::new(),
-            ladder_presses: 0,
-            ladder_pressed_at: None,
-            ladder_direction: None,
-            ladder_anchor: None,
             read_only: ReadOnly::No,
             file_path: None,
             saved_version,

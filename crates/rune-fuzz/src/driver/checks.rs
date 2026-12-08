@@ -177,10 +177,6 @@ pub(super) fn drive_end_of_session_checks(
         && !restore_editor_focus(state, prev, outcome)
         && state.app.active == state.seed_doc
     {
-        state
-            .manual_clock
-            .advance(rune_tui::undogroup::LADDER_RESET);
-
         let pre_undo = prev.clone();
         let bound = pre_undo.journal_len.saturating_add(8);
 
@@ -190,6 +186,7 @@ pub(super) fn drive_end_of_session_checks(
             && prev.journal_pos != 0
             && presses < bound
         {
+            let pos_before = prev.journal_pos;
             let (msg, tag) = key_step(
                 &state.app,
                 KeyInput {
@@ -201,6 +198,11 @@ pub(super) fn drive_end_of_session_checks(
                 },
             );
             if step_and_check(state, prev, msg, tag, None, outcome) {
+                break;
+            }
+            if let Some(v) = undone_group_violation(state, prev.journal_pos, pos_before) {
+                outcome.violation = Some(v);
+                outcome.final_snapshot = Some(Snapshot::capture(&mut state.app, true));
                 break;
             }
             presses += 1;
@@ -243,4 +245,14 @@ pub(super) fn drive_end_of_session_checks(
             }
         }
     }
+}
+
+fn undone_group_violation(state: &State, pos_after: usize, pos_before: usize) -> Option<Violation> {
+    let undone = state
+        .app
+        .active_doc()
+        .journal
+        .steps()
+        .get(pos_after..pos_before)?;
+    invariant::undo_group(undone)
 }

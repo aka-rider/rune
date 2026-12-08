@@ -3,6 +3,7 @@
 
 use crate::buffer::{AppliedEdit, Buffer, BufferError, Edit, SortedEdits, duplicate_applied_start};
 use crate::cursor::Cursor;
+use crate::undo_group::{Mark, classify};
 
 /// Merge every pair of adjacent/overlapping edits where the EARLIER edit
 /// is a PURE DELETE (`insert` empty) into one covering their union,
@@ -253,29 +254,53 @@ impl JournalCommit {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Journal {
     steps: Vec<Step>,
+    marks: Vec<Mark>,
     pos: usize,
 }
 
 impl Journal {
     pub fn new() -> Journal {
-        Journal {
-            steps: Vec::new(),
-            pos: 0,
-        }
+        Journal::default()
     }
 
-    pub fn from_parts(mut done: Vec<Step>, undone: Vec<Step>) -> Journal {
+    pub fn from_parts(done: Vec<Step>, undone: Vec<Step>) -> Journal {
         let pos = done.len();
-        done.extend(undone);
-        Journal { steps: done, pos }
+        let mut journal = Journal::new();
+        for step in done.into_iter().chain(undone) {
+            journal.append(step);
+        }
+        journal.pos = pos;
+        journal
     }
 
     /// Record a new step, discarding any redo tail past the current
     /// position.
     pub fn push(&mut self, step: Step) {
         self.steps.truncate(self.pos);
-        self.steps.push(step);
+        self.marks.truncate(self.pos);
+        self.append(step);
         self.pos = self.steps.len();
+    }
+
+    fn append(&mut self, step: Step) {
+        let prev = self.steps.last().zip(self.marks.last().copied());
+        self.marks.push(classify(prev, &step));
+        self.steps.push(step);
+    }
+
+    pub fn undo_group_len(&self) -> usize {
+        let done = self.marks.get(..self.pos).unwrap_or_default();
+        match done.iter().rposition(|m| m.starts_group) {
+            Some(start) => self.pos - start,
+            None => done.len(),
+        }
+    }
+
+    pub fn redo_group_len(&self) -> usize {
+        let Some(after_first) = self.marks.get(self.pos + 1..) else {
+            return 0;
+        };
+        1 + after_first.iter().take_while(|m| !m.starts_group).count()
     }
 
     pub fn undo_peek(&self) -> Option<(&Step, JournalCommit)> {

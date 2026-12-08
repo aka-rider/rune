@@ -107,8 +107,6 @@ fn apply_owned_and_followers(
                 cursors_after: cursors_after.clone(),
                 kind,
             });
-            doc.ladder_presses = 0;
-            doc.ladder_anchor = None;
             db::append_edit(
                 app,
                 id,

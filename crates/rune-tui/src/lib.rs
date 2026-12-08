@@ -80,7 +80,6 @@ pub mod testgrid;
 pub mod theme;
 pub mod title;
 pub(crate) mod trash;
-pub mod undogroup;
 pub mod viewport;
 pub(crate) mod width;
 pub mod workspace;

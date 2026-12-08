@@ -1,6 +1,6 @@
 use rune_core::buffer::{AppliedEdit, Buffer, Edit};
 use rune_core::cursor::{Cursor, CursorId, CursorSet};
-use rune_core::undo::{EditKind, Journal};
+use rune_core::undo::EditKind;
 
 use crate::app::App;
 use crate::commands::edit_core::commit_edit_batch;
@@ -10,7 +10,6 @@ use crate::commands::nav_line;
 use crate::db_enqueue as db;
 use crate::document::{DocumentId, ReadOnly};
 use crate::messages;
-use crate::undogroup::{self, Direction, Tier};
 
 pub(crate) fn per_cursor_selection_edits(
     app: &mut App,
@@ -165,42 +164,6 @@ fn merge_active_on(app: &App, id: DocumentId) -> bool {
     matches!(&app.merge, crate::merge::MergeState::Active { doc, .. } if *doc == id)
 }
 
-fn ladder_press(
-    app: &mut App,
-    id: DocumentId,
-    direction: Direction,
-    steps_for: fn(&Journal, Tier) -> usize,
-) -> usize {
-    let now = app.clock.now();
-    let Some(doc) = app.doc_mut(id) else {
-        return 0;
-    };
-    let reset = doc.ladder_direction != Some(direction)
-        || doc
-            .ladder_pressed_at
-            .is_none_or(|last| now.duration_since(last) >= undogroup::LADDER_RESET);
-    if reset {
-        doc.ladder_presses = 0;
-        if direction == Direction::Undo {
-            doc.ladder_anchor = Some(doc.journal.pos());
-        }
-    }
-    doc.ladder_direction = Some(direction);
-    let tier = undogroup::tier_for(doc.ladder_presses);
-    let mut count = steps_for(&doc.journal, tier);
-    if direction == Direction::Redo {
-        match doc.ladder_anchor {
-            Some(anchor) if doc.journal.pos() < anchor => {
-                count = count.min(anchor - doc.journal.pos());
-            }
-            _ => doc.ladder_anchor = None,
-        }
-    }
-    doc.ladder_presses += 1;
-    doc.ladder_pressed_at = Some(now);
-    count
-}
-
 pub fn undo(app: &mut App, id: DocumentId) {
     let Some(read_only) = app.doc(id).map(|doc| doc.read_only) else {
         return;
@@ -221,7 +184,7 @@ pub fn undo(app: &mut App, id: DocumentId) {
     let count = if merge_active_on(app, id) {
         1
     } else {
-        ladder_press(app, id, Direction::Undo, undogroup::steps_for)
+        app.doc(id).map_or(0, |doc| doc.journal.undo_group_len())
     };
 
     let pre_content = app
@@ -282,7 +245,7 @@ pub fn redo(app: &mut App, id: DocumentId) {
     let count = if merge_active_on(app, id) {
         1
     } else {
-        ladder_press(app, id, Direction::Redo, undogroup::steps_for_redo)
+        app.doc(id).map_or(0, |doc| doc.journal.redo_group_len())
     };
 
     let pre_content = app
