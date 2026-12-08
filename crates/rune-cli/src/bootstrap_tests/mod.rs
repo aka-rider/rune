@@ -13,6 +13,7 @@ mod image_first;
 mod launch_basics;
 mod panic_and_diff;
 mod restart_undo;
+mod save_path;
 
 struct CountingReadVfs {
     inner: Mem,

@@ -2,6 +2,8 @@
 
 use rusqlite::{Connection, Transaction};
 
+use rune_core::buffer::AppliedEdit;
+
 use crate::ids::DocId;
 
 pub(crate) fn open() -> Connection {
@@ -22,4 +24,17 @@ pub(crate) fn insert_test_document(tx: &Transaction<'_>) -> DocId {
 
 pub(crate) fn always_dead(_pid: i64, _started_at: &str) -> bool {
     false
+}
+
+pub(crate) fn always_alive(_pid: i64, _started_at: &str) -> bool {
+    true
+}
+
+pub(crate) fn text_insert(s: &str) -> Vec<AppliedEdit> {
+    vec![AppliedEdit {
+        start: 0,
+        end: 0,
+        deleted: String::new(),
+        insert: s.to_string(),
+    }]
 }

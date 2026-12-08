@@ -17,6 +17,7 @@ use rune_db::SyncKind;
 
 use crate::app::App;
 use crate::db::PendingOp;
+use crate::db_failure::{Reach, degrade_if_store_wide};
 use crate::document::Document;
 use crate::messages;
 use crate::runtime::Effects;
@@ -67,7 +68,14 @@ pub(crate) fn begin(app: &mut App, intent: MergeIntent, _effects: &mut Effects) 
             app.db_ops
                 .insert(op_id, PendingOp::merge_prep(id, generation));
         }
-        Err(e) => crate::materialize_ack::on_store_failure(app, &e.to_string()),
+        Err(e) => {
+            if let Reach::Scoped(failure) = degrade_if_store_wide(app, &e) {
+                messages::error(
+                    app,
+                    format!("merge not started \u{2014} {failure}; try again"),
+                );
+            }
+        }
     }
 }
 
@@ -194,7 +202,14 @@ fn enqueue_resolve_abandon(app: &mut App, doc: crate::document::DocumentId) {
                 binding.baseline_epoch = binding.baseline_epoch.wrapping_add(1);
             }
         }
-        Err(e) => crate::materialize_ack::on_store_failure(app, &e.to_string()),
+        Err(e) => {
+            if let Reach::Scoped(failure) = degrade_if_store_wide(app, &e) {
+                messages::error(
+                    app,
+                    format!("merge outcome not recorded \u{2014} {failure}"),
+                );
+            }
+        }
     }
 }
 

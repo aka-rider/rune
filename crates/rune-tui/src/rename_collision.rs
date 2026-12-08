@@ -1,4 +1,5 @@
 use super::*;
+use crate::db_failure::{Reach, degrade_if_store_wide};
 
 pub fn replace_allowed(app: &App) -> bool {
     let Some(doc_id) = collision_doc(app) else {
@@ -47,7 +48,13 @@ pub fn replace_confirmed(app: &mut App) {
         Err(e) => {
             app.rename = RenameState::Idle;
             guard::clear_guard(app);
-            crate::materialize_ack::on_store_failure(app, &e.to_string());
+            if let Reach::Scoped(failure) = degrade_if_store_wide(app, &e) {
+                messages::error(
+                    app,
+                    format!("replace not started \u{2014} {failure}; try again"),
+                );
+                return_to_title(app, doc);
+            }
         }
     }
 }

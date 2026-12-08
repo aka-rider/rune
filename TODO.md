@@ -402,13 +402,6 @@ PROPTEST_CASES=512 cargo test -p rune-fuzz --test human_session -- --ignored --e
 That path skips the nextest profiles in `.config/nextest.toml`, including the `ci` profile's timeout. Fix: add
 `cargo-nextest` to `devbox.json`, or have the Makefile fail with a clear message when it is missing.
 
-## Enqueue failures of save, rename and merge ops still disable recovery for every document
-
-`db_failure::enqueue_failed` judges journal, snapshot, load, probe and draft ops by failure kind. The enqueue sites in
-`save/materialize.rs`, `materialize_ack.rs`, `rename_create.rs`, `rename_collision.rs` and `merge/` still call
-`on_store_failure` for any error, so a full writer queue there still disables recovery. Fix: route them through
-`enqueue_failed` once each one can abandon its own save or rename without the store-wide sweep.
-
 ## A draft whose recovery row could not be created stays unrecoverable
 
 A non-fatal failure of `CreateScratch` (busy, rejected) detaches that draft with a message, and nothing retries the

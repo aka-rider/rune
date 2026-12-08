@@ -5,13 +5,25 @@ use crate::db::{JournalSync, PendingOp};
 use crate::document::{DocumentId, Replica};
 use crate::{materialize_ack, messages};
 
-pub(crate) fn enqueue_failed(app: &mut App, pending: PendingOp, error: &rune_db::Error) {
+pub(crate) enum Reach {
+    StoreWide,
+    Scoped(DbFailure),
+}
+
+pub(crate) fn degrade_if_store_wide(app: &mut App, error: &rune_db::Error) -> Reach {
     let failure = DbFailure::from(error);
     if failure.kind.is_store_wide() {
         materialize_ack::on_store_failure(app, &failure.message);
-        return;
+        Reach::StoreWide
+    } else {
+        Reach::Scoped(failure)
     }
-    route(app, None, Some(pending), failure);
+}
+
+pub(crate) fn enqueue_failed(app: &mut App, pending: PendingOp, error: &rune_db::Error) {
+    if let Reach::Scoped(failure) = degrade_if_store_wide(app, error) {
+        route(app, None, Some(pending), failure);
+    }
 }
 
 pub(crate) fn route(

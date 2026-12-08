@@ -5,6 +5,7 @@ use rune_db::RenameOutcome;
 use rune_vfs::Vfs;
 
 use crate::app::App;
+use crate::db_failure::{Reach, degrade_if_store_wide};
 use crate::document::{DocumentId, Replica};
 use crate::messages;
 use crate::rename::{Commit, RenameState, Ticket};
@@ -99,19 +100,21 @@ fn commit_now(
         let Ok(clearance) = gate::clear(app, id, SaveEntry::BindNew) else {
             return Commit::Refused;
         };
-        crate::save::bind_new_now(app, id, to, &clearance);
-        return Commit::Accepted;
+        return crate::save::bind_new_now(app, id, to, &clearance);
     }
-    if let Some(ticket) = enqueue_rename(app, id, &from, &to, via, effects) {
-        app.rename = RenameState::Committing {
-            doc: id,
-            from,
-            to,
-            ticket,
-            draft_baseline: None,
-        };
+    match enqueue_rename(app, id, &from, &to, via, effects) {
+        Ok(ticket) => {
+            app.rename = RenameState::Committing {
+                doc: id,
+                from,
+                to,
+                ticket,
+                draft_baseline: None,
+            };
+            Commit::Accepted
+        }
+        Err(commit) => commit,
     }
-    Commit::Accepted
 }
 
 fn enqueue_rename(
@@ -121,19 +124,25 @@ fn enqueue_rename(
     to: &Path,
     via: Via,
     effects: &mut Effects,
-) -> Option<Ticket> {
+) -> Result<Ticket, Commit> {
     if let Via::Store { db_id, .. } = via
         && let Some(db) = app.db.as_ref()
     {
         return match db.store.rename_file(rune_db::DocId(db_id), from, to) {
             Ok(op_id) => {
                 app.db_ops.insert(op_id, crate::db::PendingOp::new(id));
-                Some(Ticket::Db(op_id))
+                Ok(Ticket::Db(op_id))
             }
-            Err(e) => {
-                crate::materialize_ack::on_store_failure(app, &e.to_string());
-                None
-            }
+            Err(e) => Err(match degrade_if_store_wide(app, &e) {
+                Reach::StoreWide => Commit::Accepted,
+                Reach::Scoped(failure) => {
+                    messages::error(
+                        app,
+                        format!("rename not started \u{2014} {failure}; try again"),
+                    );
+                    Commit::Refused
+                }
+            }),
         };
     }
 
@@ -144,7 +153,7 @@ fn enqueue_rename(
         to.to_path_buf(),
         generation,
     ));
-    Some(Ticket::Cmd(generation))
+    Ok(Ticket::Cmd(generation))
 }
 
 /// No `rename_replace` counterpart here: without a store there is nowhere
@@ -199,9 +208,11 @@ fn create_now(
     };
     match via {
         Via::Store { .. } => crate::save::bind_new_now(app, id, path, &clearance),
-        Via::Plain => create_plain(app, id, path, effects),
+        Via::Plain => {
+            create_plain(app, id, path, effects);
+            Commit::Accepted
+        }
     }
-    Commit::Accepted
 }
 
 fn create_plain(app: &mut App, id: DocumentId, path: ResolvedPath, effects: &mut Effects) {

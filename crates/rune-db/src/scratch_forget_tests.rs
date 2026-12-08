@@ -1,8 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
-use super::tests::{always_alive, text_insert};
 use super::*;
-use crate::test_support::{always_dead, open};
+use crate::test_support::{always_alive, always_dead, open, text_insert};
 use rune_core::undo::Step;
 use std::time::SystemTime;
 

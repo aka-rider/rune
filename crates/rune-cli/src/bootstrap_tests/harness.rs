@@ -212,6 +212,41 @@ impl Launch {
         self.app().active_doc().buffer().content().to_string()
     }
 
+    pub(super) fn save(&mut self) {
+        self.press(KeyCode::Char('s'), CTRL);
+    }
+
+    pub(super) fn switch_to_tab(&mut self, index: u8) {
+        self.press(KeyCode::Char(char::from(b'1' + index)), CTRL);
+    }
+
+    pub(super) fn stall_store(&mut self) -> rune_db::WriterStall {
+        let db = self.app().db.as_ref().expect("the store is open");
+        db.store.stall_writer_for_test().expect("stall the writer")
+    }
+
+    pub(super) fn unstall_store(&mut self, stall: rune_db::WriterStall) {
+        let bridge = Arc::clone(&self.app().db.as_ref().expect("the store is open").bridge);
+        for _ in 0..stall.release() {
+            bridge.wait_for_bootstrap_event(|_| true);
+        }
+    }
+
+    pub(super) fn recovery_enabled(&mut self) -> bool {
+        let db = self.app().db.as_ref().expect("the store is open");
+        !db.degraded
+    }
+
+    pub(super) fn save_in_flight(&mut self) -> bool {
+        self.app().active_doc().save_in_flight()
+    }
+
+    pub(super) fn newest_message(&mut self) -> String {
+        rune_tui::messages::newest_text(self.app())
+            .expect("a message is showing")
+            .to_string()
+    }
+
     pub(super) fn quit(&mut self) {
         self.press(KeyCode::Char('c'), CTRL);
         if self.app().guard.is_some() {

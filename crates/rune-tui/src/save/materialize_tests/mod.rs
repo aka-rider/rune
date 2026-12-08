@@ -312,4 +312,5 @@ impl Vfs for FlappingStatVfs {
     }
 }
 
+mod inconsistent;
 mod more;

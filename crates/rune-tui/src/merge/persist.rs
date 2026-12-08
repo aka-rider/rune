@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::App;
 use crate::db::PendingOp;
+use crate::db_failure::{Reach, degrade_if_store_wide};
 use crate::document::DocumentId;
 use crate::messages;
 
@@ -84,7 +85,14 @@ fn enqueue(
         Ok(op_id) => {
             app.db_ops.insert(op_id, PendingOp::new(doc));
         }
-        Err(e) => crate::materialize_ack::on_store_failure(app, &e.to_string()),
+        Err(e) => {
+            if let Reach::Scoped(failure) = degrade_if_store_wide(app, &e) {
+                messages::warn(
+                    app,
+                    format!("merge progress not recorded \u{2014} {failure}"),
+                );
+            }
+        }
     }
 }
 

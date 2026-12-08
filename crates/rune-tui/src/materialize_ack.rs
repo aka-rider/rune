@@ -3,6 +3,7 @@ use std::path::Path;
 use rune_db::{MatResult, MaterializeOutcome, SyncKind};
 
 use crate::app::App;
+use crate::db_failure::{Reach, degrade_if_store_wide};
 use crate::document::{DocumentId, SavePhase};
 use crate::guard::{self, GuardKind, GuardPrompt};
 use crate::messages;
@@ -140,9 +141,28 @@ fn record_outcome(
             } else {
                 fail_materialize_locally(app, id, format!("save failed: {e}"));
             }
-            on_store_failure(app, &e.to_string());
+            if let Reach::Scoped(failure) = degrade_if_store_wide(app, &e)
+                && published
+            {
+                warn_saved_but_unrecorded(app, id, &failure);
+            }
         }
     }
+}
+
+fn warn_saved_but_unrecorded(app: &mut App, id: DocumentId, failure: &rune_db::DbFailure) {
+    let detached = app
+        .doc(id)
+        .is_some_and(|doc| matches!(doc.replica, crate::document::Replica::Detached));
+    let consequence = if detached {
+        "recovery no longer covers this document"
+    } else {
+        "recovery re-reads the file instead"
+    };
+    messages::warn(
+        app,
+        format!("saved \u{2014} recovery could not record the save ({failure}); {consequence}"),
+    );
 }
 
 fn record_orphan_outcome(

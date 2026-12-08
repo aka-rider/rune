@@ -89,13 +89,11 @@ pub(crate) fn trigger_save(
             if app.pending_save_confirm.is_some_and(|(cid, _)| cid == id) {
                 app.pending_save_confirm = None;
             }
-            materialize_now(app, id, path, version, mode, &clearance, effects);
-            return SaveStart::InFlight;
+            return materialize_now(app, id, path, version, mode, &clearance, effects);
         }
         if app.pending_save_confirm.is_some_and(|(cid, _)| cid == id) {
             app.pending_save_confirm = None;
-            materialize_now(app, id, path, version, mode, &clearance, effects);
-            return SaveStart::InFlight;
+            return materialize_now(app, id, path, version, mode, &clearance, effects);
         }
         let generation = app.next_save_confirm_gen.mint();
         app.pending_save_confirm = Some((id, generation));
@@ -116,8 +114,7 @@ pub(crate) fn trigger_save(
         return SaveStart::Refused;
     }
 
-    materialize_now(app, id, path, version, mode, &clearance, effects);
-    SaveStart::InFlight
+    materialize_now(app, id, path, version, mode, &clearance, effects)
 }
 
 fn reading_refusal(app: &App, id: DocumentId) -> Option<&'static str> {

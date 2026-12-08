@@ -126,6 +126,8 @@ pub use snapshot::Recovered;
 #[cfg(feature = "test-support")]
 pub use snapshot::recover_document;
 pub use store::{ClockFn, DEGRADED_WARNING, Store};
+#[cfg(feature = "test-support")]
+pub use store_resync::WriterStall;
 pub use sync::{SyncKind, SyncState, Version};
 pub use token_state::TokenOrigin;
 pub use versioning::{SCHEMA_VERSION, db_file_name};

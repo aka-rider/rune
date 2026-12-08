@@ -122,6 +122,11 @@ pub(crate) enum OpKind {
     },
     #[cfg(feature = "test-support")]
     SetBusyTimeout(std::time::Duration),
+    #[cfg(feature = "test-support")]
+    ParkUntilReleased {
+        entered: std::sync::mpsc::Sender<()>,
+        release: std::sync::mpsc::Receiver<()>,
+    },
     /// On success, the completion's `DbEvent::Ok.result` carries the new
     /// `snapshots.id`. Carries no `seq` of its own — the writer resolves the
     /// anchor fresh, inside the same transaction as the insert, via

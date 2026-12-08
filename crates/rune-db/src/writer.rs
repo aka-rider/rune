@@ -266,6 +266,12 @@ fn execute_op(
             conn.busy_timeout(timeout)?;
             Ok(OpOutcome::None)
         }
+        #[cfg(feature = "test-support")]
+        OpKind::ParkUntilReleased { entered, release } => {
+            let _ = entered.send(());
+            let _ = release.recv();
+            Ok(OpOutcome::None)
+        }
         OpKind::CreateSnapshot {
             session_id,
             now,

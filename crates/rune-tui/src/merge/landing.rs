@@ -9,6 +9,7 @@ use rune_db::{MergePrepOutcome, MergePrepResult, ObsId, SyncKind};
 use crate::app::App;
 use crate::commands::edit_core::apply_edit_batch_with_cursors;
 use crate::db::PendingOp;
+use crate::db_failure::{Reach, degrade_if_store_wide};
 use crate::document::DocumentId;
 use crate::messages;
 use crate::runtime::Effects;
@@ -315,7 +316,14 @@ fn enqueue_resolve_adopt(app: &mut App, doc: DocumentId, theirs_obs: ObsId) -> b
             true
         }
         Err(e) => {
-            crate::materialize_ack::on_store_failure(app, &e.to_string());
+            if let Reach::Scoped(failure) = degrade_if_store_wide(app, &e) {
+                messages::error(
+                    app,
+                    format!(
+                        "merge not recorded \u{2014} {failure}; the next save may report the file as changed again"
+                    ),
+                );
+            }
             false
         }
     }
