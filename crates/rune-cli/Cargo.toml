@@ -25,6 +25,7 @@ rune-vfs = { path = "../rune-vfs" }
 # launch` needs to stamp the `sessions` row through a raw connection.
 rune-db = { path = "../rune-db", features = ["test-support"] }
 rune-vfs = { path = "../rune-vfs", features = ["fault-injection"] }
+rusqlite = { workspace = true }
 
 [lints]
 workspace = true

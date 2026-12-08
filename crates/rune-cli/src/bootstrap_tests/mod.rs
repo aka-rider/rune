@@ -5,6 +5,9 @@ use rune_vfs::{Mem, VfsTestExt};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 mod dead_session_recovery;
+mod draft_lifecycle;
+mod draft_undo;
+mod harness;
 mod image_first;
 mod launch_basics;
 mod panic_and_diff;

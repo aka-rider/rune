@@ -1,0 +1,216 @@
+use super::dead_session_recovery::{db_path_under, mark_every_session_dead};
+use super::*;
+use rune_tui::app::update;
+use rune_tui::keymap::{KeyCode, KeyInput, Mods};
+use rune_tui::runtime::{Effects, Msg};
+
+const CTRL: Mods = Mods {
+    shift: false,
+    alt: false,
+    ctrl: true,
+    sup: false,
+};
+
+const SUP: Mods = Mods {
+    shift: false,
+    alt: false,
+    ctrl: false,
+    sup: true,
+};
+
+pub(super) struct Launch {
+    home: PathBuf,
+    vfs: Arc<dyn Vfs + Send + Sync>,
+    args: Vec<OsString>,
+    app: Option<AppGuard>,
+    effects: Effects,
+}
+
+impl Launch {
+    pub(super) fn bare(home: &Path) -> Launch {
+        Launch::start(home, Arc::new(Mem::new()), Vec::new())
+    }
+
+    pub(super) fn named(home: &Path, vfs: Arc<dyn Vfs + Send + Sync>, path: &str) -> Launch {
+        Launch::start(home, vfs, vec![OsString::from(path)])
+    }
+
+    fn start(home: &Path, vfs: Arc<dyn Vfs + Send + Sync>, args: Vec<OsString>) -> Launch {
+        let mut launch = Launch {
+            home: home.to_path_buf(),
+            vfs,
+            args,
+            app: None,
+            effects: Effects::default(),
+        };
+        launch.boot();
+        launch
+    }
+
+    fn boot(&mut self) {
+        let app = bootstrap(
+            &self.vfs,
+            self.args.clone().into_iter(),
+            Path::new("/"),
+            Some(&self.home),
+        )
+        .expect("launch should succeed");
+        self.app = Some(app);
+        self.settle();
+    }
+
+    fn app(&mut self) -> &mut AppGuard {
+        self.app.as_mut().expect("the launch is running")
+    }
+
+    pub(super) fn db_path(&self) -> PathBuf {
+        db_path_under(&self.home)
+    }
+
+    fn send(&mut self, msg: Msg) {
+        let mut effects = std::mem::take(&mut self.effects);
+        update(self.app(), msg, &mut effects);
+        self.effects = effects;
+        self.settle();
+    }
+
+    fn press(&mut self, code: KeyCode, mods: Mods) {
+        self.send(Msg::Key(KeyInput { code, mods }));
+    }
+
+    fn settle(&mut self) {
+        let bridge = {
+            let app = self.app();
+            if app.db_ops.is_empty() {
+                return;
+            }
+            Arc::clone(&app.db.as_ref().expect("the store is open").bridge)
+        };
+        while !self.app().db_ops.is_empty() {
+            let event = bridge.wait_for_bootstrap_event(|_| true);
+            let mut effects = std::mem::take(&mut self.effects);
+            update(self.app(), Msg::Db(event), &mut effects);
+            self.effects = effects;
+        }
+    }
+
+    pub(super) fn type_text(&mut self, text: &str) {
+        self.send(Msg::Paste(text.to_string()));
+    }
+
+    pub(super) fn new_draft(&mut self) {
+        self.press(KeyCode::Char('n'), CTRL);
+        self.press(KeyCode::Enter, Mods::NONE);
+    }
+
+    pub(super) fn caret_to_end(&mut self) {
+        self.press(KeyCode::Down, SUP);
+    }
+
+    pub(super) fn undo(&mut self) {
+        self.press(KeyCode::Char('z'), CTRL);
+    }
+
+    pub(super) fn redo(&mut self) {
+        self.press(KeyCode::Char('y'), CTRL);
+    }
+
+    pub(super) fn close_discard(&mut self) {
+        self.press(KeyCode::Char('w'), CTRL);
+        if self.app().guard.is_some() {
+            self.press(KeyCode::Char('d'), Mods::NONE);
+        }
+    }
+
+    pub(super) fn texts(&mut self) -> Vec<String> {
+        let app = self.app();
+        let order = app.documents.order().to_vec();
+        order
+            .into_iter()
+            .map(|id| {
+                app.doc(id)
+                    .expect("ordered doc exists")
+                    .buffer()
+                    .content()
+                    .to_string()
+            })
+            .collect()
+    }
+
+    pub(super) fn active_text(&mut self) -> String {
+        self.app().active_doc().buffer().content().to_string()
+    }
+
+    pub(super) fn quit(&mut self) {
+        self.press(KeyCode::Char('c'), CTRL);
+        if self.app().guard.is_some() {
+            self.press(KeyCode::Char('d'), Mods::NONE);
+        } else {
+            self.press(KeyCode::Char('c'), CTRL);
+        }
+        assert!(
+            self.app().should_quit,
+            "the quit chord must end the session"
+        );
+        self.app = None;
+    }
+
+    pub(super) fn relaunch(&mut self) {
+        self.quit();
+        mark_every_session_dead(&self.db_path());
+        self.boot();
+    }
+
+    pub(super) fn relaunch_bare(&mut self) {
+        self.args.clear();
+        self.relaunch();
+    }
+}
+
+pub(super) struct Fault {
+    db_path: PathBuf,
+}
+
+impl Fault {
+    pub(super) fn inject(db_path: &Path, table: &str, op: &str) -> Fault {
+        let conn = rune_db::open_raw_connection_at_path_for_test(db_path).expect("open db file");
+        conn.execute_batch(&format!(
+            "CREATE TRIGGER rune_test_fault BEFORE {op} ON {table} \
+             BEGIN SELECT RAISE(ABORT, 'injected'); END"
+        ))
+        .expect("create the fault trigger");
+        Fault {
+            db_path: db_path.to_path_buf(),
+        }
+    }
+}
+
+impl Drop for Fault {
+    fn drop(&mut self) {
+        let conn =
+            rune_db::open_raw_connection_at_path_for_test(&self.db_path).expect("open db file");
+        conn.execute_batch("DROP TRIGGER IF EXISTS rune_test_fault")
+            .expect("drop the fault trigger");
+    }
+}
+
+pub(super) struct WriteLock {
+    conn: rusqlite::Connection,
+}
+
+impl WriteLock {
+    pub(super) fn hold(db_path: &Path) -> WriteLock {
+        let conn = rune_db::open_raw_connection_at_path_for_test(db_path).expect("open db file");
+        conn.execute_batch("BEGIN IMMEDIATE")
+            .expect("take the write lock");
+        WriteLock { conn }
+    }
+}
+
+impl Drop for WriteLock {
+    fn drop(&mut self) {
+        self.conn
+            .execute_batch("ROLLBACK")
+            .expect("release the write lock");
+    }
+}
