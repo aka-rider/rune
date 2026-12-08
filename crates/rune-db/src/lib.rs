@@ -88,6 +88,7 @@ mod ui_settings;
 mod versioning;
 mod writer;
 mod writer_exec;
+mod writer_exec_scratch;
 mod writer_lifecycle;
 mod writer_ops;
 

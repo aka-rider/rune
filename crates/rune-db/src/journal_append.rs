@@ -3,7 +3,7 @@
 
 use std::time::SystemTime;
 
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Transaction, params};
 
 use rune_core::undo::Step;
 
@@ -11,6 +11,19 @@ use crate::Error;
 use crate::ids::{DocId, Seq, SessionId};
 use crate::payload::{cursors_to_json, edit_kind_to_text, edits_to_json};
 use crate::session::format_rfc3339_nanos;
+
+pub(crate) fn claim_document(
+    tx: &Transaction<'_>,
+    session_id: SessionId,
+    doc_id: DocId,
+) -> Result<(), Error> {
+    tx.execute(
+        "INSERT INTO session_documents(session_id, doc_id) VALUES(?1,?2) \
+         ON CONFLICT(session_id, doc_id) DO NOTHING",
+        params![session_id, doc_id],
+    )?;
+    Ok(())
+}
 
 /// Records an edit event in the durable journal for `doc_id`, tagged with
 /// `session_id`. A no-op (`Ok(0)`) if `step.edits` is empty. If this
@@ -32,17 +45,13 @@ pub fn append_edit(
         return Ok(Seq(0));
     }
 
-    // Read this session's current undo position; NULL (or no row at all —
-    // this session has never journaled anything for doc_id yet) means at
-    // head.
-    let current_seq: Option<i64> = tx
-        .query_row(
-            "SELECT current_seq FROM session_documents WHERE session_id=?1 AND doc_id=?2",
-            params![session_id, doc_id],
-            |r| r.get::<_, Option<i64>>(0),
-        )
-        .optional()?
-        .flatten();
+    claim_document(tx, session_id, doc_id)?;
+
+    let current_seq: Option<i64> = tx.query_row(
+        "SELECT current_seq FROM session_documents WHERE session_id=?1 AND doc_id=?2",
+        params![session_id, doc_id],
+        |r| r.get(0),
+    )?;
 
     // Truncate an abandoned future — events AND snapshots — scoped to this
     // session's own rows only.

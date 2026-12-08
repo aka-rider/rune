@@ -283,6 +283,7 @@ pub(crate) enum OpKind {
     /// mutex.
     ReconstructScratch {
         liveness_check: LivenessCheckFn,
+        session_id: SessionId,
         doc_id: DocId,
     },
     ForgetScratch {
@@ -370,9 +371,6 @@ pub enum OpOutcome {
     Rename(Box<RenameOutcome>),
     /// `RecoverableScratch`'s candidate `documents.id`s, newest first.
     Ids(Vec<i64>),
-    /// `ReconstructScratch`'s recovered content, or `None` when there was
-    /// nothing to recover (no prior session ever touched the doc, or the
-    /// most recent one is still alive).
     Reconstructed(Option<Recovered>),
     Forget(crate::scratch::ForgetOutcome),
 }

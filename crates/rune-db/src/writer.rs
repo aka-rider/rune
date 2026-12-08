@@ -44,6 +44,7 @@ use crate::ids::BindingToken;
 use crate::ids::SessionId;
 use crate::token_state::DocUndoState;
 use crate::writer_exec as exec;
+use crate::writer_exec_scratch as exec_scratch;
 #[cfg(feature = "test-support")]
 use crate::writer_lifecycle::reject_queued;
 use crate::writer_lifecycle::{IDLE_TIMEOUT, fatal, run_idle_maintenance};
@@ -374,24 +375,27 @@ fn execute_op(
             session_id,
             now,
             intended_path,
-        } => exec::create_scratch(conn, session_id, now, intended_path),
+        } => exec_scratch::create_scratch(conn, session_id, now, intended_path),
         OpKind::GcEmptyScratch {
             keep_id,
             liveness_check,
-        } => exec::gc_empty_scratch(conn, keep_id, &liveness_check),
-        OpKind::RecoverableScratch { exclude_id } => exec::recoverable_scratch(conn, exclude_id),
+        } => exec_scratch::gc_empty_scratch(conn, keep_id, &liveness_check),
+        OpKind::RecoverableScratch { exclude_id } => {
+            exec_scratch::recoverable_scratch(conn, exclude_id)
+        }
         OpKind::FindNamedScratch { intended_path } => {
-            exec::find_named_scratch(conn, &intended_path)
+            exec_scratch::find_named_scratch(conn, &intended_path)
         }
         OpKind::ReconstructScratch {
             liveness_check,
+            session_id,
             doc_id,
-        } => exec::reconstruct_scratch(conn, &liveness_check, doc_id),
+        } => exec_scratch::reconstruct_scratch(conn, &liveness_check, session_id, doc_id),
         OpKind::ForgetScratch {
             session_id,
             doc_id,
             liveness_check,
-        } => exec::forget_scratch(conn, session_id, doc_id, &liveness_check),
+        } => exec_scratch::forget_scratch(conn, session_id, doc_id, &liveness_check),
         OpKind::TouchSearchQuery { query, now } => exec::touch_search_query(conn, &query, now),
         OpKind::TouchCommandName { name, now } => exec::touch_command_name(conn, &name, now),
         OpKind::TouchReplaceText { text, now } => exec::touch_replace_text(conn, &text, now),

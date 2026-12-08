@@ -135,7 +135,7 @@ fn dead_session_whose_only_observation_belongs_to_another_session(
     .expect("seed observation");
     let observation = conn.last_insert_rowid();
     conn.execute(
-        "INSERT INTO session_documents(session_id, doc_id, saved_obs) VALUES(?1, ?2, ?3)",
+        "UPDATE session_documents SET saved_obs=?3 WHERE session_id=?1 AND doc_id=?2",
         params![dead, doc, observation],
     )
     .expect("point baseline at it");

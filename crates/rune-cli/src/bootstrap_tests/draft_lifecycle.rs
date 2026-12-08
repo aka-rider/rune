@@ -66,7 +66,6 @@ fn a_named_draft_discarded_on_close_is_not_recovered_by_a_bare_launch() {
 }
 
 #[test]
-#[ignore = "repro H3: a recovered draft is still attributed to its dead author"]
 fn a_draft_recovered_by_one_live_rune_is_not_recovered_by_another() {
     let home = ScratchHome::new("two-live-runes");
     let mut first = Launch::bare(&home.0);

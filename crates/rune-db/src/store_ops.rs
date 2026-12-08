@@ -443,6 +443,7 @@ impl Store {
         let liveness_check = self.liveness_check();
         self.enqueue(OpKind::ReconstructScratch {
             liveness_check,
+            session_id: self.session_id,
             doc_id,
         })
     }
