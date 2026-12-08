@@ -50,13 +50,8 @@ fn open_store(vfs: Arc<dyn Vfs + Send + Sync>, home: Option<&Path>) -> Result<Op
     };
 
     let bridge = DbBridge::bootstrap();
-    let (store, warning) = match Store::open(&db_path, vfs, bridge.on_event()) {
-        Ok(pair) => pair,
-        Err(e) => {
-            eprintln!("rune: recovery store unavailable: {e}");
-            return Err(format!("recovery disabled: {e}"));
-        }
-    };
+    let (store, warning) = Store::open(&db_path, vfs, bridge.on_event())
+        .map_err(|e| format!("recovery disabled: {e}"))?;
     let degraded_at_open = store.degraded();
 
     Ok(OpenedStore {
@@ -82,7 +77,6 @@ pub(crate) fn open_db(
 
 fn degrade(store: Store, msg: impl Into<String>) -> DbBootstrap {
     let msg = msg.into();
-    eprintln!("rune: recovery store degraded: {msg}");
     store.shutdown();
     DbBootstrap {
         banner: Some(format!("recovery disabled: {msg}")),

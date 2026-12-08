@@ -40,6 +40,10 @@ impl Launch {
         Launch::start(home, Arc::new(Mem::new()), Vec::new())
     }
 
+    pub(super) fn bare_on(home: &Path, vfs: Arc<dyn Vfs + Send + Sync>) -> Launch {
+        Launch::start(home, vfs, Vec::new())
+    }
+
     pub(super) fn named(home: &Path, vfs: Arc<dyn Vfs + Send + Sync>, path: &str) -> Launch {
         Launch::start(home, vfs, vec![OsString::from(path)])
     }
@@ -279,6 +283,39 @@ impl Launch {
 
     pub(super) fn save_and_settle(&mut self) {
         self.save();
+        self.run_cmds();
+    }
+
+    pub(super) fn name_draft(&mut self, name: &str) {
+        self.press(KeyCode::F2, Mods::NONE);
+        self.type_text(name);
+        self.press(KeyCode::Enter, Mods::NONE);
+        self.run_cmds();
+    }
+
+    pub(super) fn kill_store(&mut self) {
+        let app = self.app();
+        let doc_id = rune_db::DocId(
+            app.active_doc()
+                .doc_db()
+                .expect("the draft is store-bound")
+                .db_id,
+        );
+        let db = app.db.as_ref().expect("the store is open");
+        db.store
+            .kill_writer_for_test()
+            .expect("enqueue the kill op");
+        let max_attempts = 4 * rune_db::QUEUE_DEPTH;
+        for attempt in 0..=max_attempts {
+            match db.store.probe_blocking_for_test(doc_id) {
+                Ok(_) => assert!(attempt < max_attempts, "writer never confirmed dead"),
+                Err(rune_db::Error::WriterGone) => return,
+                Err(e) => panic!("unexpected error while awaiting writer death: {e}"),
+            }
+        }
+    }
+
+    fn run_cmds(&mut self) {
         loop {
             let cmds = std::mem::take(&mut self.effects.cmds);
             if cmds.is_empty() {

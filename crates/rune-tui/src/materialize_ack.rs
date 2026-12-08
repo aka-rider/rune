@@ -19,6 +19,18 @@ pub(crate) use reactions::{handle_materialize_ack, handle_save_done, retire_quit
 pub(crate) const DURABILITY_UNCONFIRMED_WARNING: &str =
     "saved \u{2014} durability unconfirmed; prior content kept at the sibling temp";
 
+const DRAFT_ROW_OUTLIVES_PUBLISH_WARNING: &str = "recovery is off \u{2014} the unsaved draft may reappear as an Untitled draft after restart; close it then";
+
+pub(crate) fn warn_if_draft_row_outlives_publish(app: &mut App, id: DocumentId) {
+    let row_outlives = app
+        .doc(id)
+        .and_then(crate::document::Document::doc_db)
+        .is_some_and(|doc_db| doc_db.draft_row().is_some());
+    if row_outlives {
+        messages::warn(app, DRAFT_ROW_OUTLIVES_PUBLISH_WARNING);
+    }
+}
+
 pub(crate) fn stray_temp_warning(temp: &Path) -> String {
     format!(
         "saved, but a leftover temp file could not be removed: {}",

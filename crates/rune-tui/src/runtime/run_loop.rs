@@ -18,7 +18,15 @@ pub fn run(app: &mut App) -> io::Result<()> {
         tx,
         rx,
         publish_threads,
-    } = bootstrap::bootstrap(app)?;
+    } = match bootstrap::bootstrap(app) {
+        Ok(started) => started,
+        Err(e) => {
+            for text in crate::messages::problems(app) {
+                exit_settle::stderr_report(text);
+            }
+            return Err(e);
+        }
+    };
 
     if sink.transmits.is_pending() {
         let _ = tx.send(Msg::PumpGraphics);

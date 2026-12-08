@@ -196,7 +196,12 @@ pub fn handle_rename_done(
     if app.rename.ticket() != Some(Ticket::Cmd(generation)) {
         return;
     }
+    let published = matches!(result, Ok(RenameOutcome::Renamed { .. }));
+    let doc = app.rename.doc();
     apply_outcome(app, result, effects);
+    if published && let Some(doc) = doc {
+        crate::materialize_ack::warn_if_draft_row_outlives_publish(app, doc);
+    }
 }
 
 pub fn handle_rename_ack(app: &mut App, op_id: u64, outcome: RenameOutcome, effects: &mut Effects) {

@@ -196,3 +196,22 @@ fn launch_exit_code_matrix() {
         "opening a directory must be a clean I/O-class exit, never an internal panic"
     );
 }
+
+#[test]
+fn launch_warnings_reach_stderr_when_the_terminal_cannot_start() {
+    let scratch = ScratchDir::new("never-shown-warning");
+    let file = scratch.path("bad.md");
+    std::fs::write(&file, [0xff, 0xfe]).expect("seed invalid utf-8 file");
+
+    let output = rune()
+        .env("HOME", &scratch.0)
+        .arg(&file)
+        .output()
+        .expect("run rune <bad file>");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("bad.md: 2 invalid UTF-8 byte(s) shown as <xx>"),
+        "the user never saw the in-app warning, so stderr must carry it: {stderr}"
+    );
+}
