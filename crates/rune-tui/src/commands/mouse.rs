@@ -372,17 +372,6 @@ fn diff_left_click_target(app: &App, row: u16, col: u16) -> Option<(DocumentId, 
     Some((diff.right, right_line))
 }
 
-pub(crate) fn select_range(doc: &mut Document, start: usize, end: usize) {
-    let id = doc.cursors().primary().id;
-    let selected = Cursor {
-        position: BufferOffset(end),
-        anchor: BufferOffset(start),
-        desired_col: VisualCol(0),
-        id,
-    };
-    doc.move_cursors_closing_undo_group(CursorSet::new_from(&[selected]));
-}
-
 pub(crate) fn place_click_cursor(
     doc: &mut Document,
     offset: usize,
@@ -400,12 +389,12 @@ pub(crate) fn place_click_cursor(
         }
         2 => {
             let (start, end) = word_range_at(doc.buffer(), offset);
-            select_range(doc, start, end);
+            doc.select_range(start, end);
             false
         }
         _ => {
             let (start, end) = line_range_incl_newline(doc.buffer(), offset);
-            select_range(doc, start, end);
+            doc.select_range(start, end);
             false
         }
     }

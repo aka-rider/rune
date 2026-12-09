@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use rune_core::assert_invariant;
 use rune_core::buffer::{Buffer, clamp_to_char_boundary};
-use rune_core::coords::{BufferOffset, VisualCol};
+use rune_core::coords::BufferOffset;
 use rune_core::cursor::{Cursor, CursorId, CursorSet};
 use rune_core::undo::{EditKind, Journal, Step};
 use rune_md::element::doc::{DocMachine, ViewSnapshots};
@@ -342,11 +342,6 @@ impl Document {
             Cursor {
                 position: BufferOffset(position),
                 anchor: BufferOffset(anchor),
-                desired_col: if position == c.position.get() {
-                    c.desired_col
-                } else {
-                    VisualCol(0)
-                },
                 ..c
             }
         };
@@ -357,6 +352,7 @@ impl Document {
             CursorSet::new_from(&seated)
         };
         self.install(new_buffer, seated);
+        self.measure_desired_cols();
         Step {
             edits: vec![applied],
             cursors_before,

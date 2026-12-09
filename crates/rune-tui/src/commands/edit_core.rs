@@ -27,9 +27,6 @@ pub(crate) fn apply_edit_batch_with_cursors(
     })
 }
 
-/// [`apply_edit_batch_with_cursors`] whose cursor hook also sees the buffer
-/// as it reads after the edits, for callers that place cursors by line and
-/// column rather than by byte offset.
 pub(crate) fn apply_edit_batch_with_cursors_on(
     app: &mut App,
     id: DocumentId,
@@ -49,10 +46,6 @@ pub(crate) fn apply_edit_batch_with_cursors_on(
     )
 }
 
-/// [`apply_edit_batch_with_cursors_on`] for a caller that wants its cursors'
-/// `desired_col` to survive the edit as placed, because the wanted column is
-/// part of the command (deleting a line keeps the column the caret asked
-/// for even when the landing line is shorter).
 pub(crate) fn apply_edit_batch_keeping_desired_cols(
     app: &mut App,
     id: DocumentId,
@@ -72,15 +65,12 @@ pub(crate) fn apply_edit_batch_keeping_desired_cols(
     )
 }
 
-/// Whether an edit batch re-measures each landed caret's `desired_col` from
-/// where it now sits, or leaves the column its command placed.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DesiredCols {
     Measure,
     AsPlaced,
 }
 
-/// How a batch is journaled and how its landed carets are finished.
 struct Commit {
     kind: EditKind,
     desired: DesiredCols,

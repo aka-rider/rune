@@ -373,3 +373,64 @@ fn clicking_outside_the_filesearch_rect_still_cancels_it() {
 
     assert!(app.filesearch().is_none(), "an outside click must cancel");
 }
+
+fn key_press(app: &mut App, code: crate::keymap::KeyCode, mods: crate::keymap::Mods) {
+    let mut effects = crate::runtime::Effects::default();
+    crate::app::update(
+        app,
+        Msg::Key(crate::keymap::KeyInput { code, mods }),
+        &mut effects,
+    );
+}
+
+#[test]
+fn shift_down_after_a_double_click_keeps_the_column_the_selection_ended_on() {
+    let first = format!("{} wordwordword tail\n", "a".repeat(25));
+    let second = format!("{}\n", "b".repeat(50));
+    let mut app = app_with(&format!("{first}{second}"), 80, 10);
+    click(&mut app, MouseKind::Down(MouseButton::Left), 30, 0);
+    click(&mut app, MouseKind::Down(MouseButton::Left), 30, 0);
+    let word_end = "a".repeat(25).len() + " wordwordword".len();
+    assert_eq!(
+        app.active_doc().cursors().primary().position,
+        BufferOffset(word_end)
+    );
+
+    key_press(
+        &mut app,
+        crate::keymap::KeyCode::Down,
+        crate::keymap::Mods {
+            shift: true,
+            ..crate::keymap::Mods::NONE
+        },
+    );
+
+    assert_eq!(
+        app.active_doc().cursors().primary().position,
+        BufferOffset(first.len() + word_end)
+    );
+}
+
+#[test]
+fn up_after_select_all_keeps_the_column_the_caret_ended_on() {
+    let mut app = app_with("aaaaaaaaaa\nbbbbbbbbbb", 80, 10);
+    key_press(
+        &mut app,
+        crate::keymap::KeyCode::Char('a'),
+        crate::keymap::Mods {
+            sup: true,
+            ..crate::keymap::Mods::NONE
+        },
+    );
+
+    key_press(
+        &mut app,
+        crate::keymap::KeyCode::Up,
+        crate::keymap::Mods::NONE,
+    );
+
+    assert_eq!(
+        app.active_doc().cursors().primary().position,
+        BufferOffset("aaaaaaaaaa\n".len() - 1)
+    );
+}

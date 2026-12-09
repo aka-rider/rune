@@ -19,16 +19,19 @@ pub enum ScrollMode {
     EnsureVisible,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColDetach {
+    pub caret: usize,
+    pub buffer_version: u64,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Viewport {
     pub width: u16,
     pub height: u16,
     pub scroll_row: DisplayRow,
     pub scroll_col: VisualCol,
-    /// Set by a sideways wheel scroll: the caret offset the view was left
-    /// scrolled away from. While the caret stays there the view stays put;
-    /// once it moves, the view follows it again.
-    pub col_detached_at: Option<usize>,
+    pub col_detached: Option<ColDetach>,
     pub wrap_mode: WrapMode,
     pub scrolloff: u16,
     pub mode: ScrollMode,
@@ -41,7 +44,7 @@ impl Default for Viewport {
             height: 24,
             scroll_row: DisplayRow(0),
             scroll_col: VisualCol(0),
-            col_detached_at: None,
+            col_detached: None,
             wrap_mode: WrapMode::Soft,
             scrolloff: DEFAULT_SCROLLOFF,
             mode: ScrollMode::FollowCursor,
@@ -58,7 +61,7 @@ impl Viewport {
     pub fn set_wrap(&mut self, wrap_mode: WrapMode) {
         self.wrap_mode = wrap_mode;
         self.scroll_col = VisualCol(0);
-        self.col_detached_at = None;
+        self.col_detached = None;
         self.mode = ScrollMode::FollowCursor;
     }
 
@@ -168,7 +171,7 @@ mod tests {
             height,
             scroll_row: DisplayRow(0),
             scroll_col: VisualCol(0),
-            col_detached_at: None,
+            col_detached: None,
             wrap_mode: WrapMode::Soft,
             scrolloff: 0,
             mode: ScrollMode::FollowCursor,

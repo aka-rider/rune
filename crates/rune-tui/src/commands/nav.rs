@@ -1,6 +1,6 @@
 use rune_core::bracket::{bracket_pair, jump_origin};
 use rune_core::buffer::Buffer;
-use rune_core::coords::{BufferOffset, VisualCol};
+use rune_core::coords::BufferOffset;
 use rune_core::cursor::{Cursor, CursorSet};
 use rune_md::element::doc::ViewSnapshots;
 use rune_md::snapshot::CaretRows;
@@ -290,11 +290,7 @@ pub fn match_bracket(doc: &mut Document, extend: Extend) {
 }
 
 pub fn select_all(doc: &mut Document) {
-    let mut c = doc.cursors().primary();
-    c.position = BufferOffset(doc.buffer().len());
-    c.anchor = BufferOffset(0);
-    c.desired_col = VisualCol(0);
-    doc.move_cursors_closing_undo_group(CursorSet::new_from(&[c]));
+    doc.select_range(0, doc.buffer().len());
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -321,6 +317,7 @@ pub fn escape(doc: &mut Document) -> EscapeOutcome {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod tests {
     use super::*;
+    use rune_core::coords::VisualCol;
     use rune_core::cursor::CursorId;
 
     #[test]

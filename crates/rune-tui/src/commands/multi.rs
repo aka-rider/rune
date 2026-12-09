@@ -1,4 +1,4 @@
-use rune_core::coords::{BufferPoint, VisualCol};
+use rune_core::coords::BufferPoint;
 use rune_core::cursor::CursorSpec;
 use rune_md::snapshot::CaretRows;
 
@@ -31,11 +31,7 @@ fn add_cursor(doc: &mut Document, dir: isize) {
 
     let view = doc.view();
     let caret_rows = CaretRows::new(&view, doc.buffer());
-    let desired = if extreme.desired_col == VisualCol(0) {
-        caret_rows.place(extreme.position.get()).col
-    } else {
-        extreme.desired_col
-    };
+    let desired = extreme.desired_col;
     let new_offset = caret_rows.on_line(target_line, desired);
 
     let new_cursor = CursorSpec {
@@ -60,13 +56,14 @@ pub fn add_cursor_below(doc: &mut Document) {
 mod tests {
     use super::*;
     use rune_core::buffer::Buffer;
-    use rune_core::coords::BufferOffset;
+    use rune_core::coords::{BufferOffset, VisualCol};
     use rune_core::cursor::CursorSet;
 
     fn doc_with(content: &str, cursor_offset: usize) -> Document {
         let mut doc = Document::new(Buffer::new(content));
         doc.move_cursors_closing_undo_group(CursorSet::new(cursor_offset.min(content.len())));
         doc.viewport.set_size(80, 23);
+        doc.measure_desired_cols();
         doc
     }
 

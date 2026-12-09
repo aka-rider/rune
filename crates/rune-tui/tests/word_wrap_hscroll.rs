@@ -210,3 +210,27 @@ fn a_wrapped_view_has_nothing_to_scroll_sideways() {
 
     assert_eq!(scroll_col(&app), 0);
 }
+
+#[test]
+fn an_edit_that_leaves_the_caret_where_it_was_still_brings_the_view_back_to_it() {
+    let mut app = wrap_off_app();
+    wheel(&mut app, MouseKind::ScrollRight, false);
+    wheel(&mut app, MouseKind::ScrollRight, false);
+    assert!(scroll_col(&app) > 0);
+
+    let mut effects = Effects::default();
+    for code in [KeyCode::Char('x'), KeyCode::Backspace] {
+        app::update(
+            &mut app,
+            Msg::Key(tui_edit_common::key(code, Mods::NONE)),
+            &mut effects,
+        );
+    }
+    app.sync_view();
+
+    assert_eq!(
+        scroll_col(&app),
+        0,
+        "the caret is back at its old offset but the buffer changed under it"
+    );
+}

@@ -1,5 +1,5 @@
 use rune_core::buffer::Buffer;
-use rune_core::coords::{DisplayRow, VisualCol, WrapRow};
+use rune_core::coords::{BufferOffset, DisplayRow, VisualCol, WrapRow};
 use rune_core::cursor::{Cursor, CursorId, CursorSet};
 use rune_md::element::doc::ViewSnapshots;
 use rune_md::snapshot::CaretRows;
@@ -7,7 +7,7 @@ use rune_syntax::wrap::WrapMode;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::Document;
-use crate::viewport::ScrollMode;
+use crate::viewport::{ColDetach, ScrollMode};
 
 pub(crate) struct CaretCell {
     pub wrap_row: WrapRow,
@@ -29,10 +29,6 @@ pub(crate) fn caret_cell(view: &ViewSnapshots, buf: &Buffer, offset: usize) -> C
     }
 }
 
-/// The cursor a change from `old` to `next` moved or added, for the
-/// unwrapped view to scroll to. The primary wins when it moved (an edit or
-/// a plain motion moves every cursor) or when nothing moved; otherwise the
-/// last cursor that moved or appeared, e.g. one just added with the mouse.
 pub(super) fn revealed_by_change(
     old: &CursorSet,
     next: &CursorSet,
@@ -93,10 +89,6 @@ impl Document {
         self.doc.snapshot(&self.buffer)
     }
 
-    /// Re-measures every cursor's `desired_col` as its actual visual column
-    /// in the view the buffer now reads as. An edit puts carets at fresh
-    /// offsets, so any column remembered from before it no longer describes
-    /// where they are, and the next Up or Down must start from there.
     pub fn measure_desired_cols(&mut self) {
         let view = self.view();
         let caret_rows = CaretRows::new(&view, &self.buffer);
@@ -105,6 +97,18 @@ impl Document {
             ..c
         });
         self.seat_cursors(measured);
+    }
+
+    pub fn select_range(&mut self, start: usize, end: usize) {
+        let id = self.cursors.primary().id;
+        let selected = Cursor {
+            position: BufferOffset(end),
+            anchor: BufferOffset(start),
+            desired_col: VisualCol(0),
+            id,
+        };
+        self.move_cursors_closing_undo_group(CursorSet::new_from(&[selected]));
+        self.measure_desired_cols();
     }
 
     pub fn wrap_mode(&self) -> WrapMode {
@@ -147,8 +151,8 @@ impl Document {
         }
         let caret_offset = self.reveal_cursor().position.get();
         let caret = caret_cell(view, &self.buffer, caret_offset);
-        if self.viewport.col_detached_at != Some(caret_offset) {
-            self.viewport.col_detached_at = None;
+        if self.viewport.col_detached != Some(self.col_detach_here(caret_offset)) {
+            self.viewport.col_detached = None;
             self.viewport.reconcile_col(self.wrap_mode(), caret.col);
         }
         let display_row = caret.display_row;
@@ -157,15 +161,12 @@ impl Document {
             .reconcile(display_row, view.display.total_rows())
         {
             self.snap_cursor_into_view(view, display_row, target_row);
-            if self.viewport.col_detached_at.is_some() {
-                self.viewport.col_detached_at = Some(self.reveal_cursor().position.get());
+            if self.viewport.col_detached.is_some() {
+                self.detach_col();
             }
         }
     }
 
-    /// Scrolls an unwrapped view sideways by `delta` cells (negative: left),
-    /// never past the end of the widest visible row, and leaves it there
-    /// until the caret moves. A wrapped view has nothing to scroll to.
     pub fn scroll_columns(&mut self, delta: isize) {
         if self.wrap_mode() == WrapMode::Soft {
             return;
@@ -178,7 +179,19 @@ impl Document {
             .unwrap_or(0);
         let col = self.viewport.scroll_col.0.saturating_add_signed(delta);
         self.viewport.scroll_col = VisualCol(col.min(widest.saturating_sub(1)));
-        self.viewport.col_detached_at = Some(self.reveal_cursor().position.get());
+        self.detach_col();
+    }
+
+    fn col_detach_here(&self, caret: usize) -> ColDetach {
+        ColDetach {
+            caret,
+            buffer_version: self.buffer.version(),
+        }
+    }
+
+    fn detach_col(&mut self) {
+        let caret = self.reveal_cursor().position.get();
+        self.viewport.col_detached = Some(self.col_detach_here(caret));
     }
 
     fn snap_cursor_into_view(&mut self, view: &ViewSnapshots, from: DisplayRow, edge: DisplayRow) {

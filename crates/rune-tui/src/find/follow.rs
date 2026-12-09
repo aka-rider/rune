@@ -3,7 +3,6 @@ use std::ops::Range;
 use rune_syntax::wrap::WrapSnapshot;
 
 use crate::app::App;
-use crate::commands::mouse::select_range;
 use crate::document::Document;
 use crate::find::matcher::Matcher;
 use crate::find::{FilterKind, FindState, history, land};
@@ -113,7 +112,7 @@ pub(crate) fn advance_closed(app: &mut App, forward: bool) -> bool {
 
 pub(crate) fn select_match(app: &mut App, range: Range<usize>) {
     let doc = app.active_doc_mut();
-    select_range(doc, range.start, range.end);
+    doc.select_range(range.start, range.end);
     doc.viewport.mode = ScrollMode::EnsureVisible;
 }
 

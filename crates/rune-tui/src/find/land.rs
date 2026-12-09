@@ -2,7 +2,6 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use crate::app::App;
-use crate::commands::mouse::select_range;
 use crate::document::DocumentId;
 use crate::find::project::MIN_QUERY_CHARS;
 use crate::find::{follow, navigating_as_panel};
@@ -186,7 +185,7 @@ pub(crate) fn land_at(app: &mut App, id: DocumentId, range: Range<usize>) {
     let len = doc.buffer().content().len();
     let start = range.start.min(len);
     let end = range.end.min(len);
-    select_range(doc, start, end);
+    doc.select_range(start, end);
     doc.viewport.mode = ScrollMode::EnsureVisible;
     crate::find::sync(app);
     if let Some(state) = app.find_mut() {
