@@ -79,11 +79,14 @@ impl Drop for ScratchDir {
     }
 }
 
-fn run_child(dir: &Path, test_name: &str) -> std::process::ExitStatus {
+/// Runs one child-mode test in a fresh process. Its output is captured: a child
+/// that fails on purpose would otherwise print `FAILED` into the parent run's
+/// log and look like a failing test.
+fn run_child(dir: &Path, test_name: &str) -> std::process::Output {
     Command::new(env::current_exe().expect("current test binary path"))
         .args(["--ignored", "--exact", "--test-threads=1", test_name])
         .env(ARTIFACTS_DIR_ENV, dir)
-        .status()
+        .output()
         .expect("spawn child process")
 }
 
@@ -92,7 +95,8 @@ fn wal_survives_process_abort() {
     let scratch = ScratchDir::new("survives-abort");
     let dir = &scratch.0;
 
-    let status = run_child(dir, "child_arm_then_abort");
+    let child = run_child(dir, "child_arm_then_abort");
+    let status = child.status;
 
     #[cfg(unix)]
     {
@@ -101,7 +105,8 @@ fn wal_survives_process_abort() {
         assert_eq!(
             status.signal(),
             Some(6),
-            "child must die to SIGABRT, not exit normally: {status:?}"
+            "child must die to SIGABRT, not exit normally: {status:?}\n{}",
+            String::from_utf8_lossy(&child.stderr)
         );
     }
 
@@ -132,7 +137,8 @@ fn wal_cleaned_on_rust_unwind() {
     let scratch = ScratchDir::new("cleaned-unwind");
     let dir = &scratch.0;
 
-    let status = run_child(dir, "child_arm_then_panic");
+    let child = run_child(dir, "child_arm_then_panic");
+    let status = child.status;
 
     assert!(
         !status.success(),
