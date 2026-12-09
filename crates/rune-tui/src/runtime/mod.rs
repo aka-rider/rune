@@ -177,6 +177,10 @@ pub enum Msg {
         severity: crate::messages::Severity,
         text: String,
     },
+    OpenerFailed {
+        text: String,
+        report: Option<std::path::PathBuf>,
+    },
     RecentsLoaded {
         generation: u64,
         result: RecentsResult,

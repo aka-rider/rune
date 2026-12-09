@@ -258,6 +258,13 @@ fn react(app: &mut App, msg: Msg, tx: &LoopTx, publishers: &PublishThreads) -> W
             crate::messages::post(app, severity, text);
             Wake::Redraw
         }
+        Msg::OpenerFailed { text, report } => {
+            crate::messages::warn(app, text);
+            if let Some(unshown) = report.and_then(|report| crate::opener::forget_report(app.vfs.as_ref(), &report)) {
+                crate::messages::warn(app, unshown);
+            }
+            Wake::Redraw
+        }
         Msg::PublishThreadExited { .. }
         | Msg::PumpGraphics
         | Msg::KeyboardFlagsReport(_)

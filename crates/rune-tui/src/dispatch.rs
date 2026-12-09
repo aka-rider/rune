@@ -147,6 +147,9 @@ pub(crate) fn update_inner(app: &mut App, msg: Msg, effects: &mut Effects) {
             result,
         } => crate::graphics::handle_embed_encoded(app, doc, generation, result, effects),
         Msg::Posted { severity, text } => crate::messages::post(app, severity, text),
+        Msg::OpenerFailed { text, report } => {
+            crate::opener::handle_failed(app, text, report, effects);
+        }
         Msg::HistoryScopeLoaded(result) => crate::find::scope::handle_loaded(app, result, effects),
         Msg::ExitReportLoaded(result) => crate::exit_report::handle_loaded(app, result),
         Msg::RecentsLoaded { generation, result } => match result {
