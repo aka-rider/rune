@@ -100,7 +100,8 @@ pub(super) fn emit_table(content: &str, starts: &[usize], t: &TableM, out: &mut 
     let (natural_widths, min_widths) =
         layout::col_widths(rendered_rows.iter().filter_map(|c| c.as_deref()), n_cols);
 
-    let avail = out.width as usize;
+    let indent = container_indent(content, starts, t);
+    let avail = (out.width as usize).saturating_sub(indent);
     let table_layout = match out.wrap_mode {
         WrapMode::Off => layout::TableLayout::Grid,
         WrapMode::Soft => layout::choose(&natural_widths, &min_widths, avail),
@@ -297,8 +298,8 @@ pub(super) fn emit_table(content: &str, starts: &[usize], t: &TableM, out: &mut 
         }
 
         let extra_rows: Vec<Vec<SyntaxSpan>> = extra_row_runs
-            .iter()
-            .map(|runs| extra_row_spans(line_start, runs))
+            .into_iter()
+            .map(|runs| extra_row_spans(line_start, &indented(indent, runs)))
             .collect();
 
         if let Some(slot) = out.tables.get_mut(line) {
@@ -308,7 +309,37 @@ pub(super) fn emit_table(content: &str, starts: &[usize], t: &TableM, out: &mut 
                 boundary,
                 extra_rows,
                 boxed: table_layout != layout::TableLayout::Pivoted,
+                indent,
             });
         }
     }
+}
+
+/// Display cells of plain-space indent between a table's line start and its
+/// first content byte: the continuation indent of a list item the table
+/// sits in. Any other container prefix (a quote marker) is not indent: it
+/// renders as line decor instead.
+fn container_indent(content: &str, starts: &[usize], t: &TableM) -> usize {
+    let Some(first) = t.content_lines.first() else {
+        return 0;
+    };
+    let line_start = starts.get(line_at(starts, first.start)).copied();
+    let prefix = line_start.and_then(|s| content.get(s..first.start));
+    prefix
+        .filter(|p| p.bytes().all(|b| b == b' '))
+        .map_or(0, str::len)
+}
+
+/// `runs` with `indent` leading decorative spaces: a continuation row has no
+/// source bytes, so it re-creates the indent row 1 gets from its source.
+fn indented(
+    indent: usize,
+    mut runs: Vec<(String, Vec<CellSrc>, ScopeId)>,
+) -> Vec<(String, Vec<CellSrc>, ScopeId)> {
+    if indent > 0 {
+        let scope = table_scope();
+        let cell = CellSrc { buf: None, scope };
+        runs.insert(0, (" ".repeat(indent), vec![cell; indent], scope));
+    }
+    runs
 }

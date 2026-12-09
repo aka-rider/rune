@@ -25,6 +25,11 @@ pub struct TableSegInfo {
     /// Carried through from the source line: a Pivoted table draws no box,
     /// so no border rows may be synthesised around it.
     pub boxed: bool,
+    /// Display cells of container indent (a list item's continuation
+    /// indent) in front of every row of this table. Row 1 carries it as
+    /// source text; continuation rows and synthesised borders have no source
+    /// and read it from here, so the whole table stays in one column.
+    pub indent: usize,
 }
 
 /// A table source line's row 1 is `line.spans` (already tiled by the table
@@ -74,6 +79,7 @@ pub(super) fn wrap_table_line(
             role: info.role,
             boundary: seg_boundary(0),
             boxed: info.boxed,
+            indent: info.indent,
         }),
         // A table source line is never decorated (WP2.S5: "Table lines:
         // never decorated") — its own row geometry is described by `table`.
@@ -89,6 +95,7 @@ pub(super) fn wrap_table_line(
                 role: info.role,
                 boundary: seg_boundary(k + 1),
                 boxed: info.boxed,
+                indent: info.indent,
             }),
             decor: None,
         });

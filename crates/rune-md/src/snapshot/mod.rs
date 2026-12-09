@@ -28,8 +28,7 @@ pub use image_rows::{ImageDims, collect_standalone_images};
 use rune_core::coords::{DisplayRow, WrapRow};
 use rune_syntax::SyntaxSpan;
 use rune_syntax::syntax::{RowBoundary, TableRole};
-use rune_syntax::wrap::{SegDecor, WrapSnapshot, grapheme_width};
-use unicode_segmentation::UnicodeSegmentation;
+use rune_syntax::wrap::{SegDecor, WrapSnapshot};
 
 use crate::emit::style::table_border_scope;
 use crate::table::layout::{BorderKind, border_row};
@@ -129,7 +128,7 @@ impl DisplaySnapshot {
     /// that precedes it, since nothing inside the table follows it. Every
     /// synthetic row's `wrap_row` is therefore always an adjacent content
     /// row's own `wrap_row`.
-    pub fn expand_tables(self, wrap: &WrapSnapshot, content: &str) -> DisplaySnapshot {
+    pub fn expand_tables(self, wrap: &WrapSnapshot) -> DisplaySnapshot {
         let segments = wrap.segments();
         let mut rows: Vec<SnapshotRow> = Vec::with_capacity(self.rows.len());
         let mut wrap_to_display = vec![0usize; segments.len()];
@@ -146,17 +145,16 @@ impl DisplaySnapshot {
             let info = seg.and_then(|s| s.table.as_ref()).filter(|i| i.boxed);
             let model_line = seg.map_or(0, |s| s.model_line);
             let line_start = line_start_of(&row);
-            let margin = info.map_or(0, |_| left_margin_cells(&row, content));
 
             if let Some(info) = info {
                 let starts_table = matches!(info.boundary, RowBoundary::First | RowBoundary::Only);
                 if starts_table {
                     rows.push(synthetic_border(
                         &info.col_widths,
+                        info.indent,
                         BorderKind::Top,
                         row.wrap_row,
                         line_start,
-                        margin,
                     ));
                 } else if let Some((prev_role, prev_line)) = prev_table
                     && prev_role == TableRole::Body
@@ -165,10 +163,10 @@ impl DisplaySnapshot {
                 {
                     rows.push(synthetic_border(
                         &info.col_widths,
+                        info.indent,
                         BorderKind::Middle,
                         row.wrap_row,
                         line_start,
-                        margin,
                     ));
                 }
             }
@@ -178,17 +176,17 @@ impl DisplaySnapshot {
             }
             let ends_table =
                 info.is_some_and(|i| matches!(i.boundary, RowBoundary::Last | RowBoundary::Only));
-            let widths_for_bottom = info.map(|i| i.col_widths.clone());
+            let bottom = info.map(|i| (i.col_widths.clone(), i.indent));
             let wrap_row = row.wrap_row;
             rows.push(row);
 
-            if ends_table && let Some(widths) = widths_for_bottom {
+            if ends_table && let Some((widths, indent)) = bottom {
                 rows.push(synthetic_border(
                     &widths,
+                    indent,
                     BorderKind::Bottom,
                     wrap_row,
                     line_start,
-                    margin,
                 ));
             }
 
@@ -281,29 +279,14 @@ fn line_start_of(row: &SnapshotRow) -> usize {
     row.spans.first().map_or(0, |s| s.range().start)
 }
 
-/// The visible whitespace a container leaves in front of a content row (a
-/// list item's continuation indent; a hidden blockquote marker leaves
-/// none). A border row has no source line to carry it, so it spends this
-/// many blank cells instead and stays flush with the rows it frames. A
-/// table row never carries decor, so the indent is the whole margin.
-fn left_margin_cells(row: &SnapshotRow, content: &str) -> usize {
-    row.spans
-        .iter()
-        .map(|s| s.text(content))
-        .take_while(|text| text.chars().all(char::is_whitespace))
-        .flat_map(|text| text.graphemes(true))
-        .map(grapheme_width)
-        .sum()
-}
-
 fn synthetic_border(
     widths: &[usize],
+    indent: usize,
     kind: BorderKind,
     wrap_row: usize,
     line_start: usize,
-    margin: usize,
 ) -> SnapshotRow {
-    let text = format!("{}{}", " ".repeat(margin), border_row(widths, kind));
+    let text = format!("{}{}", " ".repeat(indent), border_row(widths, kind));
     let cell_map = vec![None; text.chars().count()];
     let span = SyntaxSpan::substituted_mapped(
         table_border_scope(),

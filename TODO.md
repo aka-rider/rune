@@ -103,32 +103,30 @@ the whole line in `document/sync.rs`, plus the per-edit syntax and wrap passes).
 `Range<usize>` window of visual columns into `segment_cells` and carry a per-row column origin that the overlay
 passes subtract, and give `visual_col` a line-start index. Not guarded by `make perf-guard` until it is fixed.
 
-## Word wrap off: no horizontal wheel scroll
+## A table in a blockquote may be laid out too wide by the quote bar's width
 
-With wrap off the view scrolls sideways only to follow the primary caret. A horizontal wheel or
-shift+wheel notch does nothing to `scroll_col`, so a user with the mouse cannot look at the far end of a
-long line without moving the caret there. Candidate fix: a scroll command that sets `scroll_col` directly
-and arms a column analogue of `ScrollMode::Independent`, so `reconcile_col` snaps the caret instead of the view.
+`emit_table` in `rune-md/src/emit/table.rs` takes the layout width from `out.width` minus the plain-space
+list indent (`container_indent`). A blockquote prefix is not indent: the quote bar is line decor, which the
+table line carries but the layout width does not subtract. Not reproduced yet: render a Grid or Pivoted table
+inside `> ` at a narrow width and check whether the rightmost cells are clipped by the bar's cell width.
 
-## Word wrap off: dragging a selection does not scroll past the right edge
+## Dragging a selection past the top or bottom edge does not scroll
 
-A mouse drag that selects text on an unwrapped line cannot reach text beyond the pane's right edge: the view
-does not auto-scroll sideways while the pointer is held outside the pane. Needs a drag tick (a timer
-message, never a sleep) that advances `scroll_col` while the pointer is held outside the pane.
+`handle_left_drag` in `commands/mouse.rs` ignores a drag whose pointer row is outside the editor, so a mouse
+selection cannot extend to text above or below the visible rows. The sideways case is solved: a pointer held
+beside the pane replays the drag from the `DragAutoscroll` timer tick. Vertical needs the same tick, scrolling
+by rows (`nav_scroll::scroll_lines`) instead of relying on the caret clamp.
 
 ## Word wrap is not remembered across restarts
 
 `Viewport::wrap_mode` lives on the in-memory `Document` and is never written to the recovery store, so every
 launch and every reopened tab starts wrapped. The choice is per document and per session only. Persisting it
 needs a column in a new `rune-vN.db` file or a nullable column on an existing table, per the schema rules in
-the constitution.
-
-## Word wrap off: horizontal scroll follows only the primary caret
-
-`Document::scroll_to_cursor` feeds only the primary cursor's column to `Viewport::reconcile_col`. A secondary
-cursor beyond the right edge of an unwrapped line is painted nowhere and nothing scrolls to reveal it, so a
-multi-cursor edit can change text the user cannot see. Candidate fix: reveal the cursor the last command
-moved or added, not only the primary one.
+the constitution. A cheaper variant is one global default: the `ui_settings` table already stores the search
+history scope under `find::scope::SETTING_KEY` with no schema change. Copy that pipeline (`toggle` writes through
+`scope_persistence.touch`, `load_history_scope_cmd` reads at launch, `handle_loaded` applies it, and
+`report_unsaved_choice` says when there is no store), then seed every new `Document`'s `Viewport::wrap_mode` from
+it. That changes the meaning from per-document to "the last choice", so decide that before building it.
 
 ## Persistent undo: a long session's journal is never trimmed while it runs
 

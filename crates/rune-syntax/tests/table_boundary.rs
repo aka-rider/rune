@@ -32,6 +32,7 @@ fn table_line(content: &str, boundary: RowBoundary, extra_rows: usize) -> Syntax
             role: TableRole::Body,
             boundary,
             extra_rows: extra,
+            indent: 0,
             boxed: true,
         }),
         decor: None,

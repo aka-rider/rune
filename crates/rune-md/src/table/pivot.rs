@@ -10,6 +10,7 @@ use super::layout::{FlatChar, group_runs};
 use super::render::RenderedCell;
 use crate::emit::style;
 use rune_syntax::ScopeId;
+use rune_syntax::wrap::grapheme_width;
 
 /// Renders one BODY table row as `n_cols` `"  Label: Value"` lines (header/
 /// separator rows are suppressed to nothing by the caller — this function
@@ -26,8 +27,11 @@ use rune_syntax::ScopeId;
 /// them — unlike Wrapped, which never keeps a real per-char mapping,
 /// Pivoted preserves it verbatim.
 ///
+/// A line longer than `width` display cells wraps onto hanging-indented
+/// continuation rows (word-wise, else mid-word), so no row passes the pane.
+///
 /// Returns one `Vec` of runs per VISUAL row, top to bottom (the separator
-/// rule first, if included, then one row per column) — the caller takes
+/// rule first, if included, then each column's line and its continuation rows) — the caller takes
 /// the first entry as row 1 (tiled onto the source line via
 /// `table::row_spans`) and the rest as `TableRowInfo::extra_rows` (via
 /// `table::extra_row_spans`, Gotcha 2: they claim no bytes).
@@ -35,7 +39,7 @@ pub fn pivot_rows(
     header_cells: &[RenderedCell],
     body_cells: &[RenderedCell],
     include_separator: bool,
-    sep_width: usize,
+    width: usize,
 ) -> Vec<Vec<(String, Vec<CellSrc>, ScopeId)>> {
     let label_scope = style::table_header_scope();
     let value_scope = style::table_scope();
@@ -45,7 +49,7 @@ pub fn pivot_rows(
 
     if include_separator {
         let mut flat = Vec::new();
-        for _ in 0..sep_width.max(1) {
+        for _ in 0..width.max(1) {
             flat.push(FlatChar {
                 ch: '─',
                 buf: None,
@@ -91,10 +95,70 @@ pub fn pivot_rows(
                 scope: value_scope,
             });
         }
-        rows.push(group_runs(&flat));
+        rows.extend(wrap_flat(flat, width).iter().map(|l| group_runs(l)));
     }
 
     rows
+}
+
+/// Continuation rows of a wrapped record are indented by this many cells
+/// (less in a pane too narrow to spare them).
+const HANGING_INDENT: usize = 4;
+
+/// Breaks one `"  Label: Value"` line into visual rows of at most `width`
+/// display cells: at the last space that fits, else mid-word. Continuation
+/// rows start with a hanging indent of decorative (`buf = None`) spaces. A
+/// `width` of 0 means "unknown" and leaves the line whole.
+fn wrap_flat(flat: Vec<FlatChar>, width: usize) -> Vec<Vec<FlatChar>> {
+    if width == 0 {
+        return vec![flat];
+    }
+    let hang = HANGING_INDENT.min(width.saturating_sub(1) / 2);
+    let Some(scope) = flat.first().map(|c| c.scope) else {
+        return vec![flat];
+    };
+    let indent = || {
+        (0..hang)
+            .map(|_| FlatChar {
+                ch: ' ',
+                buf: None,
+                scope,
+            })
+            .collect::<Vec<_>>()
+    };
+    let cell_width = |c: &FlatChar| grapheme_width(c.ch.encode_utf8(&mut [0; 4]));
+
+    let mut lines: Vec<Vec<FlatChar>> = Vec::new();
+    let mut line: Vec<FlatChar> = Vec::new();
+    let mut line_width = 0usize;
+    for c in flat {
+        let w = cell_width(&c);
+        if line_width + w > width {
+            let break_at = line
+                .iter()
+                .rposition(|p| p.ch == ' ')
+                .filter(|&at| at >= hang && c.ch != ' ');
+            let mut rest = match break_at {
+                Some(at) => {
+                    let mut tail = line.split_off(at);
+                    tail.remove(0);
+                    tail
+                }
+                None => Vec::new(),
+            };
+            lines.push(std::mem::take(&mut line));
+            line = indent();
+            line.append(&mut rest);
+            line_width = line.iter().map(cell_width).sum();
+        }
+        if c.ch == ' ' && line_width == hang && !lines.is_empty() {
+            continue;
+        }
+        line_width += w;
+        line.push(c);
+    }
+    lines.push(line);
+    lines
 }
 
 #[cfg(test)]
@@ -130,10 +194,10 @@ mod tests {
     fn later_record_gets_a_leading_rule_of_the_requested_width() {
         let header = vec![rendered("Name", None)];
         let body = vec![rendered("Bob", Some(10))];
-        let rows = pivot_rows(&header, &body, true, 8);
+        let rows = pivot_rows(&header, &body, true, 12);
         assert_eq!(rows.len(), 2, "one rule row, then one label:value row");
         let rule: String = rows[0].iter().map(|(t, _, _)| t.as_str()).collect();
-        assert_eq!(rule, "─".repeat(8));
+        assert_eq!(rule, "─".repeat(12));
     }
 
     #[test]
@@ -152,6 +216,58 @@ mod tests {
             }
         }
         assert!(seen_real, "value chars must keep a real buf offset");
+    }
+
+    fn row_texts(rows: &[Vec<(String, Vec<CellSrc>, ScopeId)>]) -> Vec<String> {
+        rows.iter()
+            .map(|row| row.iter().map(|(t, _, _)| t.as_str()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_long_value_wraps_at_spaces_and_every_row_fits_the_width() {
+        let header = vec![rendered("Name", None)];
+        let body = vec![rendered("alpha beta gamma delta epsilon", Some(10))];
+        let rows = row_texts(&pivot_rows(&header, &body, false, 16));
+        assert!(rows.len() > 1, "{rows:?}");
+        for row in &rows {
+            assert!(row.chars().count() <= 16, "{row:?} overflows");
+        }
+        let words: Vec<&str> = rows.iter().flat_map(|r| r.split_whitespace()).collect();
+        assert_eq!(
+            words,
+            ["Name:", "alpha", "beta", "gamma", "delta", "epsilon"]
+        );
+    }
+
+    #[test]
+    fn an_unbreakable_value_is_hard_broken_to_the_width() {
+        let header = vec![rendered("k", None)];
+        let body = vec![rendered("abcdefghijklmnopqrstuvwxyz", Some(0))];
+        let rows = row_texts(&pivot_rows(&header, &body, false, 10));
+        for row in &rows {
+            assert!(row.chars().count() <= 10, "{row:?} overflows");
+        }
+        let letters: String = rows
+            .iter()
+            .flat_map(|r| r.chars())
+            .filter(|c| *c != ' ')
+            .collect();
+        assert_eq!(letters, "k:abcdefghijklmnopqrstuvwxyz");
+    }
+
+    #[test]
+    fn continuation_rows_keep_each_value_chars_real_offset() {
+        let header = vec![rendered("k", None)];
+        let body = vec![rendered("aa bb cc dd", Some(100))];
+        let rows = pivot_rows(&header, &body, false, 9);
+        let offsets: Vec<u32> = rows
+            .iter()
+            .flatten()
+            .flat_map(|(text, src, _)| text.chars().zip(src).filter(|(c, _)| *c != ' '))
+            .filter_map(|(_, s)| s.buf)
+            .collect();
+        assert_eq!(offsets, [100, 101, 103, 104, 106, 107, 109, 110]);
     }
 
     #[test]
