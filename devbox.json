@@ -2,7 +2,8 @@
   "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.17.5/.schema/devbox.schema.json",
   "packages": [
     "rustup@latest",
-    "cargo@latest"
+    "cargo@latest",
+    "cargo-nextest@latest"
   ],
   "shell": {
     "init_hook": [

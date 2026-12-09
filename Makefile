@@ -16,7 +16,7 @@ PROFILE ?= default
 # Wall-clock budget of `make ci-fuzz`: repeated `test-fuzz` rounds until spent.
 FUZZ_MINUTES ?= 5
 
-.PHONY: build test lint fmt bench perf-guard test-fuzz test-grammars mutants \
+.PHONY: build test lint fmt bench perf-guard test-fuzz test-grammars mutants require-nextest \
         ci-setup ci-setup-nix ci-fuzz ci-basic ci-nightly \
         cross-compile-from-linux-to-macos yo-build-and-fetch nix-build
 
@@ -29,7 +29,14 @@ YO_REPO ?= wrk/rune
 build:
 	$(CARGO) build --workspace
 
-test:
+# `make test` and its siblings drive cargo-nextest; fail before any build starts.
+require-nextest:
+	@$(CARGO) nextest --version >/dev/null 2>&1 || { \
+	    echo "cargo-nextest is not installed: install it (devbox add cargo-nextest, or cargo install cargo-nextest --locked)"; \
+	    exit 1; \
+	}
+
+test: require-nextest
 	$(CARGO) nextest run --profile $(PROFILE) --workspace
 	# Cargo feature unification already arms strict-invariants on rune-md for the
 	# whole --workspace run above (rune-fuzz requests it), but this isolated
@@ -52,7 +59,7 @@ bench:
 # invocation per test is what makes a renamed or deleted guard fail loudly.
 # `-p <crate>` stays on every line: `-E` selects tests, not build targets, so
 # dropping it would widen the release build from one crate to the workspace.
-perf-guard:
+perf-guard: require-nextest
 	$(CARGO) nextest run -p rune-md --release --test perf_guard --run-ignored only -E 'test(=full_pipeline_5k_under_100ms)'
 	$(CARGO) nextest run -p rune-md --release --test perf_guard --run-ignored only -E 'test(=full_pipeline_cost_scales_linearly_not_quadratically_with_document_size)'
 	$(CARGO) nextest run -p rune-tui --release --test perf_guard --run-ignored only -E 'test(=keystroke_view_cost_under_budget_on_a_5k_line_code_document)'
@@ -67,7 +74,7 @@ perf-guard:
 
 # One invocation, one test, for the same reason as perf-guard.
 # Debug profile on purpose: keeps the buffer/undo/render debug_asserts armed.
-test-fuzz:
+test-fuzz: require-nextest
 	PROPTEST_CASES=$(RC) PROPTEST_RNG_SEED=$(RS) \
 	    $(CARGO) nextest run --profile $(PROFILE) -p rune-fuzz --test human_session \
 	    --run-ignored only -E 'test(=human_session)'
@@ -75,7 +82,7 @@ test-fuzz:
 # The heavy per-grammar property test: every one of the 32 tree-sitter
 # grammars against many arbitrary sources, not just the handful the
 # non-ignored smoke test runs on every `make test`.
-test-grammars:
+test-grammars: require-nextest
 	$(CARGO) nextest run -p rune-ts --test grammar_props --run-ignored only
 
 # CI entry points. The Forgejo and GitHub workflows only call these.
