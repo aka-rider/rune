@@ -1,4 +1,4 @@
-use crate::binding::{Binding, KeyPattern, label_in};
+use crate::binding::{Binding, KeyPattern, label_in, primary_in};
 use crate::keymap::{KeyCode, Mods, QuitKey};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -351,17 +351,11 @@ pub const GLOBAL_BINDINGS: &[Binding<GlobalCommand>] = &[
 ];
 
 pub fn hint_for(cmd: GlobalCommand) -> Option<(String, &'static str)> {
-    canonical(cmd).map(|b| (b.label(), b.help))
+    primary_in(GLOBAL_BINDINGS, cmd).map(|b| (b.label(), b.help))
 }
 
 pub(crate) fn label_for(cmd: GlobalCommand) -> String {
     label_in(GLOBAL_BINDINGS, cmd)
-}
-
-fn canonical(cmd: GlobalCommand) -> Option<&'static Binding<GlobalCommand>> {
-    GLOBAL_BINDINGS
-        .iter()
-        .find(|b| !b.secondary && b.cmd == cmd)
 }
 
 #[cfg(test)]

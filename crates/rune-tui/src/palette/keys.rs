@@ -89,7 +89,7 @@ pub(crate) const PALETTE_BINDINGS: &[Binding<PaletteKeyCommand>] = &[
         secondary: false,
     },
     Binding {
-        key: KeyPattern::new(KeyCode::Escape, Mods::NONE),
+        key: crate::binding::ESCAPE,
         cmd: PaletteKeyCommand::Cancel,
         help: "cancel",
         secondary: false,

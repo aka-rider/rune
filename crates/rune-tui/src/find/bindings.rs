@@ -70,7 +70,7 @@ pub const FIND_BINDINGS: &[Binding<FindCommand>] = &[
         secondary: false,
     },
     Binding {
-        key: KeyPattern::new(KeyCode::Escape, Mods::NONE),
+        key: crate::binding::ESCAPE,
         cmd: FindCommand::Close,
         help: "close",
         secondary: false,

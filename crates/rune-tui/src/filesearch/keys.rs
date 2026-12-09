@@ -82,7 +82,7 @@ pub const FILESEARCH_BINDINGS: &[Binding<FileSearchCommand>] = &[
         secondary: false,
     },
     Binding {
-        key: KeyPattern::new(KeyCode::Escape, Mods::NONE),
+        key: crate::binding::ESCAPE,
         cmd: FileSearchCommand::Cancel,
         help: "cancel",
         secondary: false,

@@ -60,7 +60,7 @@ pub const TABS_BINDINGS: &[Binding<TabsCommand>] = &[
         secondary: false,
     },
     Binding {
-        key: KeyPattern::new(KeyCode::Escape, Mods::NONE),
+        key: crate::binding::ESCAPE,
         cmd: TabsCommand::Leave,
         help: "back to editor",
         secondary: false,

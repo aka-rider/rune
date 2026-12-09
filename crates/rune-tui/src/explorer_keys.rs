@@ -65,7 +65,7 @@ pub const EXPLORER_BINDINGS: &[Binding<ExplorerCommand>] = &[
         secondary: false,
     },
     Binding {
-        key: KeyPattern::new(KeyCode::Escape, Mods::NONE),
+        key: crate::binding::ESCAPE,
         cmd: ExplorerCommand::Leave,
         help: "back to editor",
         secondary: false,

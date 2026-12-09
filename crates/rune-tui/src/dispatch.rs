@@ -326,8 +326,7 @@ pub(crate) fn handle_key(app: &mut App, key: KeyInput, effects: &mut Effects) {
     }
 
     let target = crate::focus::target(app);
-    if key.code == KeyCode::Escape
-        && key.mods == Mods::NONE
+    if crate::binding::ESCAPE.matches(key)
         && matches!(
             target,
             FocusTarget::Editor | FocusTarget::Explorer | FocusTarget::Tabs | FocusTarget::Messages

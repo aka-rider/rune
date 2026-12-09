@@ -42,7 +42,7 @@ pub enum ExplorerSearchCommand {
 
 pub const EXPLORER_SEARCH_BINDINGS: &[Binding<ExplorerSearchCommand>] = &[
     Binding {
-        key: KeyPattern::new(KeyCode::Escape, Mods::NONE),
+        key: crate::binding::ESCAPE,
         cmd: ExplorerSearchCommand::Cancel,
         help: "cancel search",
         secondary: false,

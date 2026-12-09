@@ -101,7 +101,7 @@ pub(crate) fn intercept(app: &mut App, key: KeyInput) -> bool {
         return false;
     }
     let merge_active = crate::merge::verbs::active_on(app, app.active);
-    if merge_active && key.code == KeyCode::Escape && key.mods == Mods::NONE {
+    if merge_active && crate::binding::ESCAPE.matches(key) {
         crate::merge::exit_in_place(app);
         return true;
     }
