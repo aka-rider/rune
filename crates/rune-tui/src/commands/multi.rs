@@ -2,13 +2,16 @@ use rune_core::coords::BufferPoint;
 use rune_core::cursor::CursorSpec;
 use rune_md::snapshot::CaretRows;
 
+use crate::commands::nav_scroll::Vertical;
 use crate::document::Document;
 
 /// Targets the next LOGICAL line in plain buffer-line space, landing on its
 /// first caret row, rather than the next visual row vertical motion takes.
-fn add_cursor(doc: &mut Document, dir: isize) {
+fn add_cursor(doc: &mut Document, dir: isize) -> Vertical {
     let all = doc.cursors().all();
-    let Some(&first) = all.first() else { return };
+    let Some(&first) = all.first() else {
+        return Vertical::Edge;
+    };
 
     let mut extreme = first;
     for &c in all.iter().skip(1) {
@@ -20,11 +23,11 @@ fn add_cursor(doc: &mut Document, dir: isize) {
 
     let bp: BufferPoint = doc.buffer().offset_to_line_col(extreme.position.get());
     if dir < 0 && bp.line == 0 {
-        return;
+        return Vertical::Edge;
     }
     let line_count = doc.buffer().line_count();
     if dir > 0 && (line_count == 0 || bp.line >= line_count - 1) {
-        return;
+        return Vertical::Edge;
     }
 
     let target_line = if dir < 0 { bp.line - 1 } else { bp.line + 1 };
@@ -41,14 +44,15 @@ fn add_cursor(doc: &mut Document, dir: isize) {
     };
 
     doc.move_cursors_closing_undo_group(doc.cursors().add(new_cursor));
+    Vertical::Moved
 }
 
-pub fn add_cursor_above(doc: &mut Document) {
-    add_cursor(doc, -1);
+pub fn add_cursor_above(doc: &mut Document) -> Vertical {
+    add_cursor(doc, -1)
 }
 
-pub fn add_cursor_below(doc: &mut Document) {
-    add_cursor(doc, 1);
+pub fn add_cursor_below(doc: &mut Document) -> Vertical {
+    add_cursor(doc, 1)
 }
 
 #[cfg(test)]
@@ -70,7 +74,7 @@ mod tests {
     #[test]
     fn add_cursor_below_adds_one_on_the_next_line_same_column() {
         let mut doc = doc_with("one\ntwo\nthree", 1);
-        add_cursor_below(&mut doc);
+        assert_eq!(add_cursor_below(&mut doc), Vertical::Moved);
         assert_eq!(doc.cursors().len(), 2);
         let all = doc.cursors().all();
         assert_eq!(
@@ -86,7 +90,7 @@ mod tests {
     #[test]
     fn add_cursor_above_adds_one_on_the_previous_line_same_column() {
         let mut doc = doc_with("one\ntwo\nthree", "one\ntwo\nthr".len());
-        add_cursor_above(&mut doc);
+        assert_eq!(add_cursor_above(&mut doc), Vertical::Moved);
         assert_eq!(doc.cursors().len(), 2);
         let all = doc.cursors().all();
         assert_eq!(
@@ -98,7 +102,7 @@ mod tests {
     #[test]
     fn add_cursor_above_clamps_to_a_shorter_line() {
         let mut doc = doc_with("ab\nlonger line", "ab\nlonger".len());
-        add_cursor_above(&mut doc);
+        assert_eq!(add_cursor_above(&mut doc), Vertical::Moved);
         let all = doc.cursors().all();
         assert_eq!(all[0].position, BufferOffset(2));
     }
@@ -106,14 +110,14 @@ mod tests {
     #[test]
     fn add_cursor_above_at_the_first_line_is_a_no_op() {
         let mut doc = doc_with("only", 1);
-        add_cursor_above(&mut doc);
+        assert_eq!(add_cursor_above(&mut doc), Vertical::Edge);
         assert_eq!(doc.cursors().len(), 1);
     }
 
     #[test]
     fn add_cursor_below_at_the_last_line_is_a_no_op() {
         let mut doc = doc_with("one\ntwo", "one\n".len() + 1);
-        add_cursor_below(&mut doc);
+        assert_eq!(add_cursor_below(&mut doc), Vertical::Edge);
         assert_eq!(doc.cursors().len(), 1);
     }
 
@@ -126,7 +130,7 @@ mod tests {
             desired_col: VisualCol(5),
         }]));
 
-        add_cursor_below(&mut doc);
+        assert_eq!(add_cursor_below(&mut doc), Vertical::Moved);
 
         assert_eq!(doc.cursors().len(), 2);
         let new_cursor = doc.cursors().all()[1];
@@ -145,7 +149,7 @@ mod tests {
             desired_col: VisualCol(0),
         }));
         assert_eq!(doc.cursors().len(), 2, "fixture must hold two cursors");
-        add_cursor_below(&mut doc);
+        assert_eq!(add_cursor_below(&mut doc), Vertical::Moved);
         assert_eq!(doc.cursors().len(), 3);
         let lines: Vec<usize> = doc
             .cursors()

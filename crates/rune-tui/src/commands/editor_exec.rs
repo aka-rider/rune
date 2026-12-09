@@ -88,8 +88,16 @@ pub(crate) fn run(
         Command::MoveLineDown => edit_lines_move::move_line_down(app, app.active),
         Command::CloneLineUp => edit_lines_move::clone_line_up(app, app.active),
         Command::CloneLineDown => edit_lines_move::clone_line_down(app, app.active),
-        Command::AddCursorAbove => multi::add_cursor_above(app.active_doc_mut()),
-        Command::AddCursorBelow => multi::add_cursor_below(app.active_doc_mut()),
+        Command::AddCursorAbove => {
+            if multi::add_cursor_above(app.active_doc_mut()) == Vertical::Edge {
+                messages::info(app, document_edge_message(Direction::Up));
+            }
+        }
+        Command::AddCursorBelow => {
+            if multi::add_cursor_below(app.active_doc_mut()) == Vertical::Edge {
+                messages::info(app, document_edge_message(Direction::Down));
+            }
+        }
         Command::Undo => edit::undo(app, app.active),
         Command::Redo => edit::redo(app, app.active),
         Command::Copy => clipboard::copy(app, app.active, effects),

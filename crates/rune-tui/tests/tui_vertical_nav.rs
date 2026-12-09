@@ -260,3 +260,40 @@ fn up_right_after_typing_on_a_wrapped_row_keeps_the_column_on_the_row_above() {
 
     assert_eq!(caret(&app), 2);
 }
+
+const ALT_SUP: Mods = Mods {
+    shift: false,
+    alt: true,
+    ctrl: false,
+    sup: true,
+};
+
+#[test]
+fn add_cursor_above_on_the_first_line_says_so() {
+    let mut app = app_at("one\ntwo", 1, 80);
+
+    press(&mut app, KeyCode::Up, ALT_SUP);
+
+    assert_eq!(positions(&app), vec![1]);
+    assert_eq!(messages::newest_text(&app), Some("Start of document"));
+}
+
+#[test]
+fn add_cursor_below_on_the_last_line_says_so() {
+    let mut app = app_at("one\ntwo", 5, 80);
+
+    press(&mut app, KeyCode::Down, ALT_SUP);
+
+    assert_eq!(positions(&app), vec![5]);
+    assert_eq!(messages::newest_text(&app), Some("End of document"));
+}
+
+#[test]
+fn add_cursor_below_with_a_line_left_adds_a_cursor_without_a_message() {
+    let mut app = app_at("one\ntwo", 0, 80);
+
+    press(&mut app, KeyCode::Down, ALT_SUP);
+
+    assert_eq!(positions(&app), vec![0, 4]);
+    assert_eq!(messages::newest_text(&app), None);
+}
