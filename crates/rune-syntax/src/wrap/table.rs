@@ -102,74 +102,132 @@ pub(super) fn wrap_table_line(
     }
 }
 
-/// Where syntax column `col` of a rendered table line shows in its first
-/// row's text, as a byte column. The row's spans tile the source line in
-/// order, so a span's source extent is its `range` length; inside a
-/// substituted span the column shows at the first char whose provenance is
-/// at or after that source byte, which skips borders and padding.
-pub(super) fn visible_col(spans: &[SyntaxSpan], col: usize) -> usize {
+// Where each syntax column of a rendered table line shows in its first row's
+// text, as a byte column, in one forward pass: `cols` must ascend and the
+// answers come back in the same order. The row's spans tile the source line
+// in order, so a span's source extent is its `range` length; inside a
+// substituted span a column shows at the first char whose provenance is at
+// or after that source byte, which skips borders and padding.
+pub(super) fn visible_cols(spans: &[SyntaxSpan], cols: &[usize]) -> Vec<usize> {
+    let mut visible_cols = Vec::with_capacity(cols.len());
+    let mut pending = cols.iter().copied().peekable();
     let mut source = 0usize;
     let mut visible = 0usize;
     for span in spans {
         let source_len = span.range().len();
-        if col < source + source_len {
-            return visible + visible_col_in_span(span, col - source);
-        }
+        let locals: Vec<usize> = std::iter::from_fn(|| {
+            pending
+                .next_if(|&col| col < source + source_len)
+                .map(|col| col - source)
+        })
+        .collect();
+        let in_span = match span {
+            SyntaxSpan::Identical { .. } => locals,
+            SyntaxSpan::Substituted {
+                text,
+                range,
+                cell_map,
+                ..
+            } => substituted_visible_cols(text, range.start, cell_map, &locals),
+        };
+        visible_cols.extend(in_span.into_iter().map(|local| visible + local));
         source += source_len;
         visible += span_visible_len(span);
     }
-    visible
+    visible_cols.resize(cols.len(), visible);
+    visible_cols
 }
 
-fn visible_col_in_span(span: &SyntaxSpan, local: usize) -> usize {
-    match span {
-        SyntaxSpan::Identical { .. } => local,
-        SyntaxSpan::Substituted {
-            text,
-            range,
-            cell_map,
-            ..
-        } => {
-            let target = range.start + local;
-            text.char_indices()
-                .zip(cell_map)
-                .find(|(_, mapped)| mapped.is_some_and(|m| m as usize >= target))
-                .map_or(text.len(), |((at, _), _)| at)
-        }
-    }
+fn substituted_visible_cols(
+    text: &str,
+    source_start: usize,
+    cell_map: &[Option<u32>],
+    locals: &[usize],
+) -> Vec<usize> {
+    let mut head = text.char_indices().zip(cell_map).peekable();
+    locals
+        .iter()
+        .map(|&local| {
+            let target = source_start + local;
+            while head
+                .next_if(|(_, mapped)| !mapped.is_some_and(|m| m as usize >= target))
+                .is_some()
+            {}
+            head.peek().map_or(text.len(), |&((at, _), _)| at)
+        })
+        .collect()
 }
 
-/// The inverse of `visible_col`: the syntax column a byte column of a
-/// rendered table line's first row stands for. A decorative char stands for
-/// the next char with provenance, or for the end of its span.
-pub(super) fn source_col(spans: &[SyntaxSpan], col: usize) -> usize {
+pub(super) fn source_cols(spans: &[SyntaxSpan], bytes: &[usize]) -> Vec<usize> {
+    let mut cols = Vec::with_capacity(bytes.len());
+    let mut pending = bytes.iter().copied().peekable();
     let mut source = 0usize;
     let mut visible = 0usize;
     for span in spans {
         let source_len = span.range().len();
         let visible_len = span_visible_len(span);
-        if col < visible + visible_len {
-            return source + source_col_in_span(span, col - visible).min(source_len);
-        }
+        let locals: Vec<usize> = std::iter::from_fn(|| {
+            pending
+                .next_if(|&byte| byte < visible + visible_len)
+                .map(|byte| byte - visible)
+        })
+        .collect();
+        let in_span = match span {
+            SyntaxSpan::Identical { .. } => locals,
+            SyntaxSpan::Substituted {
+                text,
+                range,
+                cell_map,
+                ..
+            } => substituted_source_cols(text, range.len(), range.start, cell_map, &locals),
+        };
+        cols.extend(
+            in_span
+                .into_iter()
+                .map(|local| source + local.min(source_len)),
+        );
         source += source_len;
         visible += visible_len;
     }
-    source
+    cols.resize(bytes.len(), source);
+    cols
 }
 
-fn source_col_in_span(span: &SyntaxSpan, local: usize) -> usize {
-    match span {
-        SyntaxSpan::Identical { .. } => local,
-        SyntaxSpan::Substituted {
-            text,
-            range,
-            cell_map,
-            ..
-        } => text
-            .char_indices()
-            .zip(cell_map)
-            .skip_while(|((at, ch), _)| at + ch.len_utf8() <= local)
-            .find_map(|(_, mapped)| *mapped)
-            .map_or(range.len(), |m| (m as usize).saturating_sub(range.start)),
-    }
+pub(super) fn source_col(spans: &[SyntaxSpan], col: usize) -> usize {
+    source_cols(spans, &[col]).first().copied().unwrap_or(0)
+}
+
+// Each ascending local byte column resolves to the first char with provenance
+// at or after the char it falls in. The scan for that char is cached while
+// later columns still precede it, so a span of any length is walked once.
+fn substituted_source_cols(
+    text: &str,
+    source_len: usize,
+    source_start: usize,
+    cell_map: &[Option<u32>],
+    locals: &[usize],
+) -> Vec<usize> {
+    let mut head = text.char_indices().zip(cell_map).enumerate().peekable();
+    let mut next_mapped: Option<(usize, Option<u32>)> = None;
+    locals
+        .iter()
+        .map(|&local| {
+            while head
+                .next_if(|(_, ((at, ch), _))| at + ch.len_utf8() <= local)
+                .is_some()
+            {}
+            let head_at = head.peek().map(|&(at, _)| at);
+            let mapped = head_at.and_then(|at| match next_mapped {
+                Some((until, mapped)) if at <= until => mapped,
+                _ => {
+                    let found = head
+                        .clone()
+                        .find_map(|(i, (_, mapped))| mapped.map(|m| (i, m)));
+                    next_mapped = Some(found.map_or((usize::MAX, None), |(i, m)| (i, Some(m))));
+                    found.map(|(_, m)| m)
+                }
+            });
+            mapped.map_or(source_len, |m| (m as usize).saturating_sub(source_start))
+        })
+        .collect()
 }

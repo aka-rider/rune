@@ -177,40 +177,77 @@ impl WrapSnapshot {
     }
 
     pub fn syntax_to_wrap(&self, sp: SyntaxPoint) -> WrapPoint {
-        let Some(line) = self.clamp_line(sp.line) else {
-            return WrapPoint { row: 0, col: 0 };
-        };
-        let first_row = self.line_to_first_row.get(line).copied().unwrap_or(0);
-
-        let mut owner = first_row;
-        let mut row = first_row;
-        while let Some(seg) = self.segments.get(row) {
-            if seg.model_line != line {
-                break;
-            }
-            if seg.source.contains(&sp.col) {
-                owner = row;
-                break;
-            }
-            if !seg.source.is_empty() && seg.source.start <= sp.col {
-                owner = row;
-            }
-            row += 1;
-        }
-        let col = self
-            .segments
-            .get(owner)
-            .map_or(0, |seg| Self::visible_col_of(seg, sp.col));
-        WrapPoint { row: owner, col }
+        self.syntax_to_wrap_many(&[sp])
+            .first()
+            .copied()
+            .unwrap_or_default()
     }
 
-    fn visible_col_of(seg: &WrapSegment, source_col: usize) -> usize {
-        if seg.table.is_some() {
-            return table::visible_col(&seg.spans, source_col.saturating_sub(seg.source.start));
+    // Every point lands on the row that owns it; the points of one row are
+    // then converted together, in column order, so a row's boundaries cost one
+    // pass over its spans however many of them ask.
+    pub fn syntax_to_wrap_many(&self, points: &[SyntaxPoint]) -> Vec<WrapPoint> {
+        let owners: Vec<Option<usize>> = points.iter().map(|&sp| self.owner_row(sp)).collect();
+        let mut order: Vec<usize> = (0..points.len()).collect();
+        order.sort_by_key(|&i| {
+            (
+                owners.get(i).copied().flatten(),
+                points.get(i).map(|p| p.col),
+            )
+        });
+        let mut wrapped = vec![WrapPoint::default(); points.len()];
+        for group in order.chunk_by(|&a, &b| owners.get(a) == owners.get(b)) {
+            let Some(row) = group
+                .first()
+                .and_then(|&i| owners.get(i).copied().flatten())
+            else {
+                continue;
+            };
+            let Some(seg) = self.segments.get(row) else {
+                continue;
+            };
+            let cols: Vec<usize> = group
+                .iter()
+                .filter_map(|&i| points.get(i).map(|p| p.col))
+                .collect();
+            for (&i, col) in group.iter().zip(Self::visible_cols_of(seg, &cols)) {
+                if let Some(slot) = wrapped.get_mut(i) {
+                    *slot = WrapPoint { row, col };
+                }
+            }
         }
-        source_col
-            .saturating_sub(seg.source.start)
-            .min(Self::segment_len(seg))
+        wrapped
+    }
+
+    fn owner_row(&self, sp: SyntaxPoint) -> Option<usize> {
+        let line = self.clamp_line(sp.line)?;
+        let first_row = self.line_to_first_row.get(line).copied().unwrap_or(0);
+        let from_first = self.segments.get(first_row..).unwrap_or_default();
+        let line_rows = from_first
+            .get(..from_first.partition_point(|seg| seg.model_line == line))
+            .unwrap_or_default();
+        let started = line_rows.partition_point(|seg| seg.source.start <= sp.col);
+        Some(
+            line_rows
+                .get(..started)
+                .and_then(|started| started.iter().rposition(|seg| !seg.source.is_empty()))
+                .map_or(first_row, |at| first_row + at),
+        )
+    }
+
+    fn visible_cols_of(seg: &WrapSegment, source_cols: &[usize]) -> Vec<usize> {
+        if seg.table.is_some() {
+            let locals: Vec<usize> = source_cols
+                .iter()
+                .map(|col| col.saturating_sub(seg.source.start))
+                .collect();
+            return table::visible_cols(&seg.spans, &locals);
+        }
+        let len = Self::segment_len(seg);
+        source_cols
+            .iter()
+            .map(|col| col.saturating_sub(seg.source.start).min(len))
+            .collect()
     }
 
     /// `content` is needed to snap `wp.col` down to a grapheme-cluster
@@ -231,11 +268,18 @@ impl WrapSnapshot {
     }
 
     fn boundary_to_syntax(seg: &WrapSegment, byte: usize) -> SyntaxPoint {
-        let local = if seg.table.is_some() {
-            table::source_col(&seg.spans, byte).min(seg.source.len())
+        if seg.table.is_some() {
+            Self::table_syntax_point(seg, table::source_col(&seg.spans, byte))
         } else {
-            byte
-        };
+            Self::syntax_point(seg, byte)
+        }
+    }
+
+    fn table_syntax_point(seg: &WrapSegment, source_col: usize) -> SyntaxPoint {
+        Self::syntax_point(seg, source_col.min(seg.source.len()))
+    }
+
+    fn syntax_point(seg: &WrapSegment, local: usize) -> SyntaxPoint {
         SyntaxPoint {
             line: seg.model_line,
             col: seg.source.start + local,
@@ -247,12 +291,26 @@ impl WrapSnapshot {
             return Vec::new();
         };
         let (text, bounds) = spans_text_and_bounds(content, &seg.spans);
-        std::iter::once((0, 0))
+        let ends: Vec<(usize, usize)> = std::iter::once((0, 0))
             .chain(cluster_ends(&text, &bounds))
-            .map(|(byte, cells)| ClusterStop {
+            .collect();
+        let syntax: Vec<SyntaxPoint> = if seg.table.is_some() {
+            let bytes: Vec<usize> = ends.iter().map(|&(byte, _)| byte).collect();
+            table::source_cols(&seg.spans, &bytes)
+                .into_iter()
+                .map(|col| Self::table_syntax_point(seg, col))
+                .collect()
+        } else {
+            ends.iter()
+                .map(|&(byte, _)| Self::boundary_to_syntax(seg, byte))
+                .collect()
+        };
+        ends.into_iter()
+            .zip(syntax)
+            .map(|((byte, cells), syntax)| ClusterStop {
                 byte,
                 cells,
-                syntax: Self::boundary_to_syntax(seg, byte),
+                syntax,
             })
             .collect()
     }

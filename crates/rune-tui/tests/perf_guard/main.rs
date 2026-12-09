@@ -385,3 +385,75 @@ fn up_and_down_across_a_16k_char_unwrapped_line_stay_under_budget() {
         LONG_LINE_STEP_BUDGET.as_secs_f64() * 1_000.0
     );
 }
+
+#[ignore = "This is a wall-clock bound that must ONLY run via the explicit \
+            release invocation in Make (rust-perf-guard). It is inherently \
+            flaky inside ordinary parallel debug `cargo nextest run` and is marked \
+            #[ignore] for that reason."]
+#[test]
+fn up_and_down_across_a_16k_char_table_cell_with_wrap_off_stay_under_budget() {
+    let cell = "lorem ipsum dolor sit amet ".repeat(16_384 / 27 + 1);
+    let mut app = app_for(
+        &format!("above\n\n| head |\n| --- |\n| {cell} |\n\nbelow\n"),
+        "/x/table.md",
+    );
+    app.active_doc_mut().viewport.wrap_mode = WrapMode::Off;
+    app.sync_view();
+    for _ in 0..4 {
+        press(&mut app, KeyCode::Down);
+    }
+    let on_row = app.active_doc().cursors().primary().position.get();
+
+    let start = Instant::now();
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Up);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Up);
+    let per_step = start.elapsed() / 4;
+
+    assert_eq!(
+        app.active_doc().cursors().primary().position.get(),
+        on_row,
+        "a Down then an Up must return to the same place, or this gate measures nothing"
+    );
+    assert!(
+        per_step < LONG_LINE_STEP_BUDGET,
+        "average Up/Down cost across a 16K-char table cell with wrap off was {:.2} ms (budget: {:.0} ms)",
+        per_step.as_secs_f64() * 1_000.0,
+        LONG_LINE_STEP_BUDGET.as_secs_f64() * 1_000.0
+    );
+}
+
+#[ignore = "This is a wall-clock bound that must ONLY run via the explicit \
+            release invocation in Make (rust-perf-guard). It is inherently \
+            flaky inside ordinary parallel debug `cargo nextest run` and is marked \
+            #[ignore] for that reason."]
+#[test]
+fn up_and_down_across_a_64k_char_soft_wrapped_paragraph_stay_under_budget() {
+    let paragraph = "lorem ipsum dolor sit amet ".repeat(65_536 / 27 + 1);
+    let mut app = app_for(&format!("above\n\n{paragraph}\n\nbelow\n"), "/x/para.md");
+    app.sync_view();
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Down);
+    }
+    let on_paragraph = app.active_doc().cursors().primary().position.get();
+
+    let start = Instant::now();
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Up);
+    press(&mut app, KeyCode::Up);
+    let per_step = start.elapsed() / 4;
+
+    assert_eq!(
+        app.active_doc().cursors().primary().position.get(),
+        on_paragraph,
+        "two Downs and two Ups must return to the start, or this gate measures nothing"
+    );
+    assert!(
+        per_step < LONG_LINE_STEP_BUDGET,
+        "average Up/Down cost across a 64K-char soft-wrapped paragraph was {:.2} ms (budget: {:.0} ms)",
+        per_step.as_secs_f64() * 1_000.0,
+        LONG_LINE_STEP_BUDGET.as_secs_f64() * 1_000.0
+    );
+}

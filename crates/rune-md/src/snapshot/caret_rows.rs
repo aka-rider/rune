@@ -1,6 +1,8 @@
 use rune_core::assert_invariant;
 use rune_core::buffer::Buffer;
-use rune_core::coords::{BufferOffset, BufferPoint, DisplayRow, VisualCol, WrapPoint, WrapRow};
+use rune_core::coords::{
+    BufferOffset, BufferPoint, DisplayRow, SyntaxPoint, VisualCol, WrapPoint, WrapRow,
+};
 use rune_syntax::wrap::ClusterStop;
 
 use crate::element::doc::ViewSnapshotsInner;
@@ -224,9 +226,21 @@ impl<'a> CaretRows<'a> {
     }
 
     fn wrap_point(&self, offset: usize) -> WrapPoint {
-        let bp = self.buf.offset_to_line_col(offset);
-        let sp = self.view.syntax.buffer_to_syntax(bp);
-        self.view.wrap.syntax_to_wrap(sp)
+        self.wrap_points(&[offset])
+            .first()
+            .copied()
+            .unwrap_or_default()
+    }
+
+    fn wrap_points(&self, offsets: &[usize]) -> Vec<WrapPoint> {
+        let points: Vec<SyntaxPoint> = offsets
+            .iter()
+            .map(|&offset| {
+                let bp = self.buf.offset_to_line_col(offset);
+                self.view.syntax.buffer_to_syntax(bp)
+            })
+            .collect();
+        self.view.wrap.syntax_to_wrap_many(&points)
     }
 
     fn line_rows(&self, line: usize) -> Vec<Row> {
@@ -252,9 +266,9 @@ impl<'a> CaretRows<'a> {
                     .caret_offset(self.view.syntax.syntax_to_buffer(b.syntax))
             })
         });
-        for offset in std::iter::once(line_end).chain(boundaries) {
-            let at = self.wrap_point(offset);
-            let Some(index) = columns.iter().position(|(r, _)| *r == at.row) else {
+        let offsets: Vec<usize> = std::iter::once(line_end).chain(boundaries).collect();
+        for (&offset, at) in offsets.iter().zip(self.wrap_points(&offsets)) {
+            let Some(index) = at.row.checked_sub(first).filter(|&i| i < columns.len()) else {
                 continue;
             };
             let col = columns.get(index).map_or(0, |(_, b)| {
