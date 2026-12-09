@@ -63,13 +63,6 @@ cursor is already on the first line (above) or the last line (below). The keystr
 Fix: post the same "Start of document" / "End of document" message vertical motion posts
 (`editor_exec::document_edge_message`).
 
-## Flaky test: `runtime::highlight_cmd::tests::a_single_expensive_region_still_parses_among_many_cheap_ones`
-
-Failed once in a full `cargo test -p rune-tui` run while other cargo builds loaded the machine: the
-expensive region did not get its parse result ("must get a real budget, not the crowd's share"). The
-pass and parse budgets are wall-clock, so a loaded machine runs them out. Make the budget clock
-injectable and drive it from the test, so the test does not depend on how fast the machine parses.
-
 ## SAVE-CLEAN-MATCHES-DISK fired once (found by `make test-fuzz`)
 
 One 1500-case `make test-fuzz` run reported `SAVE-CLEAN-MATCHES-DISK` with `disk=None
@@ -227,15 +220,6 @@ Today a human merges to `main` on the forge and `cut-release.yml` runs on GitHub
   workflows are cargo-dist generated for GitHub and stay there; only the trigger moves.
 - `nightly.sh mark` pushes a tag with the workflow token, which needs write access to the repository.
   If Forgejo's default token cannot push tags, give the workflow a repository secret with a deploy key.
-
-## Flaky test: `find::scope_tests::closing_the_origin_document_under_an_open_panel_repoints_the_panel_and_its_history`
-
-The test rig dropped the `Effects` that store acknowledgements produced and bypassed the runtime's post-update
-step; it now feeds acks through `update` and runs every history load it collects after the last ack. That removes
-the lost-load hazard but is not proven to be the cause: the original failure (twice in about ten full runs under
-build load) did not reproduce on Linux in 500 runs of the test under 16 busy loops, and each ack in the test
-produces no cmd today. If it fails again, keep the assertion output: an empty history means a failed or stale
-load, any other list means the wrong document's rows.
 
 ## Cargo manifest warns: `package.homepage` is redundant with `package.repository`
 

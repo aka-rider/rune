@@ -272,23 +272,20 @@ mod tests {
     }
 
     #[test]
-    fn a_single_expensive_region_still_parses_among_many_cheap_ones() {
-        let mut jobs: Vec<RegionJob> = (0..20).map(|_| job(1)).collect();
-        jobs.push(job(30_000));
+    fn a_region_after_a_crowd_is_offered_what_the_pass_has_left_not_an_equal_share() {
+        const CROWD: u32 = 20;
+        let budget =
+            PassBudget::with_clock(PARSE_BUDGET, PASS_BUDGET, test_clock::hundred_ms_per_call);
+        for _ in 0..CROWD {
+            budget.next_region().expect("the crowd fits in the total");
+        }
 
-        let PassOutcome::Replace(reply) =
-            run_regions(jobs, PassBudget::new(PARSE_BUDGET, PASS_BUDGET))
-        else {
-            panic!("a pass of parseable rust must produce a reply");
-        };
+        let offered = budget.next_region().expect("the total is not spent yet");
 
         assert!(
-            reply
-                .regions
-                .last()
-                .is_some_and(|region| matches!(region.outcome, RegionOutcome::Replace(_))),
-            "the expensive region must get a real budget, not the crowd's share \
-             of the pass total"
+            offered > PASS_BUDGET / (CROWD + 1),
+            "the region after {CROWD} cheap ones was offered {offered:?}, no more than its \
+             equal share of {PASS_BUDGET:?}"
         );
     }
 }
