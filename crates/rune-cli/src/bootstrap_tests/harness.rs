@@ -425,6 +425,14 @@ impl Launch {
         self.relaunch();
     }
 
+    pub(super) fn open_unsettled(&mut self, path: &str) {
+        rune_tui::workspace::open_path(self.app(), Path::new(path)).expect("the file opens");
+    }
+
+    pub(super) fn toggle_wrap_unsettled(&mut self) {
+        self.press_unsettled(KeyCode::Char('z'), ALT);
+    }
+
     pub(super) fn relaunch_bare(&mut self) {
         self.args.clear();
         self.relaunch();

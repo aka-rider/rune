@@ -34,7 +34,7 @@ pub(crate) fn settle_on_bind(
     let Some(doc) = app.doc_mut(id) else { return };
     let current = doc.viewport.wrap_mode;
     let shown = match (prior_row, stored) {
-        (None, Some(stored)) if current == WrapMode::default() => from_store(stored),
+        (None, Some(stored)) if !doc.viewport.wrap_chosen => from_store(stored),
         _ => current,
     };
     if shown != current {

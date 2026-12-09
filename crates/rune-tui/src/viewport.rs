@@ -33,6 +33,7 @@ pub struct Viewport {
     pub scroll_col: VisualCol,
     pub col_detached: Option<ColDetach>,
     pub wrap_mode: WrapMode,
+    pub wrap_chosen: bool,
     pub scrolloff: u16,
     pub mode: ScrollMode,
 }
@@ -46,6 +47,7 @@ impl Default for Viewport {
             scroll_col: VisualCol(0),
             col_detached: None,
             wrap_mode: WrapMode::Soft,
+            wrap_chosen: false,
             scrolloff: DEFAULT_SCROLLOFF,
             mode: ScrollMode::FollowCursor,
         }
@@ -66,6 +68,7 @@ impl Viewport {
     }
 
     pub fn toggle_wrap(&mut self) -> WrapMode {
+        self.wrap_chosen = true;
         self.set_wrap(self.wrap_mode.toggled());
         self.wrap_mode
     }
@@ -173,6 +176,7 @@ mod tests {
             scroll_col: VisualCol(0),
             col_detached: None,
             wrap_mode: WrapMode::Soft,
+            wrap_chosen: false,
             scrolloff: 0,
             mode: ScrollMode::FollowCursor,
         }

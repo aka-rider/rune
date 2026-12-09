@@ -109,3 +109,19 @@ fn a_draft_toggled_before_its_row_is_acknowledged_still_keeps_the_choice() {
     assert_eq!(run.texts(), ["words"]);
     assert_eq!(run.active_wrap(), WrapMode::Off);
 }
+
+#[test]
+fn toggling_word_wrap_off_and_on_before_a_first_open_finishes_loading_keeps_the_users_choice() {
+    let (home, mem) = vault("wrap-before-load");
+    let mut run = Launch::named(&home.0, mem, B);
+    run.toggle_wrap();
+    run.relaunch_named(A);
+
+    run.open_unsettled(B);
+    run.toggle_wrap_unsettled();
+    run.toggle_wrap_unsettled();
+    run.settle();
+
+    assert_eq!(run.active_text(), "beta");
+    assert_eq!(run.active_wrap(), WrapMode::Soft);
+}
