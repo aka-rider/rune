@@ -18,6 +18,7 @@ use super::super::restart::restart;
 use super::super::step_exec::{
     highlight_step, highlight_tree_step, key_step, mouse_step, palette_recents_step, step_and_check,
 };
+use super::super::store_home::StoreOpen;
 use super::super::store_ops::{diverge_disk, drain_all_db_ops};
 use super::{Outcome, State};
 
@@ -37,7 +38,10 @@ pub(super) fn apply(state: &mut State, prev: &mut Snapshot, outcome: &mut Outcom
             diverge_disk(state, prev, outcome);
         }
         Action::Restart => {
-            restart(state, prev, outcome);
+            restart(state, prev, outcome, StoreOpen::Healthy);
+        }
+        Action::RestartDegraded => {
+            restart(state, prev, outcome, StoreOpen::Blocked);
         }
         Action::InstallDiffLeft { seed_index } => {
             install_diff_left(state, prev, outcome, seed_index);

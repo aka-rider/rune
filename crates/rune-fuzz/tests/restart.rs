@@ -6,7 +6,7 @@
 )]
 
 use rune_fuzz::action::Action;
-use rune_fuzz::driver::{self, DOC_PATH};
+use rune_fuzz::driver::{self, DOC_PATH, StoreOpen};
 use rune_tui::keymap::{KeyCode, KeyInput, Mods};
 
 const CTRL: Mods = Mods {
@@ -56,14 +56,13 @@ fn a_typed_draft_survives_a_restart_whether_or_not_its_row_was_acknowledged() {
 
 #[test]
 fn a_draft_a_degraded_reopen_cannot_bring_back_is_excused_by_the_banner_the_user_saw() {
-    let mut session = rune_fuzz::Session::open_restartable(DOC_PATH, "seed\n").unwrap();
+    let mut session =
+        rune_fuzz::Session::open_restartable(DOC_PATH, "seed\n", StoreOpen::Healthy).unwrap();
     for action in new_draft_with("draft words") {
         assert_eq!(session.act(action), None);
     }
     assert_eq!(session.act(Action::DeliverDbAll), None);
-    session.block_store_reopen();
-
-    assert_eq!(session.act(Action::Restart), None);
+    assert_eq!(session.act(Action::RestartDegraded), None);
 
     let app = session.app();
     assert!(
@@ -80,7 +79,8 @@ fn a_draft_a_degraded_reopen_cannot_bring_back_is_excused_by_the_banner_the_user
 
 #[test]
 fn a_draft_is_not_excused_when_the_reopen_was_healthy_and_no_banner_was_shown() {
-    let mut session = rune_fuzz::Session::open_restartable(DOC_PATH, "seed\n").unwrap();
+    let mut session =
+        rune_fuzz::Session::open_restartable(DOC_PATH, "seed\n", StoreOpen::Healthy).unwrap();
     for action in new_draft_with("draft words") {
         assert_eq!(session.act(action), None);
     }
@@ -101,7 +101,8 @@ fn a_draft_is_not_excused_when_the_reopen_was_healthy_and_no_banner_was_shown() 
 
 #[test]
 fn a_banner_from_a_mid_session_store_failure_does_not_excuse_a_draft_a_healthy_reopen_loses() {
-    let mut session = rune_fuzz::Session::open_restartable(DOC_PATH, "seed\n").unwrap();
+    let mut session =
+        rune_fuzz::Session::open_restartable(DOC_PATH, "seed\n", StoreOpen::Healthy).unwrap();
     for action in new_draft_with("draft words") {
         assert_eq!(session.act(action), None);
     }
@@ -180,4 +181,62 @@ fn two_drafts_with_the_same_text_each_keep_their_own_history_across_a_restart() 
         Action::Restart,
     ]);
     passes(&actions);
+}
+
+fn shows(session: &rune_fuzz::Session, text: &str) -> bool {
+    session
+        .app()
+        .documents
+        .values()
+        .any(|doc| doc.buffer().content() == text)
+}
+
+#[test]
+fn a_draft_stranded_by_a_degraded_relaunch_comes_back_at_the_next_healthy_one() {
+    let mut session =
+        rune_fuzz::Session::open_restartable(DOC_PATH, "seed\n", StoreOpen::Healthy).unwrap();
+    for action in new_draft_with("draft words") {
+        assert_eq!(session.act(action), None);
+    }
+    assert_eq!(session.act(Action::DeliverDbAll), None);
+
+    assert_eq!(session.act(Action::RestartDegraded), None);
+    assert!(!shows(&session, "draft words"));
+    assert_eq!(session.act(Action::RestartDegraded), None);
+    assert_eq!(session.act(Action::Restart), None);
+
+    assert!(shows(&session, "draft words"));
+    assert_eq!(session.finish().violation, None);
+}
+
+#[test]
+fn a_session_whose_first_store_open_is_degraded_starts_and_says_so() {
+    let mut session =
+        rune_fuzz::Session::open_restartable(DOC_PATH, "seed\n", StoreOpen::Blocked).unwrap();
+    let banner = session.app().db_banner.clone().unwrap_or_default();
+    assert!(banner.contains(rune_db::DEGRADED_WARNING), "{banner:?}");
+
+    for action in new_draft_with("draft words") {
+        assert_eq!(session.act(action), None);
+    }
+    assert_eq!(session.act(Action::Type(" more".to_string())), None);
+    assert_eq!(session.act(Action::Restart), None);
+
+    assert!(!shows(&session, "draft words more"));
+    assert_eq!(session.finish().violation, None);
+}
+
+#[test]
+fn unsaved_file_text_stranded_by_a_degraded_relaunch_comes_back_at_the_next_healthy_one() {
+    let mut session =
+        rune_fuzz::Session::open_restartable(DOC_PATH, "seed\n", StoreOpen::Healthy).unwrap();
+    assert_eq!(session.act(Action::Type("kept ".to_string())), None);
+    assert_eq!(session.act(Action::DeliverDbAll), None);
+
+    assert_eq!(session.act(Action::RestartDegraded), None);
+    assert!(shows(&session, "seed\n"));
+    assert_eq!(session.act(Action::Restart), None);
+
+    assert!(shows(&session, "kept seed\n"));
+    assert_eq!(session.finish().violation, None);
 }

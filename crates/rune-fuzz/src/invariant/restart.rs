@@ -22,14 +22,21 @@ pub struct DocFacts {
 
 impl DocFacts {
     pub fn history_excused(&self, disclosed: Disclosed) -> bool {
-        self.history_loss_disclosed || disclosed.exit_failed || disclosed.recovery_degraded
+        self.history_loss_disclosed || disclosed.exit_failed || disclosed.store_unreachable()
     }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Disclosed {
     pub exit_failed: bool,
+    pub session_degraded: bool,
     pub recovery_degraded: bool,
+}
+
+impl Disclosed {
+    fn store_unreachable(self) -> bool {
+        self.session_degraded || self.recovery_degraded
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,18 +87,26 @@ fn surplus(more: &BTreeMap<&str, usize>, fewer: &BTreeMap<&str, usize>) -> Vec<S
         .collect()
 }
 
+fn known_drafts<'a>(groups: &[&'a [DocFacts]]) -> BTreeMap<&'a str, usize> {
+    let mut counts = BTreeMap::new();
+    for (text, count) in groups.iter().flat_map(|docs| draft_texts(docs)) {
+        *counts.entry(text).or_insert(0) += count;
+    }
+    counts
+}
+
 pub fn restart_drafts(
     before: &[DocFacts],
+    stranded: &[DocFacts],
     after: &[DocFacts],
     disclosed: Disclosed,
 ) -> Option<Violation> {
-    let open = draft_texts(before);
     let recovered = draft_texts(after);
-    let resurrected = surplus(&recovered, &open);
-    let lost = if disclosed.recovery_degraded {
-        Vec::new()
-    } else {
-        surplus(&open, &recovered)
+    let resurrected = surplus(&recovered, &known_drafts(&[before, stranded]));
+    let lost = match (disclosed.recovery_degraded, disclosed.session_degraded) {
+        (true, _) => Vec::new(),
+        (false, true) => surplus(&draft_texts(stranded), &recovered),
+        (false, false) => surplus(&draft_texts(before), &recovered),
     };
     if resurrected.is_empty() && lost.is_empty() {
         return None;
@@ -125,6 +140,10 @@ fn holds_unsaved_text(facts: &DocFacts) -> bool {
     facts.dirty || matches!(facts.key, DocKey::Draft { .. })
 }
 
+fn reopened_from_disk(after: &DocFacts) -> bool {
+    after.disk.as_deref() == Some(after.content.as_str())
+}
+
 fn mismatch(before: &DocFacts, after: Option<&DocFacts>, disclosed: Disclosed) -> Option<String> {
     let name = describe(&before.key);
     let Some(after) = after else {
@@ -135,13 +154,17 @@ fn mismatch(before: &DocFacts, after: Option<&DocFacts>, disclosed: Disclosed) -
     };
     if holds_unsaved_text(before) {
         if after.content != before.content {
-            return Some(format!(
-                "{name}: unsaved text before the restart {:?} != after {:?}",
-                trunc(&before.content, 80),
-                trunc(&after.content, 80)
-            ));
+            let lost_to_disclosed_degrade =
+                disclosed.store_unreachable() && reopened_from_disk(after);
+            return (!lost_to_disclosed_degrade).then(|| {
+                format!(
+                    "{name}: unsaved text before the restart {:?} != after {:?}",
+                    trunc(&before.content, 80),
+                    trunc(&after.content, 80)
+                )
+            });
         }
-    } else if after.disk.as_deref() != Some(after.content.as_str()) {
+    } else if !reopened_from_disk(after) {
         return Some(format!(
             "{name}: had no unsaved changes before the restart, yet reopens as {:?} \
              instead of the file's {:?}",
@@ -163,18 +186,48 @@ fn mismatch(before: &DocFacts, after: Option<&DocFacts>, disclosed: Disclosed) -
     ))
 }
 
+fn owed_back(stranded: &DocFacts, reopened: Option<&DocFacts>) -> bool {
+    match stranded.key {
+        DocKey::Draft { .. } => is_pairable(stranded),
+        DocKey::File(_) => {
+            stranded.dirty && reopened.is_some_and(|after| after.disk == stranded.disk)
+        }
+    }
+}
+
+fn find<'a>(docs: &'a [DocFacts], key: &DocKey) -> Option<&'a DocFacts> {
+    docs.iter().find(|candidate| candidate.key == *key)
+}
+
 pub fn restart_undo(
     before: &[DocFacts],
+    stranded: &[DocFacts],
     after: &[DocFacts],
     disclosed: Disclosed,
 ) -> Option<Violation> {
-    before
+    let as_kept = Disclosed {
+        session_degraded: false,
+        ..disclosed
+    };
+    let open = before
         .iter()
         .filter(|facts| is_pairable(facts))
         .find_map(|facts| {
-            let reopened = after.iter().find(|candidate| candidate.key == facts.key);
-            mismatch(facts, reopened, disclosed)
+            let reopened = find(after, &facts.key);
+            let why = mismatch(facts, reopened, disclosed)?;
+            find(stranded, &facts.key)
+                .is_none_or(|left| mismatch(left, reopened, as_kept).is_some())
+                .then_some(why)
+        });
+    let kept_in_the_file = || {
+        stranded.iter().find_map(|facts| {
+            let reopened = find(after, &facts.key);
+            owed_back(facts, reopened)
+                .then(|| mismatch(facts, reopened, as_kept))
+                .flatten()
         })
+    };
+    open.or_else(kept_in_the_file)
         .map(|why| Violation::new("RESTART-UNDO", why))
 }
 

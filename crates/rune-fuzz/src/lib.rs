@@ -152,11 +152,15 @@
 //!   never re-classifies the document reconciled on the same step.
 //! - `SEED-PATH-SILENT-REBIND` — the seed document's file path changes only
 //!   on a `RenameDone` or a save/materialize ack.
-//! - `RESTART-DRAFTS` — after `Action::Restart` (quit through the exit settle,
-//!   prior session marked dead, bare relaunch, open files reopened) the
-//!   non-blank untitled drafts shown are exactly those open before it, text
-//!   for text: no closed draft resurrected, no open draft lost or altered.
-//! - `RESTART-UNDO` — after `Action::Restart` every recovered document has its
+//! - `RESTART-DRAFTS` — after `Action::Restart` or `Action::RestartDegraded`
+//!   (quit through the exit settle, prior session marked dead, bare relaunch,
+//!   open files reopened) the non-blank untitled drafts shown are exactly
+//!   those open before it, text for text: no closed draft resurrected, no
+//!   open draft lost or altered. A store that opened degraded, at the
+//!   relaunch or for the session that quit, excuses a lost draft; the drafts
+//!   the store file kept through a degraded session must come back at the
+//!   next healthy relaunch.
+//! - `RESTART-UNDO` — after a restart every recovered document has its
 //!   pre-restart buffer and, unless the session told the user its undo history
 //!   was lost, its pre-restart undo and redo depth; undoing all the way and
 //!   redoing back reproduces the pre-restart text.

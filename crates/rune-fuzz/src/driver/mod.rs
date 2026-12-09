@@ -11,6 +11,7 @@ mod store_home;
 mod store_ops;
 
 pub use session::Session;
+pub use store_home::StoreOpen;
 pub use store_ops::wait_for_db_op;
 
 use crate::action::Action;
@@ -49,8 +50,8 @@ fn panicked_result(violation: Violation, content: &str) -> RunResult {
 }
 
 fn open_for(path: &str, content: &str, actions: &[Action]) -> Result<Session, Violation> {
-    if actions.contains(&Action::Restart) {
-        Session::open_restartable(path, content)
+    if actions.iter().any(Action::restarts) {
+        Session::open_restartable(path, content, StoreOpen::Healthy)
             .map_err(|why| Violation::panicked(format!("restart harness: {why}"), None))
     } else {
         Ok(Session::open(path, content))

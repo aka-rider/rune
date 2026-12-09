@@ -47,6 +47,15 @@ fn discard_active() -> Vec<Action> {
 pub(super) fn cluster_restart() -> impl Strategy<Value = Vec<Action>> {
     prop_oneof![
         2 => Just(vec![Action::Restart]),
+        1 => Just(vec![Action::RestartDegraded]),
+        2 => (select(TYPE_PALETTE), select(TYPE_PALETTE)).prop_map(|(stranded, typed)| {
+            let mut actions = new_draft_with(stranded);
+            actions.push(Action::DeliverDbAll);
+            actions.push(Action::RestartDegraded);
+            actions.extend(new_draft_with(typed));
+            actions.push(Action::Restart);
+            actions
+        }),
         4 => select(TYPE_PALETTE).prop_map(|text| {
             let mut actions = new_draft_with(text);
             actions.push(Action::Restart);

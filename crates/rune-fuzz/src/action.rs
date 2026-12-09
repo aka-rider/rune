@@ -71,6 +71,13 @@ pub enum Action {
         seed_index: u8,
     },
     Restart,
+    RestartDegraded,
+}
+
+impl Action {
+    pub fn restarts(&self) -> bool {
+        matches!(self, Action::Restart | Action::RestartDegraded)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

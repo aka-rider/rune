@@ -42,7 +42,13 @@ fn told_of_loss(facts: DocFacts) -> DocFacts {
 
 const NOTHING_DISCLOSED: Disclosed = Disclosed {
     exit_failed: false,
+    session_degraded: false,
     recovery_degraded: false,
+};
+
+const SESSION_DEGRADED: Disclosed = Disclosed {
+    session_degraded: true,
+    ..NOTHING_DISCLOSED
 };
 
 const RECOVERY_DEGRADED: Disclosed = Disclosed {
@@ -54,8 +60,8 @@ const RECOVERY_DEGRADED: Disclosed = Disclosed {
 fn a_closed_draft_that_comes_back_trips_restart_drafts() {
     let before = [draft("kept", 1)];
     let after = [draft("kept", 1), draft("closed earlier", 1)];
-    let v =
-        restart_drafts(&before, &after, NOTHING_DISCLOSED).expect("a resurrected draft must trip");
+    let v = restart_drafts(&before, &[], &after, NOTHING_DISCLOSED)
+        .expect("a resurrected draft must trip");
     assert_eq!(v.id, "RESTART-DRAFTS");
     assert!(v.message.contains("closed earlier"), "{}", v.message);
 }
@@ -64,35 +70,47 @@ fn a_closed_draft_that_comes_back_trips_restart_drafts() {
 fn a_closed_draft_with_the_same_text_as_an_open_one_still_trips_restart_drafts() {
     let before = [draft("same", 1)];
     let after = [draft("same", 1), draft("same", 1)];
-    assert!(restart_drafts(&before, &after, NOTHING_DISCLOSED).is_some());
+    assert!(restart_drafts(&before, &[], &after, NOTHING_DISCLOSED).is_some());
 }
 
 #[test]
 fn an_open_draft_that_goes_missing_trips_restart_drafts() {
     let before = [draft("one", 1), draft("two", 1)];
     let after = [draft("one", 1)];
-    let v = restart_drafts(&before, &after, NOTHING_DISCLOSED).expect("a lost draft must trip");
+    let v =
+        restart_drafts(&before, &[], &after, NOTHING_DISCLOSED).expect("a lost draft must trip");
     assert!(v.message.contains("two"), "{}", v.message);
 }
 
 #[test]
 fn an_open_draft_that_returns_with_other_text_trips_restart_drafts() {
-    assert!(restart_drafts(&[draft("typed", 3)], &[draft("typ", 3)], NOTHING_DISCLOSED).is_some());
+    assert!(
+        restart_drafts(
+            &[draft("typed", 3)],
+            &[],
+            &[draft("typ", 3)],
+            NOTHING_DISCLOSED
+        )
+        .is_some()
+    );
 }
 
 #[test]
 fn restart_drafts_ignores_order_and_blank_drafts() {
     let before = [draft("a", 1), draft("   \n", 2), draft("b", 1)];
     let after = [draft("b", 1), draft("a", 1), draft("", 0)];
-    assert_eq!(restart_drafts(&before, &after, NOTHING_DISCLOSED), None);
+    assert_eq!(
+        restart_drafts(&before, &[], &after, NOTHING_DISCLOSED),
+        None
+    );
 }
 
 #[test]
 fn a_dirty_file_whose_buffer_changed_across_the_restart_trips_restart_undo() {
     let before = [file("/a.md", "edited", "orig", true, 2)];
     let after = [file("/a.md", "other", "orig", true, 2)];
-    let v =
-        restart_undo(&before, &after, NOTHING_DISCLOSED).expect("a lost unsaved edit must trip");
+    let v = restart_undo(&before, &[], &after, NOTHING_DISCLOSED)
+        .expect("a lost unsaved edit must trip");
     assert_eq!(v.id, "RESTART-UNDO");
 }
 
@@ -104,23 +122,23 @@ fn a_dirty_file_that_comes_back_as_the_disk_version_trips_restart_undo_whatever_
         exit_failed: true,
         ..NOTHING_DISCLOSED
     };
-    assert!(restart_undo(&before, &after, NOTHING_DISCLOSED).is_some());
-    assert!(restart_undo(&before, &after, disclosed).is_some());
+    assert!(restart_undo(&before, &[], &after, NOTHING_DISCLOSED).is_some());
+    assert!(restart_undo(&before, &[], &after, disclosed).is_some());
 }
 
 #[test]
 fn a_file_that_does_not_reopen_trips_restart_undo() {
     let before = [file("/a.md", "edited", "orig", true, 2)];
-    assert!(restart_undo(&before, &[], NOTHING_DISCLOSED).is_some());
+    assert!(restart_undo(&before, &[], &[], NOTHING_DISCLOSED).is_some());
 }
 
 #[test]
 fn an_undo_depth_change_trips_restart_undo_unless_the_loss_was_reported_for_that_document() {
     let before = [file("/a.md", "text", "text", false, 5)];
     let after = [file("/a.md", "text", "text", false, 1)];
-    assert!(restart_undo(&before, &after, NOTHING_DISCLOSED).is_some());
+    assert!(restart_undo(&before, &[], &after, NOTHING_DISCLOSED).is_some());
     let told = [told_of_loss(after[0].clone())];
-    assert_eq!(restart_undo(&before, &told, NOTHING_DISCLOSED), None);
+    assert_eq!(restart_undo(&before, &[], &told, NOTHING_DISCLOSED), None);
 }
 
 #[test]
@@ -133,7 +151,7 @@ fn a_loss_reported_for_one_document_does_not_excuse_another_documents_undo_regre
         told_of_loss(file("/a.md", "a", "a", false, 1)),
         file("/b.md", "b", "b", false, 1),
     ];
-    let v = restart_undo(&before, &after, NOTHING_DISCLOSED)
+    let v = restart_undo(&before, &[], &after, NOTHING_DISCLOSED)
         .expect("b.md lost its undo history without telling the user");
     assert!(v.message.contains("/b.md"), "{}", v.message);
 }
@@ -145,51 +163,50 @@ fn a_loss_reported_for_one_draft_does_not_excuse_another_drafts_undo_regression(
         told_of_loss(draft_in(Some(1), "one", 1)),
         draft_in(Some(2), "two", 1),
     ];
-    assert!(restart_undo(&before, &after, NOTHING_DISCLOSED).is_some());
+    assert!(restart_undo(&before, &[], &after, NOTHING_DISCLOSED).is_some());
 }
 
 #[test]
 fn a_draft_lost_to_a_degraded_store_the_user_was_told_about_is_excused() {
     let before = [draft_in(Some(1), "kept", 2)];
-    assert!(restart_drafts(&before, &[], NOTHING_DISCLOSED).is_some());
-    assert_eq!(restart_drafts(&before, &[], RECOVERY_DEGRADED), None);
-    assert!(restart_undo(&before, &[], NOTHING_DISCLOSED).is_some());
-    assert_eq!(restart_undo(&before, &[], RECOVERY_DEGRADED), None);
+    assert!(restart_drafts(&before, &[], &[], NOTHING_DISCLOSED).is_some());
+    assert_eq!(restart_drafts(&before, &[], &[], RECOVERY_DEGRADED), None);
+    assert!(restart_undo(&before, &[], &[], NOTHING_DISCLOSED).is_some());
+    assert_eq!(restart_undo(&before, &[], &[], RECOVERY_DEGRADED), None);
 }
 
 #[test]
 fn a_degraded_store_never_excuses_a_closed_draft_coming_back() {
     let before = [draft("kept", 1)];
     let after = [draft("kept", 1), draft("closed earlier", 1)];
-    let v = restart_drafts(&before, &after, RECOVERY_DEGRADED)
+    let v = restart_drafts(&before, &[], &after, RECOVERY_DEGRADED)
         .expect("a resurrected draft is never the degraded store's doing");
     assert!(v.message.contains("closed earlier"), "{}", v.message);
 }
 
 #[test]
-fn a_degraded_store_excuses_a_shorter_undo_history_but_not_lost_unsaved_text() {
+fn a_degraded_store_excuses_a_shorter_undo_history() {
     let before = [file("/a.md", "text", "text", false, 5)];
     let shorter = [file("/a.md", "text", "text", false, 0)];
-    assert_eq!(restart_undo(&before, &shorter, RECOVERY_DEGRADED), None);
-
-    let dirty = [file("/a.md", "edited", "orig", true, 2)];
-    let reverted = [file("/a.md", "orig", "orig", false, 0)];
-    assert!(restart_undo(&dirty, &reverted, RECOVERY_DEGRADED).is_some());
+    assert_eq!(
+        restart_undo(&before, &[], &shorter, RECOVERY_DEGRADED),
+        None
+    );
 }
 
 #[test]
 fn a_clean_file_reopens_showing_the_disk_version_even_when_the_disk_moved_on() {
     let before = [file("/a.md", "old", "new", false, 3)];
     let after = [file("/a.md", "new", "new", false, 4)];
-    assert_eq!(restart_undo(&before, &after, NOTHING_DISCLOSED), None);
+    assert_eq!(restart_undo(&before, &[], &after, NOTHING_DISCLOSED), None);
 }
 
 #[test]
 fn a_clean_file_that_reopens_as_something_other_than_the_disk_trips_restart_undo() {
     let before = [file("/a.md", "old", "new", false, 3)];
     let after = [file("/a.md", "old", "new", false, 3)];
-    let v =
-        restart_undo(&before, &after, NOTHING_DISCLOSED).expect("a stale clean buffer must trip");
+    let v = restart_undo(&before, &[], &after, NOTHING_DISCLOSED)
+        .expect("a stale clean buffer must trip");
     assert!(v.message.contains("no unsaved changes"), "{}", v.message);
 }
 
@@ -197,8 +214,8 @@ fn a_clean_file_that_reopens_as_something_other_than_the_disk_trips_restart_undo
 fn drafts_pair_by_recovery_row_so_a_swapped_depth_trips_restart_undo() {
     let before = [draft_in(Some(1), "a", 1), draft_in(Some(2), "b", 4)];
     let after = [draft_in(Some(1), "a", 4), draft_in(Some(2), "b", 1)];
-    assert!(restart_undo(&before, &after, NOTHING_DISCLOSED).is_some());
-    assert_eq!(restart_undo(&before, &before, NOTHING_DISCLOSED), None);
+    assert!(restart_undo(&before, &[], &after, NOTHING_DISCLOSED).is_some());
+    assert_eq!(restart_undo(&before, &[], &before, NOTHING_DISCLOSED), None);
 }
 
 fn trip(reached_floor: bool, reached_start: bool, after: &str) -> RoundTrip {
@@ -287,19 +304,19 @@ fn a_loss_reported_for_one_of_two_drafts_with_the_same_text_is_not_charged_to_th
         draft_in(Some(1), "same", 3),
         told_of_loss(draft_in(Some(2), "same", 0)),
     ];
-    assert_eq!(restart_undo(&before, &after, NOTHING_DISCLOSED), None);
+    assert_eq!(restart_undo(&before, &[], &after, NOTHING_DISCLOSED), None);
     let other_lost_silently = [
         told_of_loss(draft_in(Some(1), "same", 0)),
         draft_in(Some(2), "same", 3),
     ];
-    assert!(restart_undo(&before, &other_lost_silently, NOTHING_DISCLOSED).is_some());
+    assert!(restart_undo(&before, &[], &other_lost_silently, NOTHING_DISCLOSED).is_some());
 }
 
 #[test]
 fn a_draft_whose_recovery_row_does_not_come_back_trips_restart_undo() {
     let before = [draft_in(Some(1), "same", 3)];
     let after = [draft_in(Some(2), "same", 3)];
-    let v = restart_undo(&before, &after, NOTHING_DISCLOSED).expect("a lost row must trip");
+    let v = restart_undo(&before, &[], &after, NOTHING_DISCLOSED).expect("a lost row must trip");
     assert!(v.message.contains("recovery row 1"), "{}", v.message);
 }
 
@@ -307,5 +324,75 @@ fn a_draft_whose_recovery_row_does_not_come_back_trips_restart_undo() {
 fn a_draft_without_a_known_recovery_row_is_not_compared_by_depth() {
     let before = [draft_in(None, "same", 5)];
     let after = [draft_in(Some(1), "same", 0)];
-    assert_eq!(restart_undo(&before, &after, NOTHING_DISCLOSED), None);
+    assert_eq!(restart_undo(&before, &[], &after, NOTHING_DISCLOSED), None);
+}
+
+#[test]
+fn a_draft_the_store_file_kept_through_a_degraded_session_may_come_back() {
+    let stranded = [draft_in(Some(1), "kept in the file", 2)];
+    let after = [draft_in(Some(1), "kept in the file", 2)];
+    assert_eq!(
+        restart_drafts(&[], &stranded, &after, SESSION_DEGRADED),
+        None
+    );
+    assert_eq!(restart_undo(&[], &stranded, &after, SESSION_DEGRADED), None);
+}
+
+#[test]
+fn a_draft_the_store_file_kept_must_come_back_when_the_reopen_is_healthy() {
+    let stranded = [draft_in(Some(1), "kept in the file", 2)];
+    let v = restart_drafts(&[], &stranded, &[], SESSION_DEGRADED)
+        .expect("a stranded draft a healthy reopen loses must trip");
+    assert!(v.message.contains("kept in the file"), "{}", v.message);
+    assert!(restart_undo(&[], &stranded, &[], SESSION_DEGRADED).is_some());
+    assert_eq!(
+        restart_drafts(&[], &stranded, &[], RECOVERY_DEGRADED),
+        None,
+        "a reopen that is itself degraded cannot read the file"
+    );
+}
+
+#[test]
+fn a_draft_neither_open_nor_kept_by_the_file_is_resurrected_even_after_a_degraded_session() {
+    let before = [draft("typed while degraded", 1)];
+    let stranded = [draft_in(Some(1), "kept in the file", 1)];
+    let after = [
+        draft_in(Some(1), "kept in the file", 1),
+        draft_in(Some(2), "closed long ago", 1),
+    ];
+    let v = restart_drafts(&before, &stranded, &after, SESSION_DEGRADED)
+        .expect("a draft nobody had open must trip");
+    assert!(v.message.contains("closed long ago"), "{}", v.message);
+}
+
+#[test]
+fn a_draft_typed_on_a_degraded_store_is_not_expected_back() {
+    let before = [draft("typed while degraded", 1)];
+    assert_eq!(restart_drafts(&before, &[], &[], SESSION_DEGRADED), None);
+}
+
+#[test]
+fn unsaved_file_text_a_degraded_store_cannot_hold_may_reopen_only_as_the_disk_text() {
+    let before = [file("/a.md", "edited", "orig", true, 2)];
+    let from_disk = [file("/a.md", "orig", "orig", false, 0)];
+    let garbled = [file("/a.md", "edit", "orig", true, 1)];
+    for disclosed in [SESSION_DEGRADED, RECOVERY_DEGRADED] {
+        assert_eq!(restart_undo(&before, &[], &from_disk, disclosed), None);
+        assert!(restart_undo(&before, &[], &garbled, disclosed).is_some());
+    }
+}
+
+#[test]
+fn a_file_whose_disk_did_not_move_reopens_with_the_unsaved_text_the_store_file_kept() {
+    let before = [file("/a.md", "orig", "orig", false, 0)];
+    let stranded = [file("/a.md", "kept edit", "orig", true, 3)];
+    let reopened = [file("/a.md", "kept edit", "orig", true, 3)];
+    let other = [file("/a.md", "neither", "orig", true, 3)];
+    let from_disk = [file("/a.md", "orig", "orig", false, 0)];
+    assert_eq!(
+        restart_undo(&before, &stranded, &reopened, SESSION_DEGRADED),
+        None
+    );
+    assert!(restart_undo(&before, &stranded, &other, SESSION_DEGRADED).is_some());
+    assert!(restart_undo(&before, &stranded, &from_disk, SESSION_DEGRADED).is_some());
 }

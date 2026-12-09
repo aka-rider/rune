@@ -139,10 +139,11 @@ fn action_variant_name(action: &Action) -> &'static str {
         Action::PaletteRecentsLoaded { .. } => "PaletteRecentsLoaded",
         Action::InstallDiffLeft { .. } => "InstallDiffLeft",
         Action::Restart => "Restart",
+        Action::RestartDegraded => "RestartDegraded",
     }
 }
 
-fn every_action_variant_witness() -> [Action; 21] {
+fn every_action_variant_witness() -> [Action; 22] {
     [
         Action::Key(KeyInput {
             code: KeyCode::Char('a'),
@@ -190,6 +191,7 @@ fn every_action_variant_witness() -> [Action; 21] {
         },
         Action::InstallDiffLeft { seed_index: 0 },
         Action::Restart,
+        Action::RestartDegraded,
     ]
 }
 

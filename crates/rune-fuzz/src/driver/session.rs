@@ -25,8 +25,10 @@ use super::boot_app::boot_app;
 use super::checks;
 use super::in_flight::discharge_in_flight;
 use super::sibling_seed::seed_project;
-use super::store_home::StoreHome;
-use super::store_ops::{drain_all_db_ops, drain_all_pending_setup, open_file_store, open_store};
+use super::store_home::{StoreHome, StoreOpen};
+use super::store_ops::{
+    Recovery, drain_all_db_ops, drain_all_pending_setup, open_file_store, open_store,
+};
 
 /// What a document looked like when a save `Cmd` was armed: the bytes that
 /// `Cmd` was handed and the path it writes. Captured together so the ack can
@@ -58,7 +60,8 @@ pub(super) struct State {
     pub(super) manual_clock: Arc<rune_tui::pointer::ManualClock>,
     pub(super) store_home: Option<StoreHome>,
     pub(super) seed_history_lost: bool,
-    pub(super) reopen_blocked: bool,
+    pub(super) store_opened_degraded: bool,
+    pub(super) stranded: Vec<crate::invariant::DocFacts>,
 }
 
 pub(super) struct Outcome {
@@ -117,6 +120,7 @@ struct Seed {
     bridge: Arc<DbBridge>,
     manual_clock: Arc<rune_tui::pointer::ManualClock>,
     store_home: Option<StoreHome>,
+    store_opened_degraded: bool,
 }
 
 fn new_state(app: App, seed: Seed, seed_doc: DocumentId, draft_doc: DocumentId) -> (State, String) {
@@ -141,7 +145,8 @@ fn new_state(app: App, seed: Seed, seed_doc: DocumentId, draft_doc: DocumentId) 
         manual_clock: seed.manual_clock,
         store_home: seed.store_home,
         seed_history_lost: false,
-        reopen_blocked: false,
+        store_opened_degraded: seed.store_opened_degraded,
+        stranded: Vec::new(),
     };
     (state, seed.content)
 }
@@ -153,25 +158,25 @@ impl Session {
         let seeded = seed_project(&mem, &path, content);
         let vfs: Arc<dyn Vfs + Send + Sync> = Arc::clone(&mem) as Arc<dyn Vfs + Send + Sync>;
 
-        let (bridge, db) = open_store(&vfs);
-        Session::boot(mem, path, content.to_string(), bridge, db, None, seeded)
+        Session::boot(mem, path, content.to_string(), open_store(&vfs), seeded)
     }
 
-    pub fn open_restartable(path: &str, content: &str) -> Result<Session, String> {
+    pub fn open_restartable(
+        path: &str,
+        content: &str,
+        store: StoreOpen,
+    ) -> Result<Session, String> {
         let path = PathBuf::from(path);
         let mem = Arc::new(Mem::new());
         seed_project(&mem, &path, content)?;
         let vfs: Arc<dyn Vfs + Send + Sync> = Arc::clone(&mem) as Arc<dyn Vfs + Send + Sync>;
 
-        let home = StoreHome::create().map_err(|e| format!("restart store home: {e}"))?;
-        let (bridge, db) = open_file_store(&vfs, &home)?;
+        let recovery = open_file_store(&vfs, store)?;
         Ok(Session::boot(
             mem,
             path,
             content.to_string(),
-            bridge,
-            Some(db),
-            Some(home),
+            recovery,
             Ok(()),
         ))
     }
@@ -182,8 +187,7 @@ impl Session {
             .read(&path)
             .ok()
             .map_or_default(rune_core::codec::decode);
-        let bridge = Arc::clone(&db.bridge);
-        Session::boot(mem, path, content, bridge, Some(db), None, Ok(()))
+        Session::boot(mem, path, content, Recovery::attached(Some(db)), Ok(()))
     }
 
     pub fn open_without_store(path: &str, mem: Arc<Mem>) -> Session {
@@ -192,22 +196,15 @@ impl Session {
             .read(&path)
             .ok()
             .map_or_default(rune_core::codec::decode);
-        Session::boot(
-            mem,
-            path,
-            content,
-            DbBridge::bootstrap(),
-            None,
-            None,
-            Ok(()),
-        )
+        Session::boot(mem, path, content, Recovery::attached(None), Ok(()))
     }
 
     fn new_app(
         vfs: &Arc<dyn Vfs + Send + Sync>,
         db: Option<rune_tui::db::Db>,
+        open_warning: Option<String>,
     ) -> Result<(App, Arc<rune_tui::pointer::ManualClock>), String> {
-        let mut app = boot_app(vfs, db, None)?;
+        let mut app = boot_app(vfs, db, open_warning)?;
         app.splits.left.hide();
         let manual_clock = Arc::new(rune_tui::pointer::ManualClock::new());
         app.clock = Arc::clone(&manual_clock) as Arc<dyn rune_tui::pointer::Clock + Send + Sync>;
@@ -275,13 +272,18 @@ impl Session {
         mem: Arc<Mem>,
         path: PathBuf,
         content: String,
-        bridge: Arc<DbBridge>,
-        db: Option<rune_tui::db::Db>,
-        store_home: Option<StoreHome>,
+        recovery: Recovery,
         seeded: Result<(), String>,
     ) -> Session {
         let vfs: Arc<dyn Vfs + Send + Sync> = Arc::clone(&mem) as Arc<dyn Vfs + Send + Sync>;
-        let booted = seeded.and_then(|()| Session::new_app(&vfs, db));
+        let Recovery {
+            bridge,
+            db,
+            home: store_home,
+            open_warning,
+        } = recovery;
+        let store_opened_degraded = db.as_ref().is_some_and(|db| db.degraded);
+        let booted = seeded.and_then(|()| Session::new_app(&vfs, db, open_warning));
         let (mut app, manual_clock) = match booted {
             Ok(booted) => booted,
             Err(why) => {
@@ -292,6 +294,7 @@ impl Session {
                     bridge,
                     manual_clock: Arc::new(rune_tui::pointer::ManualClock::new()),
                     store_home,
+                    store_opened_degraded,
                 };
                 let app = App::new_untitled(vfs, None);
                 let draft_doc = app.active;
@@ -311,6 +314,7 @@ impl Session {
             bridge,
             manual_clock,
             store_home,
+            store_opened_degraded,
         };
         match setup {
             Ok(seed_doc) => Session::live_session(app, seed, seed_doc, draft_doc),
@@ -430,10 +434,6 @@ impl Session {
 
     pub fn app_mut(&mut self) -> &mut App {
         &mut self.state.app
-    }
-
-    pub fn block_store_reopen(&mut self) {
-        self.state.reopen_blocked = true;
     }
 
     pub fn saves_delivered_ok(&self) -> usize {

@@ -18,6 +18,7 @@ use super::boot_app::boot_app;
 use super::checks::{REDO_KEY, UNDO_KEY, press_until_journal_pos};
 use super::in_flight::discharge_in_flight;
 use super::session::{Outcome, State};
+use super::store_home::StoreOpen;
 use super::store_ops::drain_all_pending_setup;
 
 struct OpenDoc {
@@ -30,13 +31,18 @@ struct Relaunched {
     opened_degraded: bool,
 }
 
-pub(super) fn restart(state: &mut State, prev: &mut Snapshot, outcome: &mut Outcome) {
+pub(super) fn restart(
+    state: &mut State,
+    prev: &mut Snapshot,
+    outcome: &mut Outcome,
+    reopen: StoreOpen,
+) {
     let Some(home) = state.store_home.as_ref() else {
         fail(
             prev,
             outcome,
             Violation::panicked(
-                "Action::Restart needs a file-backed store: open the session with \
+                "a restart needs a file-backed store: open the session with \
                  Session::open_restartable"
                     .to_string(),
                 None,
@@ -45,20 +51,16 @@ pub(super) fn restart(state: &mut State, prev: &mut Snapshot, outcome: &mut Outc
         return;
     };
     let db_path = home.db_path();
-    let reopen_path = if state.reopen_blocked {
-        match home.unopenable_db_path() {
-            Ok(path) => path,
-            Err(e) => {
-                fail(
-                    prev,
-                    outcome,
-                    Violation::panicked(format!("restart harness: block the reopen: {e}"), None),
-                );
-                return;
-            }
+    let reopen_path = match home.open_path(reopen) {
+        Ok(path) => path,
+        Err(e) => {
+            fail(
+                prev,
+                outcome,
+                Violation::panicked(format!("restart harness: store path: {e}"), None),
+            );
+            return;
         }
-    } else {
-        db_path.clone()
     };
 
     discharge_in_flight(state, prev, outcome);
@@ -66,7 +68,11 @@ pub(super) fn restart(state: &mut State, prev: &mut Snapshot, outcome: &mut Outc
         return;
     }
 
-    let before: Vec<DocFacts> = open_docs(state).into_iter().map(|doc| doc.facts).collect();
+    let session_degraded = state.store_opened_degraded;
+    let before: Vec<DocFacts> = open_docs(state, !session_degraded)
+        .into_iter()
+        .map(|doc| doc.facts)
+        .collect();
     let files = reopenable_files(&before);
 
     let relaunched = match guard::catching_panic(|| relaunch(state, &db_path, &reopen_path, &files))
@@ -87,15 +93,23 @@ pub(super) fn restart(state: &mut State, prev: &mut Snapshot, outcome: &mut Outc
     };
 
     *prev = Snapshot::capture(&mut state.app, false);
-    let recovered = open_docs(state);
+    let recovered = open_docs(state, !relaunched.opened_degraded);
     let after: Vec<DocFacts> = recovered.iter().map(|doc| doc.facts.clone()).collect();
     let disclosed = Disclosed {
         exit_failed: !relaunched.exit_errors.is_empty(),
+        session_degraded,
         recovery_degraded: relaunched.opened_degraded,
     };
+    let stranded = std::mem::take(&mut state.stranded);
+    state.store_opened_degraded = relaunched.opened_degraded;
+    state.stranded = match (session_degraded, relaunched.opened_degraded) {
+        (false, true) => before.clone(),
+        (true, true) => stranded.clone(),
+        (_, false) => Vec::new(),
+    };
 
-    let violation = invariant::restart_drafts(&before, &after, disclosed)
-        .or_else(|| invariant::restart_undo(&before, &after, disclosed));
+    let violation = invariant::restart_drafts(&before, &stranded, &after, disclosed)
+        .or_else(|| invariant::restart_undo(&before, &stranded, &after, disclosed));
     if let Some(violation) = violation {
         fail(prev, outcome, violation);
         return;
@@ -128,7 +142,7 @@ fn fail(prev: &Snapshot, outcome: &mut Outcome, violation: Violation) {
     outcome.final_ctx = None;
 }
 
-fn open_docs(state: &State) -> Vec<OpenDoc> {
+fn open_docs(state: &State, store_durable: bool) -> Vec<OpenDoc> {
     let app = &state.app;
     app.documents
         .iter()
@@ -137,7 +151,10 @@ fn open_docs(state: &State) -> Vec<OpenDoc> {
             let (key, disk) = match doc.path() {
                 None => (
                     DocKey::Draft {
-                        row: doc.doc_db().map(|doc_db| doc_db.db_id),
+                        row: doc
+                            .doc_db()
+                            .filter(|_| store_durable)
+                            .map(|doc_db| doc_db.db_id),
                     },
                     None,
                 ),
@@ -182,7 +199,9 @@ fn relaunch(
     files: &[PathBuf],
 ) -> Result<Relaunched, String> {
     let exit_errors = quit_like_the_run_loop(&mut state.app, &state.bridge);
-    mark_every_session_dead(db_path)?;
+    if db_path.exists() {
+        mark_every_session_dead(db_path)?;
+    }
 
     let vfs: Arc<dyn Vfs + Send + Sync> = Arc::clone(&state.mem) as Arc<dyn Vfs + Send + Sync>;
     let (mut app, bridge, opened_degraded) = launch_bare(&vfs, reopen_path)?;

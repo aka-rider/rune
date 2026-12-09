@@ -23,6 +23,7 @@ pub(super) enum Keyword {
     PaletteRecentsLoaded,
     InstallDiffLeft,
     Restart,
+    RestartDegraded,
 }
 
 impl Keyword {
@@ -49,6 +50,7 @@ impl Keyword {
             Keyword::PaletteRecentsLoaded => "palette-recents",
             Keyword::InstallDiffLeft => "install-diff-left",
             Keyword::Restart => "restart",
+            Keyword::RestartDegraded => "restart-degraded",
         }
     }
 
@@ -75,6 +77,7 @@ impl Keyword {
             Action::PaletteRecentsLoaded { .. } => Keyword::PaletteRecentsLoaded,
             Action::InstallDiffLeft { .. } => Keyword::InstallDiffLeft,
             Action::Restart => Keyword::Restart,
+            Action::RestartDegraded => Keyword::RestartDegraded,
         }
     }
 }

@@ -14,7 +14,7 @@ use crate::snapshot::Snapshot;
 use super::discharge::drain_one_db_op;
 use super::session::{Outcome, State};
 use super::step_exec::step_and_check;
-use super::store_home::StoreHome;
+use super::store_home::{StoreHome, StoreOpen};
 
 fn acks_op(evt: &rune_db::DbEvent, op_id: u64) -> bool {
     match evt {
@@ -33,31 +33,59 @@ pub(super) fn await_db_ops_settled(app: &App, bridge: &DbBridge) {
     }
 }
 
-pub(super) fn open_store(vfs: &Arc<dyn Vfs + Send + Sync>) -> (Arc<DbBridge>, Option<Db>) {
+pub(super) struct Recovery {
+    pub(super) bridge: Arc<DbBridge>,
+    pub(super) db: Option<Db>,
+    pub(super) home: Option<StoreHome>,
+    pub(super) open_warning: Option<String>,
+}
+
+impl Recovery {
+    pub(super) fn attached(db: Option<Db>) -> Recovery {
+        let bridge = db
+            .as_ref()
+            .map_or_else(DbBridge::bootstrap, |db| Arc::clone(&db.bridge));
+        Recovery {
+            bridge,
+            db,
+            home: None,
+            open_warning: None,
+        }
+    }
+}
+
+pub(super) fn open_store(vfs: &Arc<dyn Vfs + Send + Sync>) -> Recovery {
     let bridge = DbBridge::bootstrap();
     let clock: ClockFn = Arc::new(|| SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000));
     let db = Store::open_in_memory(clock, Arc::clone(vfs), bridge.on_event())
         .ok()
         .map(|store| Db::new(store, Arc::clone(&bridge), false));
-    (bridge, db)
+    Recovery {
+        bridge,
+        db,
+        home: None,
+        open_warning: None,
+    }
 }
 
 pub(super) fn open_file_store(
     vfs: &Arc<dyn Vfs + Send + Sync>,
-    home: &StoreHome,
-) -> Result<(Arc<DbBridge>, Db), String> {
+    open: StoreOpen,
+) -> Result<Recovery, String> {
+    let home = StoreHome::create().map_err(|e| format!("restart store home: {e}"))?;
+    let path = home
+        .open_path(open)
+        .map_err(|e| format!("restart store path: {e}"))?;
     let bridge = DbBridge::bootstrap();
-    let (store, warning) = Store::open(&home.db_path(), Arc::clone(vfs), bridge.on_event())
+    let (store, open_warning) = Store::open(&path, Arc::clone(vfs), bridge.on_event())
         .map_err(|e| format!("restart store open: {e}"))?;
     let degraded = store.degraded();
-    if degraded {
-        store.shutdown();
-        return Err(format!(
-            "restart store open: the file store opened degraded: {}",
-            warning.unwrap_or_else(|| rune_db::DEGRADED_WARNING.to_string())
-        ));
-    }
-    Ok((Arc::clone(&bridge), Db::new(store, bridge, degraded)))
+    Ok(Recovery {
+        db: Some(Db::new(store, Arc::clone(&bridge), degraded)),
+        bridge,
+        home: Some(home),
+        open_warning,
+    })
 }
 
 pub(super) fn drain_all_pending_setup(app: &mut App, bridge: &DbBridge) {
