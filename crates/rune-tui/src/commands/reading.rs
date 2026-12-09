@@ -18,7 +18,7 @@ pub fn toggle(app: &mut App) {
         ReadOnly::Reading => {
             doc.read_only = ReadOnly::No;
             doc.reading_link_focus = None;
-            "editing view".to_string()
+            ReadOnly::editing_message()
         }
         ReadOnly::Always => {
             if let Some(message) = doc.read_only.refusal_message() {

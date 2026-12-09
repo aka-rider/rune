@@ -20,6 +20,10 @@ impl ReadOnly {
         )
     }
 
+    pub fn editing_message() -> String {
+        "editing view".to_string()
+    }
+
     pub fn refusal_message(&self) -> Option<String> {
         match self {
             ReadOnly::No => None,
