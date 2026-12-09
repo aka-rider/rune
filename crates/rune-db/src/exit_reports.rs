@@ -1,10 +1,11 @@
 use rusqlite::{Connection, Transaction, params};
 
 use crate::Error;
+use crate::ids::ExitReportId;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExitReport {
-    pub id: i64,
+    pub id: ExitReportId,
     pub text: String,
 }
 
@@ -13,7 +14,7 @@ pub fn append(tx: &Transaction<'_>, text: &str) -> Result<(), Error> {
     Ok(())
 }
 
-pub fn delete(tx: &Transaction<'_>, ids: &[i64]) -> Result<(), Error> {
+pub fn delete(tx: &Transaction<'_>, ids: &[ExitReportId]) -> Result<(), Error> {
     let mut stmt = tx.prepare("DELETE FROM exit_reports WHERE id=?1")?;
     for id in ids {
         stmt.execute(params![id])?;
@@ -52,7 +53,7 @@ mod tests {
     fn a_launch_deletes_only_the_reports_it_showed_even_when_a_later_exit_wrote_the_same_text() {
         let mut conn = open();
         run(&mut conn, |tx| append(tx, "a.md: not saved\n"));
-        let shown: Vec<i64> = list(&conn).unwrap().iter().map(|r| r.id).collect();
+        let shown: Vec<ExitReportId> = list(&conn).unwrap().iter().map(|r| r.id).collect();
 
         run(&mut conn, |tx| append(tx, "a.md: not saved\n"));
         run(&mut conn, |tx| delete(tx, &shown));
@@ -65,7 +66,9 @@ mod tests {
         let mut conn = open();
         run(&mut conn, |tx| append(tx, "one\n"));
 
-        run(&mut conn, |tx| delete(tx, &[i64::MAX, -1]));
+        run(&mut conn, |tx| {
+            delete(tx, &[ExitReportId(i64::MAX), ExitReportId(-1)])
+        });
 
         assert_eq!(texts(&conn), ["one\n"]);
     }

@@ -16,7 +16,7 @@ use rune_vfs::{Stat, Vfs};
 
 use crate::Error;
 use crate::failure::DbFailure;
-use crate::ids::{BindingToken, BlobHash, DocId, ObsId, Seq, SessionId};
+use crate::ids::{BindingToken, BlobHash, DocId, ExitReportId, ObsId, Seq, SessionId};
 use crate::materialize::{MaterializeOutcome, MaterializeTarget};
 use crate::retry;
 use crate::store::LivenessCheckFn;
@@ -428,7 +428,10 @@ pub(crate) fn append_exit_report(conn: &mut Connection, text: &str) -> Result<Op
     Ok(OpOutcome::None)
 }
 
-pub(crate) fn delete_exit_reports(conn: &mut Connection, ids: &[i64]) -> Result<OpOutcome, Error> {
+pub(crate) fn delete_exit_reports(
+    conn: &mut Connection,
+    ids: &[ExitReportId],
+) -> Result<OpOutcome, Error> {
     retry::with_retry(conn, |tx| crate::exit_reports::delete(tx, ids))?;
     Ok(OpOutcome::None)
 }

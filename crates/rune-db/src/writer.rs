@@ -268,8 +268,12 @@ fn execute_op(
         }
         #[cfg(feature = "test-support")]
         OpKind::ParkUntilReleased { entered, release } => {
-            let _ = entered.send(());
-            let _ = release.recv();
+            match entered.send(()) {
+                Ok(()) | Err(std::sync::mpsc::SendError(())) => {}
+            }
+            match release.recv() {
+                Ok(()) | Err(std::sync::mpsc::RecvError) => {}
+            }
             Ok(OpOutcome::None)
         }
         OpKind::CreateSnapshot {

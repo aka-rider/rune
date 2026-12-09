@@ -58,7 +58,7 @@ pub(crate) fn handle_loaded(app: &mut App, result: Result<Vec<rune_db::ExitRepor
     let Some(db) = app.db.as_ref() else {
         return;
     };
-    let shown: Vec<i64> = reports.iter().map(|report| report.id).collect();
+    let shown: Vec<rune_db::ExitReportId> = reports.iter().map(|report| report.id).collect();
     if let Err(e) = db.store.delete_exit_reports(&shown) {
         messages::error(
             app,

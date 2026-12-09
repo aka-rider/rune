@@ -10,7 +10,7 @@ use rune_core::undo::Step;
 use rune_vfs::Stat;
 
 use crate::failure::DbFailure;
-use crate::ids::{BindingToken, BlobHash, DocId, ObsId, SessionId};
+use crate::ids::{BindingToken, BlobHash, DocId, ExitReportId, ObsId, SessionId};
 use crate::load::LoadResult;
 use crate::materialize::{MatResult, MaterializeOutcome, MaterializePrep, MaterializeTarget};
 use crate::merge_prep::MergePrepResult;
@@ -342,7 +342,7 @@ pub(crate) enum OpKind {
         text: String,
     },
     DeleteExitReports {
-        ids: Vec<i64>,
+        ids: Vec<ExitReportId>,
     },
     /// The writer thread's own shutdown housekeeping —
     /// `PRAGMA wal_checkpoint(TRUNCATE)` when `session_id` is the last live

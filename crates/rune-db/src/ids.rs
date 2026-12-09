@@ -30,6 +30,9 @@ impl BindingToken {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SessionId(pub i64);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ExitReportId(pub i64);
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Seq(pub i64);
 
@@ -103,6 +106,7 @@ macro_rules! i64_sql {
 
 i64_sql!(DocId);
 i64_sql!(SessionId);
+i64_sql!(ExitReportId);
 i64_sql!(Seq);
 
 impl ToSql for ObsId {

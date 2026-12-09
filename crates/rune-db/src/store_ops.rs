@@ -9,7 +9,7 @@ use rune_core::undo::Step;
 use rune_vfs::Stat;
 
 use crate::Error;
-use crate::ids::{BindingToken, BlobHash, DocId, ObsId};
+use crate::ids::{BindingToken, BlobHash, DocId, ExitReportId, ObsId};
 use crate::materialize::MaterializeTarget;
 use crate::store::Store;
 use crate::token_state::TokenOrigin;
@@ -114,7 +114,7 @@ impl Store {
         })
     }
 
-    pub fn delete_exit_reports(&self, ids: &[i64]) -> Result<u64, Error> {
+    pub fn delete_exit_reports(&self, ids: &[ExitReportId]) -> Result<u64, Error> {
         self.enqueue(OpKind::DeleteExitReports { ids: ids.to_vec() })
     }
 
