@@ -85,7 +85,8 @@
 //! - `SAVE-VERBATIM` — a successful save's on-disk bytes byte-equal the
 //!   bytes it was constructed with.
 //! - `SAVE-CLEAN-MATCHES-DISK` — once clean with a delivered save and none
-//!   pending, disk bytes byte-equal the current content.
+//!   pending, disk bytes byte-equal the current content, unless an external
+//!   write or a trash changed the file since the last publish.
 //! - `SAVE-NO-TRAILING-WS` — once clean with a delivered save and none
 //!   pending, no line of the bytes on disk ends in a tab or a space.
 //! - `CLIP-OSC52` — a `Copy`/`Cut` over a non-empty selection emits an OSC

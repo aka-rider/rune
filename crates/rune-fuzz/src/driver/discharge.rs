@@ -1,5 +1,6 @@
 use rune_tui::db::DbBridge;
 use rune_tui::runtime::Msg;
+use rune_vfs::Vfs;
 
 use crate::step::MsgTag;
 
@@ -76,7 +77,11 @@ pub(super) fn drain_one_db_op(state: &mut State, bridge: &DbBridge) -> Option<(M
 
 pub(super) fn discharge_pending_trash(state: &mut State) -> Option<(Msg, MsgTag)> {
     let cmd = state.pending_trash.take()?;
+    let seed_existed = state.mem.read(&state.path).is_ok();
     let msg = cmd.run()?;
+    if seed_existed && state.mem.read(&state.path).is_err() {
+        state.disk_diverged_since_publish = true;
+    }
     if !matches!(msg, Msg::TrashDone { .. }) {
         return None;
     }

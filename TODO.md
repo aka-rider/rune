@@ -47,18 +47,6 @@ finished never reaches `ProjectQuery`. Fix candidate: an `Action` that delivers 
 like `ConfirmTimeout`. The invariants `FIND-REPLACE-NO-DISK` and `FIND-WALK-DRAINS` only look at the
 seed document's file, not at the seeded sibling files.
 
-## SAVE-CLEAN-MATCHES-DISK fired once (found by `make test-fuzz`)
-
-One 1500-case `make test-fuzz` run reported `SAVE-CLEAN-MATCHES-DISK` with `disk=None
-content="h {feff}hello"`: the buffer held a U+FEFF byte-order mark mid-text and the invariant found
-no disk content to compare it against. `disk=None` means the seed path no longer existed on the
-fake disk (for example after a trash or rename) while the document stayed clean after a save. The run's artifact was not
-kept and the failure has not reproduced since: 1,300 more cases (one unpinned 400-case run, and `RS=11`,
-`RS=22`, `RS=33` at 300 cases each, all after the fuzzer began answering project search effects) all
-passed. There is no script. Next step: rerun with a large `RC=` and more `RS=` seeds until it recurs,
-then keep the artifact and root-cause it. Check first whether the invariant should skip a seed path
-that a trash or rename removed.
-
 ## Word wrap off: a very long line costs O(line) per frame
 
 With wrap off, `build_rows` in `render/mod.rs` builds a `Cell` for every grapheme of every visible logical line
@@ -227,19 +215,6 @@ PROPTEST_CASES=512 cargo test -p rune-fuzz --test human_session -- --ignored --e
 
 That path skips the nextest profiles in `.config/nextest.toml`, including the `ci` profile's timeout. Fix: add
 `cargo-nextest` to `devbox.json`, or have the Makefile fail with a clear message when it is missing.
-
-
-## Fuzz: no generated session reopens the recovery store degraded
-
-`RESTART-DRAFTS` and `RESTART-UNDO` excuse a lost draft or a shorter undo history only when the
-relaunched store itself opened degraded (`Disclosed.recovery_degraded`, read from `Store::degraded` at
-the reopen; a banner shown before the restart excuses nothing). Only
-`Session::block_store_reopen` reaches that path, and only tests call it; no `Action` does, so
-`make test-fuzz` never reopens degraded. Two things stand in the way of an `Action`. First, after a degraded relaunch the old store file still holds the drafts, so a later
-healthy `Restart` brings them back and `RESTART-DRAFTS` reports them as resurrected: the driver must
-remember which drafts that file still owns. Second, `open_file_store` still refuses a session whose
-first open is degraded (a full disk): it now names the warning in the error, but the session does not
-start.
 
 ## A link opener that fails after quit is not reported
 
