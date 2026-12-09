@@ -1,0 +1,11 @@
+content 
+key up -a-u
+type hello world
+key char:c ---u
+restart-degraded
+key up ----
+key char:z -a--
+key left ----
+type ```rust
+key enter ----
+restart

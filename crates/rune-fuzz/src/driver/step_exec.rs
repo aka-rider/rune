@@ -232,6 +232,7 @@ pub(super) fn step_and_check(
         state.path = path;
     }
     if state.path != old_path {
+        crate::invariant::stranded_follow_rename(&mut state.stranded, &old_path, &state.path);
         let announced = matches!(
             &tag,
             MsgTag::RenameDone

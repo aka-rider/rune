@@ -36,7 +36,7 @@ pub use render::{
 };
 pub use restart::{
     Disclosed, DocFacts, DocKey, PreviousText, RoundTrip, expects_previous_text, restart_drafts,
-    restart_undo, restart_undo_round_trip,
+    restart_undo, restart_undo_round_trip, stranded_follow_rename,
 };
 pub use save::{save_clean_matches_disk, save_no_trailing_ws, save_verbatim};
 pub use session::{confirm_gen, guard_answered, quit_chord, save_inflight_sm};

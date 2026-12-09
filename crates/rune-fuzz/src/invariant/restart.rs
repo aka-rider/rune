@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::{Violation, trunc};
 
@@ -266,4 +266,12 @@ pub fn restart_undo_round_trip(trip: &RoundTrip) -> Option<Violation> {
                 .and_then(|previous| wrong_previous_text(&name, previous))
         })?;
     Some(Violation::new("RESTART-UNDO", why))
+}
+
+pub fn stranded_follow_rename(stranded: &mut [DocFacts], from: &Path, to: &Path) {
+    for facts in stranded.iter_mut() {
+        if matches!(&facts.key, DocKey::File(path) if path == from) {
+            facts.key = DocKey::File(to.to_path_buf());
+        }
+    }
 }
