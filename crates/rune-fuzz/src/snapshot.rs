@@ -14,6 +14,7 @@ use std::ops::Range;
 use rune_core::coords::DisplayRow;
 use rune_core::cursor::Cursor;
 use rune_core::undo::EditKind;
+use rune_md::snapshot::CaretRows;
 use rune_syntax::element::ByteRange;
 use rune_tui::app::App;
 use rune_tui::document::{DocumentId, ReadOnly};
@@ -59,6 +60,7 @@ pub struct Snapshot {
     pub saved_version: u64,
     pub is_dirty: bool,
     pub cursors: Vec<Cursor>,
+    pub caret_display_row: DisplayRow,
     pub line_count: usize,
     /// `Buffer::line_start(0..line_count)`.
     pub line_starts: Vec<usize>,
@@ -308,6 +310,11 @@ impl Snapshot {
             total_rows: shown.view.as_ref().map_or(1, |v| v.display.total_rows()),
         };
         let doc = app.active_doc();
+        let caret_display_row = doc.view.as_ref().map_or(DisplayRow(0), |view| {
+            CaretRows::new(view, doc.buffer())
+                .place(doc.cursors().primary().position.get())
+                .display_row
+        });
         let geometry = layout::geometry(app.frame_area(), app);
         Snapshot {
             content: doc.buffer().content().to_string(),
@@ -315,6 +322,7 @@ impl Snapshot {
             saved_version: doc.saved_version,
             is_dirty: app.is_dirty(),
             cursors: doc.cursors().all().to_vec(),
+            caret_display_row,
             line_count,
             line_starts,
             line_ends,

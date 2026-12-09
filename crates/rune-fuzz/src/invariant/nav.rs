@@ -1,3 +1,4 @@
+use rune_core::coords::DisplayRow;
 use rune_md::snapshot::Direction;
 use rune_tui::commands::document_edge_message;
 use rune_tui::document::ReadOnly;
@@ -39,7 +40,7 @@ pub fn nav_bounds(snap: &Snapshot) -> Option<Violation> {
 /// `NAV-PROGRESS` (L2) — every `LineUp`/`LineDown`/`PageUp`/`PageDown`,
 /// extending or not, that reaches the editor shows the user something.
 /// On an editable document with one caret, `LineUp`/`LineDown` must move
-/// that caret; only at an end (Up on the first line, Down at the buffer
+/// that caret; only at an end (Up on the first display row, Down at the buffer
 /// end) may it instead hand focus to the title or post that end's own
 /// notice. Elsewhere — page motions, several carets, reading view — any
 /// moved cursor, scrolled viewport, moved focus or posted message counts.
@@ -62,23 +63,27 @@ pub fn nav_progress(prev: &Snapshot, next: &Snapshot, ctx: &StepCtx) -> Option<V
     if prev.modal_open || prev.focus_target != FocusTarget::Editor || prev.active != next.active {
         return None;
     }
+    let direction = match motion {
+        Motion::LineUp | Motion::PageUp => Direction::Up,
+        _ => Direction::Down,
+    };
     let caret_moved = prev.cursors != next.cursors;
     let lone_editable_caret = prev.read_only == ReadOnly::No && prev.cursors.len() == 1;
     let shown = match (lone_editable_caret, motion) {
         (true, Motion::LineUp) => {
             caret_moved
-                || (on_first_line(prev)
+                || (on_first_display_row(prev)
                     && (prev.focus_target != next.focus_target
-                        || posted_edge_notice(prev, next, Direction::Up)))
+                        || posted_edge_notice(prev, next, direction)))
         }
         (true, Motion::LineDown) => {
-            caret_moved || (at_buffer_end(prev) && posted_edge_notice(prev, next, Direction::Down))
+            caret_moved || (at_buffer_end(prev) && posted_edge_notice(prev, next, direction))
         }
         _ => {
             caret_moved
                 || prev.painted.scroll_row != next.painted.scroll_row
                 || prev.focus_target != next.focus_target
-                || prev.message_posts != next.message_posts
+                || posted_edge_notice(prev, next, direction)
         }
     };
     if !shown {
@@ -104,12 +109,8 @@ pub fn nav_progress(prev: &Snapshot, next: &Snapshot, ctx: &StepCtx) -> Option<V
     None
 }
 
-fn on_first_line(snap: &Snapshot) -> bool {
-    let caret = snap
-        .cursors
-        .first()
-        .map_or(0, |cursor| cursor.position.get());
-    snap.line_starts.get(1).is_none_or(|&second| caret < second)
+fn on_first_display_row(snap: &Snapshot) -> bool {
+    snap.caret_display_row == DisplayRow(0)
 }
 
 fn at_buffer_end(snap: &Snapshot) -> bool {

@@ -35,6 +35,7 @@ fn up() -> StepCtx {
 fn with_caret(position: usize) -> Snapshot {
     let mut snap = base_snapshot(CONTENT);
     snap.cursors = vec![collapsed_cursor(1, position)];
+    snap.caret_display_row = DisplayRow(CONTENT[..position].matches('\n').count());
     snap
 }
 
@@ -183,4 +184,26 @@ fn nav_progress_ignores_a_key_the_editor_did_not_receive() {
     let mut guarded = with_caret(4);
     guarded.modal_open = true;
     assert_eq!(nav_progress(&guarded, &guarded, &down()), None);
+}
+
+#[test]
+fn nav_progress_detects_an_up_to_the_title_from_a_wrapped_rows_second_row() {
+    let mut before = with_caret(1);
+    before.caret_display_row = DisplayRow(1);
+    let mut after = before.clone();
+    after.focus_target = FocusTarget::Title;
+    assert!(nav_progress(&before, &after, &up()).is_some());
+}
+
+#[test]
+fn nav_progress_detects_a_page_motion_that_only_posted_an_unrelated_message() {
+    let mut before = with_caret(4);
+    before.cursors.push(collapsed_cursor(2, 7));
+    let ctx = motion_ctx(Motion::PageDown, Extend::No);
+    assert!(nav_progress(&before, &posted(&before, "saved"), &ctx).is_some());
+    assert!(nav_progress(&before, &posted(&before, "Start of document"), &ctx).is_some());
+    assert_eq!(
+        nav_progress(&before, &posted(&before, "End of document"), &ctx),
+        None
+    );
 }

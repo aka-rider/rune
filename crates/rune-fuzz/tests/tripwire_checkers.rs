@@ -104,6 +104,7 @@ fn base_snapshot(content: &str) -> Snapshot {
         saved_version: 1,
         is_dirty: false,
         cursors: vec![collapsed_cursor(1, 0)],
+        caret_display_row: DisplayRow(0),
         line_count,
         line_starts,
         line_ends,

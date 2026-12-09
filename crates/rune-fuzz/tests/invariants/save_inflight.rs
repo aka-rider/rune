@@ -305,3 +305,97 @@ fn save_inflight_sm_detects_arming_while_the_palette_stays_open() {
         .expect("arming that leaves the palette open was not a palette command");
     assert_eq!(v.id, "SAVE-INFLIGHT-SM");
 }
+
+fn title_left_by(input: rune_tui::keymap::KeyInput) -> Option<rune_fuzz::invariant::Violation> {
+    let mut prev = base_snapshot("abc");
+    prev.focus = rune_tui::pane::Pane::Title;
+    let mut next = base_snapshot("abc");
+    next.save_in_flight = true;
+    let mut ctx = base_ctx();
+    ctx.msg = MsgTag::Key {
+        input,
+        command: None,
+    };
+    save_inflight_sm(&prev, &next, &ctx)
+}
+
+#[test]
+fn save_inflight_sm_accepts_arming_when_enter_commits_the_title() {
+    assert_eq!(title_left_by(key(KeyCode::Enter, Mods::NONE)), None);
+}
+
+#[test]
+fn save_inflight_sm_accepts_arming_when_a_global_chord_blurs_the_title() {
+    let ctrl_p = Mods {
+        ctrl: true,
+        ..Mods::NONE
+    };
+    assert_eq!(title_left_by(key(KeyCode::Char('p'), ctrl_p)), None);
+}
+
+#[test]
+fn save_inflight_sm_detects_arming_when_tab_leaves_the_title() {
+    let v = title_left_by(key(KeyCode::Tab, Mods::NONE))
+        .expect("Tab does not commit a title name, so it cannot excuse an arming");
+    assert_eq!(v.id, "SAVE-INFLIGHT-SM");
+}
+
+fn palette_closed_by(msg: MsgTag) -> Option<rune_fuzz::invariant::Violation> {
+    let mut prev = base_snapshot("abc");
+    prev.palette_query = Some(String::new());
+    let mut next = base_snapshot("abc");
+    next.save_in_flight = true;
+    let mut ctx = base_ctx();
+    ctx.msg = msg;
+    save_inflight_sm(&prev, &next, &ctx)
+}
+
+#[test]
+fn save_inflight_sm_accepts_arming_when_enter_runs_a_palette_row() {
+    let enter = MsgTag::Key {
+        input: key(KeyCode::Enter, Mods::NONE),
+        command: None,
+    };
+    assert_eq!(palette_closed_by(enter), None);
+}
+
+#[test]
+fn save_inflight_sm_detects_arming_when_escape_closes_the_palette() {
+    let escape = MsgTag::Key {
+        input: key(KeyCode::Escape, Mods::NONE),
+        command: None,
+    };
+    let v = palette_closed_by(escape)
+        .expect("Escape closes the palette without running a row, so it cannot excuse an arming");
+    assert_eq!(v.id, "SAVE-INFLIGHT-SM");
+}
+
+fn title_left_by_msg(msg: MsgTag) -> Option<rune_fuzz::invariant::Violation> {
+    let mut prev = base_snapshot("abc");
+    prev.focus = rune_tui::pane::Pane::Title;
+    let mut next = base_snapshot("abc");
+    next.save_in_flight = true;
+    let mut ctx = base_ctx();
+    ctx.msg = msg;
+    save_inflight_sm(&prev, &next, &ctx)
+}
+
+#[test]
+fn save_inflight_sm_accepts_arming_when_a_left_click_blurs_the_title() {
+    assert_eq!(title_left_by_msg(left_click()), None);
+}
+
+#[test]
+fn save_inflight_sm_detects_arming_when_a_scroll_leaves_the_title() {
+    let scroll = MsgTag::Mouse(MouseInput {
+        kind: MouseKind::ScrollDown,
+        column: 2,
+        row: 8,
+        shift: false,
+        alt: false,
+        ctrl: false,
+    });
+    let v = title_left_by_msg(scroll)
+        .expect("a wheel scroll does not blur the title, so it cannot excuse an arming");
+    assert_eq!(v.id, "SAVE-INFLIGHT-SM");
+}

@@ -4,8 +4,11 @@
 //! decision 7 `[fixes B3]`).
 
 use rune_tui::guard::GuardKind;
-use rune_tui::keymap::{Command, GLOBAL_BINDINGS, GlobalCommand, KeyCode, QuitKey, resolve_in};
+use rune_tui::keymap::{
+    Command, GLOBAL_BINDINGS, GlobalCommand, KeyCode, Mods, QuitKey, resolve_in,
+};
 use rune_tui::pane::Pane;
+use rune_tui::pointer::{MouseButton, MouseKind};
 
 use super::Violation;
 use crate::snapshot::Snapshot;
@@ -84,10 +87,23 @@ pub fn save_inflight_sm(prev: &Snapshot, next: &Snapshot, ctx: &StepCtx) -> Opti
             );
         let armed_by_title_commit_key = prev.focus == Pane::Title
             && next.focus != Pane::Title
-            && matches!(ctx.msg, MsgTag::Key { .. });
+            && match &ctx.msg {
+                MsgTag::Key { input, .. } => {
+                    matches!(input.code, KeyCode::Enter | KeyCode::Down)
+                        || resolve_in(GLOBAL_BINDINGS, *input).is_some()
+                }
+                MsgTag::Mouse(mouse) => mouse.kind == MouseKind::Down(MouseButton::Left),
+                _ => false,
+            };
         let armed_by_palette_command = prev.palette_query.is_some()
             && next.palette_query.is_none()
-            && matches!(ctx.msg, MsgTag::Key { .. } | MsgTag::Mouse(_));
+            && match &ctx.msg {
+                MsgTag::Key { input, .. } => {
+                    input.code == KeyCode::Enter && input.mods == Mods::NONE
+                }
+                MsgTag::Mouse(mouse) => mouse.kind == MouseKind::Down(MouseButton::Left),
+                _ => false,
+            };
         let armed_by_bind_ack = prev.rename_awaits_bind == Some(next.active)
             && matches!(ctx.msg, MsgTag::Db { doc, .. } if doc == Some(next.active));
         if !armed_by_save_key

@@ -10,6 +10,8 @@
 //! `line_lens[line]` itself, so a deliberately too-large bound still trips a
 //! violation.
 
+use std::ops::Range;
+
 use rune_core::coords::SyntaxPoint;
 use rune_syntax::wrap::{WrapSegment, WrapSnapshot};
 use unicode_segmentation::UnicodeSegmentation;
@@ -41,7 +43,11 @@ fn line_segments(wrap: &WrapSnapshot, line: usize) -> impl Iterator<Item = &Wrap
 /// `line`'s syntax-space text, and whether it is a rendered table line: a
 /// prose line's segments concatenate its visible text; a rendered table
 /// line's first segment tiles its source.
-fn line_text(content: &str, wrap: &WrapSnapshot, line: usize) -> (String, bool) {
+fn line_text(
+    content: &str,
+    wrap: &WrapSnapshot,
+    line: usize,
+) -> Result<(String, bool), Range<usize>> {
     let mut segments = line_segments(wrap, line).peekable();
     let table = segments.peek().is_some_and(|seg| seg.table.is_some());
     let text = if table {
@@ -49,15 +55,15 @@ fn line_text(content: &str, wrap: &WrapSnapshot, line: usize) -> (String, bool) 
             .next()
             .into_iter()
             .flat_map(|seg| &seg.spans)
-            .map(|sp| &content[sp.range()])
-            .collect()
+            .map(|sp| content.get(sp.range()).ok_or_else(|| sp.range()))
+            .collect::<Result<String, _>>()?
     } else {
         segments
             .flat_map(|seg| &seg.spans)
             .map(|sp| sp.text(content))
             .collect()
     };
-    (text, table)
+    Ok((text, table))
 }
 
 /// `WRAP-RT` (L0, sampled per G19) — see module docs for the domain.
@@ -68,7 +74,15 @@ fn line_text(content: &str, wrap: &WrapSnapshot, line: usize) -> (String, bool) 
 pub fn wrap_rt(content: &str, wrap: &WrapSnapshot, line_lens: &[usize]) -> Option<Violation> {
     let round_trip = |sp: SyntaxPoint| wrap.wrap_to_syntax(content, wrap.syntax_to_wrap(sp));
     for (line, &len) in line_lens.iter().enumerate() {
-        let (text, table) = line_text(content, wrap, line);
+        let (text, table) = match line_text(content, wrap, line) {
+            Ok(found) => found,
+            Err(range) => {
+                return Some(Violation::new(
+                    "WRAP-RT",
+                    format!("line {line} has a table span {range:?} outside the content"),
+                ));
+            }
+        };
         let mut cols: Vec<usize> = text
             .grapheme_indices(true)
             .map(|(i, _)| i)
