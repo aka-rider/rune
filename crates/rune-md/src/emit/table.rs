@@ -12,7 +12,7 @@ use crate::table::{CellSrc, extra_row_spans, layout, pivot, render, row_spans, w
 use rune_core::assert_invariant;
 use rune_syntax::ScopeId;
 use rune_syntax::SyntaxSpan;
-use rune_syntax::element::RevealState;
+use rune_syntax::element::{ByteRange, RevealState};
 use rune_syntax::syntax::{RowBoundary, TableRole, TableRowInfo};
 use rune_syntax::wrap::{WrapMode, content_budget, line_visual_col};
 
@@ -100,8 +100,7 @@ pub(super) fn emit_table(content: &str, starts: &[usize], t: &TableM, out: &mut 
     let (natural_widths, min_widths) =
         layout::col_widths(rendered_rows.iter().filter_map(|c| c.as_deref()), n_cols);
 
-    let indent = container_indent(content, starts, t);
-    let avail = content_width(starts, t, indent, out);
+    let (indent, avail) = indent_and_width(content, starts, t, out);
     let table_layout = match out.wrap_mode {
         WrapMode::Off => layout::TableLayout::Grid,
         WrapMode::Soft => layout::choose(&natural_widths, &min_widths, avail),
@@ -270,6 +269,15 @@ pub(super) fn emit_table(content: &str, starts: &[usize], t: &TableM, out: &mut 
             },
         }
 
+        // The container indent is drawn by the rows themselves, clamped to
+        // the pane, so the source whitespace that spells it is hidden.
+        hide_range(
+            content,
+            starts,
+            indent_gap(content, starts, content_line),
+            out,
+        );
+        let row1_runs = indented(indent, row1_runs);
         let line_start = content_line.start;
         let line_len = content_line.len();
         let spans = row_spans(line_start, line_len, &row1_runs);
@@ -314,33 +322,31 @@ pub(super) fn emit_table(content: &str, starts: &[usize], t: &TableM, out: &mut 
     }
 }
 
-/// Display cells of plain-space indent between a table's line start and its
-/// first content byte: the continuation indent of a list item the table
-/// sits in, in display cells (a tab expands to its tab stop), counted after the last quote marker (`>` and the one space that
+/// The source whitespace between a table line's container markers and its
+/// first content byte: the continuation indent of a list item the table sits
+/// in, counted after the last quote marker (`>` and the one space that
 /// follows it). A quote marker itself is not indent: it renders as line
 /// decor instead.
-fn container_indent(content: &str, starts: &[usize], t: &TableM) -> usize {
-    let Some(first) = t.content_lines.first() else {
-        return 0;
-    };
-    let line_start = starts.get(line_at(starts, first.start)).copied();
-    let prefix = line_start.and_then(|s| content.get(s..first.start));
-    prefix.map_or(0, |p| {
-        let after_marker = p.rfind('>').map_or(p, |marker| {
-            let after = p.get(marker + 1..).unwrap_or_default();
-            after.strip_prefix(' ').unwrap_or(after)
-        });
-        line_visual_col(after_marker, after_marker.len())
-    })
+fn indent_gap(content: &str, starts: &[usize], line: ByteRange) -> ByteRange {
+    let line_start = starts
+        .get(line_at(starts, line.start))
+        .copied()
+        .unwrap_or(line.start);
+    let prefix = content.get(line_start..line.start).unwrap_or_default();
+    let after_marker = prefix.rfind('>').map_or(0, |marker| {
+        let after = prefix.get(marker + 1..).unwrap_or_default();
+        marker + 1 + usize::from(after.starts_with(' '))
+    });
+    ByteRange::new(line_start + after_marker, line.start)
 }
 
-/// `runs` with `indent` leading decorative spaces: a continuation row has no
-/// source bytes, so it re-creates the indent row 1 gets from its source.
+/// `runs` with `indent` leading decorative spaces; a row with no runs stays
+/// empty (it is hidden, not drawn).
 fn indented(
     indent: usize,
     mut runs: Vec<(String, Vec<CellSrc>, ScopeId)>,
 ) -> Vec<(String, Vec<CellSrc>, ScopeId)> {
-    if indent > 0 {
+    if indent > 0 && !runs.is_empty() {
         let scope = table_scope();
         let cell = CellSrc { buf: None, scope };
         runs.insert(0, (" ".repeat(indent), vec![cell; indent], scope));
@@ -348,16 +354,22 @@ fn indented(
     runs
 }
 
-/// The cells every row of the table may span: the pane width less the
-/// widest decor any of its lines carries (the quote bars the enclosing
-/// blockquotes already pushed) and the container indent. `0` stays "no
-/// width set" (a table that never saw a resize never wraps), so a pane the
-/// decor and indent exhaust still leaves one cell for the layout choice to
-/// see.
-fn content_width(starts: &[usize], t: &TableM, indent: usize, out: &EmitOut) -> usize {
+/// The container indent every row of the table is drawn at, and the cells
+/// the rows may span after it. The pane width is cut by the widest decor
+/// any of the table's lines carries (the quote bars the enclosing
+/// blockquotes already pushed); the indent is the first line's source
+/// indent, clamped to leave at least one cell. A pane of `0` stays "no width
+/// set" (a table that never saw a resize never wraps): indent unclamped,
+/// width `0`.
+fn indent_and_width(content: &str, starts: &[usize], t: &TableM, out: &EmitOut) -> (usize, usize) {
+    let source_indent = t.content_lines.first().map_or(0, |&first| {
+        let gap = indent_gap(content, starts, first);
+        let text = content.get(gap.start..gap.end).unwrap_or_default();
+        line_visual_col(text, text.len())
+    });
     let pane = out.width as usize;
     if pane == 0 {
-        return 0;
+        return (source_indent, 0);
     }
     let after_decor = t
         .content_lines
@@ -368,5 +380,6 @@ fn content_width(starts: &[usize], t: &TableM, indent: usize, out: &EmitOut) -> 
         })
         .min()
         .unwrap_or(pane);
-    after_decor.saturating_sub(indent).max(1)
+    let indent = source_indent.min(after_decor.saturating_sub(1));
+    (indent, after_decor - indent)
 }

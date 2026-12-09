@@ -42,13 +42,6 @@ the text, after the decor. On a list item, quote or heading row, a tab in the re
 previewed with a different width than the same tab in the line itself. Fix: start the column at the summed
 width minus `decor_cell_width(row)`.
 
-## A table in a list item overflows a pane no wider than its decor plus the item's indent
-
-A table inside a list item draws its container indent as plain leading spaces on every row (`indented` and the
-source text of row 1 in `rune-md`'s `emit/table.rs`), and the indent is not clamped to the pane. A
-table in a list in a quote (1 bar cell + 2 indent cells) paints rows 3 cells wide in a 2-cell pane; `table_in_quote_width.rs` sweeps from 4 cells because of it.
-Fix: clamp the indent to the cells left after decor, in the one place `content_width` already computes them, and
-carry the clamped value in `TableRowInfo::indent` and the rows it builds.
 
 ## Forge CI: runners, labels, and limits are unverified
 

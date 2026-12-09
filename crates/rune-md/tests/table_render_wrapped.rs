@@ -192,23 +192,22 @@ fn a_wrapped_table_borders_at_the_width_it_lays_its_content_out_at() {
     }
 }
 
-/// `emit_table`'s Wrapped-only `frame_overhead = 4 * n_cols - 1` (n_cols
-/// is 3 here) feeds `content_budget = avail - frame_overhead`, which
-/// `constrain_widths` then stretches proportionally: get the `4`, the
-/// `n_cols`, or the `- 1` wrong and the "Description" column's stretched
-/// width (19, worked out by hand against `constrain_widths`'s own
-/// proportional-split formula) comes out different — the URL and Name
+/// A Wrapped table spends `3 * n_cols + 1` cells on frame (n_cols is 3 here:
+/// 10 of the 100 cells), and what is left is the `content_budget` that
+/// `constrain_widths` stretches proportionally: get the frame wrong and the
+/// "Description" column's stretched width (20: the 90 cells left, less the
+/// 5 and 65 the other two columns hold) comes out different — the URL and Name
 /// columns are already at their own floor/atomic width and can't stretch,
 /// so any budget error lands entirely on this one column.
 #[test]
-fn wrapped_frame_overhead_uses_four_times_column_count_minus_one() {
+fn wrapped_frame_overhead_is_three_times_column_count_plus_one() {
     let content = wrap_pivot_url();
     let (buf, doc) = synced(&content, 0, false);
     let width = 100u16;
     let (lines, _snap) = emit(buf.content(), doc.blocks(), width);
 
     let info = lines[2].table.as_ref().expect("rendered table row");
-    assert_eq!(info.col_widths, vec![5, 19, 65]);
+    assert_eq!(info.col_widths, vec![5, 20, 65]);
 }
 
 /// Same role-scope pin as Grid's own (`table_render_grid.rs`), but for the

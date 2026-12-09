@@ -1,4 +1,4 @@
-//! `Dlet bottom = info.map(|i| (i.col_widths.clone(), i.indent, row.decor.clone()));splaySnapshot` (plan Context, "Emit -> wrap -> snapshot"): the wrap
+//! `DisplaySnapshot` (plan Context, "Emit -> wrap -> snapshot"): the wrap
 //! rows, expanded with the things wrap genuinely cannot do — synthesised
 //! top/bottom/inter-row table borders that have no source line at all
 //! (architectural decision 3), and, in the sibling `image_rows` module,

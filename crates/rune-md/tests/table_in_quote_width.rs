@@ -9,7 +9,7 @@ mod table_render_common;
 
 use table_render_common::{Painted, painted_rows_at, table_with_prefix as table};
 
-const WIDTHS: std::ops::RangeInclusive<u16> = 4..=70;
+const WIDTHS: std::ops::RangeInclusive<u16> = 1..=70;
 const BAR_WIDTHS: std::ops::RangeInclusive<u16> = 8..=70;
 const LONG: &str = "alpha beta gamma delta epsilon zeta eta theta iota kappa";
 const BAR_CELLS: usize = 1;
@@ -108,4 +108,13 @@ fn a_table_in_a_list_in_a_quote_draws_the_quote_bar_on_every_row() {
             assert_eq!(row.decor, BAR_CELLS, "{:?} at {width}: {rows:#?}", row.text);
         }
     }
+}
+
+#[test]
+fn a_table_in_a_list_item_fits_at_every_width() {
+    let content = format!(
+        "- item\n\n{}",
+        table("  ", &["aaaaaaaaaaaa", "bbbbbbbbbbbb", LONG])
+    );
+    assert_sweep_crosses_between_box_and_pivot(&content);
 }
