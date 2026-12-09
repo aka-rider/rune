@@ -158,3 +158,33 @@ fn leaving_reading_view_does_not_move_the_caret() {
         "leaving reading view must not move the caret"
     );
 }
+
+const NARROW: u16 = 40;
+
+const PIVOTED_TABLE: &str = "| h1 | h2 | h3 | h4 |\n| --- | --- | --- | --- |\n\
+| alpha alpha alpha alpha alpha alpha alpha alpha | bravo bravo bravo bravo bravo bravo bravo bravo \
+| charlie charlie charlie charlie charlie charlie | delta delta delta delta delta delta delta delta |\n";
+
+#[test]
+fn scrolling_through_a_pivoted_table_never_parks_the_caret_below_the_viewport() {
+    let tail: String = (0..40).map(|i| format!("\nline {i}\n")).collect();
+    let mut app = app_basic(&format!("{PIVOTED_TABLE}{tail}"));
+    app.active_doc_mut().viewport.set_size(NARROW, 4);
+    app.sync_view();
+    enter_reading(&mut app);
+
+    for step in 0..60 {
+        send(&mut app, plain(KeyCode::Down));
+        let doc = app.active_doc_mut();
+        let view = doc.view();
+        let caret = rune_md::snapshot::CaretRows::new(&view, doc.buffer())
+            .place(doc.cursors().primary().position.get())
+            .display_row;
+        let top = doc.viewport.scroll_row;
+        let height = usize::from(doc.viewport.height);
+        assert!(
+            caret.0 < top.0 + height,
+            "step {step}: caret on row {caret:?} is below the viewport at {top:?}"
+        );
+    }
+}

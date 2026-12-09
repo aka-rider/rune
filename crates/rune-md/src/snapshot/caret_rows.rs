@@ -67,24 +67,29 @@ struct Stop {
 #[derive(Debug)]
 struct Row {
     wrap_row: usize,
-    stops: Vec<Stop>,
+    first: Stop,
+    rest: Vec<Stop>,
 }
 
 impl Row {
+    /// A caret row has at least one stop; `None` is a wrap row no offset draws on.
+    fn new(wrap_row: usize, stops: &[Stop]) -> Option<Row> {
+        let (&first, rest) = stops.split_first()?;
+        Some(Row {
+            wrap_row,
+            first,
+            rest: rest.to_vec(),
+        })
+    }
+
+    /// The last stop at or before `desired`, else the first.
     fn pick(&self, desired: VisualCol) -> BufferOffset {
-        let col = self
-            .stops
-            .iter()
-            .map(|s| s.col)
-            .filter(|&c| c <= desired.0)
-            .max()
-            .or_else(|| self.stops.first().map(|s| s.col));
-        let offset = self
-            .stops
-            .iter()
-            .find(|s| Some(s.col) == col)
-            .map_or(0, |s| s.offset);
-        BufferOffset(offset)
+        let stop = std::iter::once(self.first)
+            .chain(self.rest.iter().copied())
+            .take_while(|s| s.col <= desired.0)
+            .last()
+            .unwrap_or(self.first);
+        BufferOffset(stop.offset)
     }
 }
 
@@ -124,6 +129,7 @@ impl<'a> CaretRows<'a> {
         let mut line_rows = self.line_rows(line);
         let mut index = self.row_index(&line_rows, from);
         let mut moved = 0usize;
+        let mut landed = (origin_line, index);
         while moved < rows.get() {
             let next = match direction {
                 Direction::Down if index + 1 < line_rows.len() => Some((line, index + 1)),
@@ -138,10 +144,30 @@ impl<'a> CaretRows<'a> {
                 line = next_line;
                 line_rows = self.line_rows(line);
             }
-            index = next_index.min(line_rows.len().saturating_sub(1));
+            if line_rows.is_empty() {
+                // A line that draws no caret row is not a stop; walk past it.
+                index = 0;
+                continue;
+            }
+            index = next_index.min(line_rows.len() - 1);
             moved += 1;
+            landed = (line, index);
         }
-        let (Some(moved), Some(row)) = (NonZeroUsize::new(moved), line_rows.get(index)) else {
+        let Some(moved) = NonZeroUsize::new(moved) else {
+            return Step::Edge;
+        };
+        let (landed_line, index) = landed;
+        let line_rows = if landed_line == line {
+            line_rows
+        } else {
+            self.line_rows(landed_line)
+        };
+        let line = landed_line;
+        let Some(row) = line_rows.get(index) else {
+            assert_invariant!(false, || format!(
+                "a step landed on row {index} of line {line}, which has {} caret rows",
+                line_rows.len()
+            ));
             return Step::Edge;
         };
         let offset = row.pick(desired);
@@ -205,9 +231,12 @@ impl<'a> CaretRows<'a> {
 
     /// The stop nearest `desired` on `line`'s first caret row.
     pub fn on_line(&self, line: usize, desired: VisualCol) -> BufferOffset {
-        self.line_rows(line)
-            .first()
-            .map_or(BufferOffset(self.buf.len()), |row| row.pick(desired))
+        let rows = self.line_rows(line);
+        assert_invariant!(!rows.is_empty(), || format!("line {line} has no caret row"));
+        rows.first().map_or_else(
+            || BufferOffset(self.buf.caret_offset(BufferPoint { line, col: 0 })),
+            |row| row.pick(desired),
+        )
     }
 
     /// The stop nearest `desired` on the first caret row drawn at or below
@@ -269,13 +298,7 @@ impl<'a> CaretRows<'a> {
             .take_while(|&r| wrap.row_to_model_line(r) == line)
             .map(|r| (r, wrap.cluster_columns(content, r)))
             .collect();
-        let mut rows: Vec<Row> = columns
-            .iter()
-            .map(|&(wrap_row, _)| Row {
-                wrap_row,
-                stops: Vec::new(),
-            })
-            .collect();
+        let mut stops: Vec<Vec<Stop>> = columns.iter().map(|_| Vec::new()).collect();
         let line_end = self.buf.caret_offset(BufferPoint {
             line,
             col: usize::MAX,
@@ -303,17 +326,19 @@ impl<'a> CaretRows<'a> {
                     .or(b.last())
                     .map_or(0, |&(_, cells)| cells)
             });
-            if let Some(row) = rows.get_mut(index) {
-                row.stops.push(Stop { col, offset });
+            if let Some(row) = stops.get_mut(index) {
+                row.push(Stop { col, offset });
             }
         }
-        for row in &mut rows {
-            row.stops
-                .sort_by_key(|s| (s.col, s.offset != line_end, s.offset));
-            row.stops.dedup_by_key(|s| s.col);
+        for row in &mut stops {
+            row.sort_by_key(|s| (s.col, s.offset != line_end, s.offset));
+            row.dedup_by_key(|s| s.col);
         }
-        rows.retain(|r| !r.stops.is_empty());
-        rows
+        columns
+            .iter()
+            .zip(&stops)
+            .filter_map(|(&(wrap_row, _), stops)| Row::new(wrap_row, stops))
+            .collect()
     }
 }
 

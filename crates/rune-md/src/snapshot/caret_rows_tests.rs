@@ -34,11 +34,21 @@ fn assert_steps_land_on_caret_rows(content: &str) {
     for width in [6, 10, 16, 30, 80] {
         let (buf, view) = view(content, 0, width);
         let rows = CaretRows::new(&view, &buf);
+        let drawn: Vec<DisplayRow> = offsets(&buf).map(|o| rows.place(o).display_row).collect();
+        let (first_row, last_row) = (drawn.iter().min().unwrap(), drawn.iter().max().unwrap());
         for from in offsets(&buf) {
             let here = rows.place(from);
             for direction in [Direction::Up, Direction::Down] {
                 let Step::To(landing) = rows.step(BufferOffset(from), VisualCol(3), direction, ONE)
                 else {
+                    let at_the_edge = match direction {
+                        Direction::Down => here.display_row == *last_row,
+                        Direction::Up => here.display_row == *first_row,
+                    };
+                    assert!(
+                        at_the_edge,
+                        "w={width} {direction:?} from {from} ({here:?}) hit an edge with rows beyond"
+                    );
                     continue;
                 };
                 let there = rows.place(landing.offset.get());

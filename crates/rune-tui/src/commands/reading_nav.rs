@@ -12,10 +12,13 @@ use crate::keymap::{Command, Motion};
 use crate::messages;
 use crate::viewport::ScrollMode;
 
+/// Pins at or above the top row, never below: a pivoted table has no caret
+/// row on its continuation rows, and the row below them can lie past the
+/// viewport's bottom.
 fn pin_caret_to_first_visible_line(doc: &mut Document) {
     let view = doc.view();
     let offset =
-        CaretRows::new(&view, doc.buffer()).at_or_below(doc.viewport.scroll_row, VisualCol(0));
+        CaretRows::new(&view, doc.buffer()).at_or_above(doc.viewport.scroll_row, VisualCol(0));
     doc.move_cursors_closing_undo_group(CursorSet::new(offset.get()));
 }
 
