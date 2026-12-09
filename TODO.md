@@ -85,12 +85,3 @@ Today a human merges to `main` on the forge and `cut-release.yml` runs on GitHub
   workflows are cargo-dist generated for GitHub and stay there; only the trigger moves.
 - `nightly.sh mark` pushes a tag with the workflow token, which needs write access to the repository.
   If Forgejo's default token cannot push tags, give the workflow a repository secret with a deploy key.
-
-## A named draft whose file changed while the store was dead offers no merge
-
-When the store dies, the draft ledger keeps only the hash of the bytes rune published, not the bytes.
-At the next bare launch, a named draft whose row differs from its file opens as that file's tab with the
-row's text as unsaved changes. If another program changed the file meanwhile, rune warns and undo shows the
-file on disk, but the merge command has no common ancestor to diff against, so it reports no divergence.
-Fix candidate: write the published bytes next to the ledger entry, and at launch record them as the file
-row's ancestor observation so the existing three-way merge applies.

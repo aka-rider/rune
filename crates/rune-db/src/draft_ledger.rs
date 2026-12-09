@@ -16,6 +16,8 @@ use crate::scratch::{OnDisk, Published, PublishedRow};
 pub(crate) const LEDGER_SUFFIX: &str = "-draft-ledger";
 pub(crate) const LOCK_SUFFIX: &str = "-draft-ledger.lock";
 pub(crate) const REWRITE_SUFFIX: &str = "-draft-ledger.rewrite";
+pub(crate) const BLOBS_SUFFIX: &str = "-draft-ledger.blobs";
+const PART_SUFFIX: &str = ".part";
 const LEDGER_MODE: u32 = 0o600;
 const NEWLINE: u8 = b'\n';
 
@@ -24,13 +26,20 @@ pub(crate) struct DraftLedger {
     path: PathBuf,
     lock: PathBuf,
     rewrite: PathBuf,
+    blobs: PathBuf,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NamedDraft {
     pub row: DocId,
     pub path: PathBuf,
-    pub file_changed: bool,
+    pub since: SincePublish,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SincePublish {
+    Unchanged,
+    Changed { published: Option<Vec<u8>> },
 }
 
 #[derive(Default)]
@@ -43,6 +52,8 @@ pub(crate) struct Settlement {
 pub struct DraftLedgerEntry {
     ledger: DraftLedger,
     line: Vec<u8>,
+    hash: String,
+    published: Vec<u8>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -55,7 +66,7 @@ struct Entry {
 enum Verdict {
     Settled,
     Deferred,
-    Handover(NamedDraft),
+    Handover { file_changed: bool },
     Failed(String),
 }
 
@@ -63,6 +74,7 @@ impl DraftLedgerEntry {
     pub fn record(self) -> Result<(), Error> {
         let ledger = &self.ledger;
         let _lock = ledger.lock()?;
+        ledger.keep_copy(&self.hash, &self.published)?;
         let mut file = OpenOptions::new()
             .read(true)
             .append(true)
@@ -84,6 +96,7 @@ impl DraftLedger {
             path: crate::versioning::sidecar_path(db_path, LEDGER_SUFFIX),
             lock: crate::versioning::sidecar_path(db_path, LOCK_SUFFIX),
             rewrite: crate::versioning::sidecar_path(db_path, REWRITE_SUFFIX),
+            blobs: crate::versioning::sidecar_path(db_path, BLOBS_SUFFIX),
         }
     }
 
@@ -104,6 +117,8 @@ impl DraftLedger {
         Ok(DraftLedgerEntry {
             ledger: self.clone(),
             line,
+            hash: entry.hash,
+            published: published.to_vec(),
         })
     }
 
@@ -184,6 +199,7 @@ impl DraftLedger {
             settlement.notices.push(UNFINISHED_ENTRY_NOTICE.to_string());
         }
         let mut kept = Vec::new();
+        let mut kept_hashes = Vec::new();
         for line in complete.split(|b| *b == NEWLINE).filter(|l| !l.is_empty()) {
             let Ok(entry) = serde_json::from_slice::<Entry>(line) else {
                 settlement.notices.push(UNREADABLE_ENTRY_NOTICE.to_string());
@@ -191,20 +207,109 @@ impl DraftLedger {
             };
             match judge(&entry, conn, fs, liveness_check, own_session) {
                 Verdict::Settled => {}
-                Verdict::Deferred => kept.push(line),
-                Verdict::Handover(draft) => {
-                    settlement.named_drafts.push(draft);
+                Verdict::Deferred => {
+                    kept_hashes.push(entry.hash);
+                    kept.push(line);
+                }
+                Verdict::Handover { file_changed } => {
+                    let since = if file_changed {
+                        SincePublish::Changed {
+                            published: self.published_copy(&entry, &mut settlement.notices),
+                        }
+                    } else {
+                        SincePublish::Unchanged
+                    };
+                    settlement.named_drafts.push(NamedDraft {
+                        row: DocId(entry.row),
+                        path: PathBuf::from(&entry.path),
+                        since,
+                    });
+                    kept_hashes.push(entry.hash);
                     kept.push(line);
                 }
                 Verdict::Failed(reason) => {
                     settlement.notices.push(format!(
                         "a named draft may reappear as an Untitled draft: {reason}"
                     ));
+                    kept_hashes.push(entry.hash);
                     kept.push(line);
                 }
             }
         }
-        self.rewrite_with(&kept)
+        self.rewrite_with(&kept)?;
+        self.sweep_copies(&kept_hashes, &mut settlement.notices);
+        Ok(())
+    }
+
+    fn keep_copy(&self, hash: &str, published: &[u8]) -> Result<(), Error> {
+        std::fs::create_dir_all(&self.blobs)?;
+        self.sync_dir()?;
+        let copy = self.blobs.join(hash);
+        let mut part = copy.clone().into_os_string();
+        part.push(PART_SUFFIX);
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(LEDGER_MODE)
+            .open(&part)?;
+        file.write_all(published)?;
+        file.sync_all()?;
+        std::fs::rename(&part, &copy)?;
+        File::open(&self.blobs)?.sync_all()?;
+        Ok(())
+    }
+
+    fn published_copy(&self, entry: &Entry, notices: &mut Vec<String>) -> Option<Vec<u8>> {
+        let problem = match std::fs::read(self.blobs.join(&entry.hash)) {
+            Ok(bytes) if hash_bytes(&bytes) == entry.hash => return Some(bytes),
+            Ok(_) => "is damaged".to_string(),
+            Err(e) if e.kind() == ErrorKind::NotFound => "is missing".to_string(),
+            Err(e) => format!("could not be read ({e})"),
+        };
+        notices.push(format!(
+            "the copy rune saved to {} {problem}, so its draft opens as unsaved changes without a merge",
+            entry.path
+        ));
+        None
+    }
+
+    fn sweep_copies(&self, kept_hashes: &[String], notices: &mut Vec<String>) {
+        let entries = match std::fs::read_dir(&self.blobs) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == ErrorKind::NotFound => return,
+            Err(e) => {
+                notices.push(format!(
+                    "draft ledger: saved copies at {} could not be listed: {e}",
+                    self.blobs.display()
+                ));
+                return;
+            }
+        };
+        for entry in entries {
+            let path = match entry {
+                Ok(entry) => entry.path(),
+                Err(e) => {
+                    notices.push(format!(
+                        "draft ledger: a saved copy could not be listed: {e}"
+                    ));
+                    continue;
+                }
+            };
+            let kept = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| kept_hashes.iter().any(|hash| hash == name));
+            if kept {
+                continue;
+            }
+            if let Err(e) = std::fs::remove_file(&path) {
+                notices.push(format!(
+                    "draft ledger: a settled copy at {} could not be deleted: {e}",
+                    path.display()
+                ));
+            }
+        }
     }
 }
 
@@ -235,11 +340,9 @@ fn judge(
     match crate::scratch::forget_published(conn, liveness_check, own_session, &published) {
         Ok(PublishedRow::Settled) => Verdict::Settled,
         Ok(PublishedRow::ClaimedByLiveSession) => Verdict::Deferred,
-        Ok(PublishedRow::Differs) => Verdict::Handover(NamedDraft {
-            row: DocId(entry.row),
-            path: PathBuf::from(&entry.path),
+        Ok(PublishedRow::Differs) => Verdict::Handover {
             file_changed: matches!(published.on_disk, OnDisk::ChangedSince),
-        }),
+        },
         Err(e) => Verdict::Failed(format!("draft {} for {}: {e}", entry.row, entry.path)),
     }
 }

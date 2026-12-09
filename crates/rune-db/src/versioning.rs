@@ -131,6 +131,14 @@ fn delete_old_version_files(path: &Path, name: &str) {
             Err(e) => background_note(&format!("gc: failed to delete stale {name}{suffix}: {e}")),
         }
     }
+    match std::fs::remove_dir_all(sidecar_path(path, crate::draft_ledger::BLOBS_SUFFIX)) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => background_note(&format!(
+            "gc: failed to delete stale {name}{}: {e}",
+            crate::draft_ledger::BLOBS_SUFFIX
+        )),
+    }
 }
 
 /// SQLite's WAL/SHM sidecar naming: the suffix is appended to the FULL

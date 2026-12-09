@@ -29,6 +29,16 @@ fn ledger_text(run: &Launch) -> String {
     std::fs::read_to_string(ledger_path(run)).expect("read the ledger")
 }
 
+fn ledger_blobs(run: &Launch) -> Vec<PathBuf> {
+    let mut dir = ledger_path(run).into_os_string();
+    dir.push(".blobs");
+    match std::fs::read_dir(dir) {
+        Ok(entries) => entries.map(|e| e.expect("list a blob").path()).collect(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => panic!("list the ledger blobs: {e}"),
+    }
+}
+
 fn offers_the_words_as_a_draft(run: &mut Launch) -> bool {
     run.texts().iter().any(|text| text.contains(WORDS))
 }
@@ -83,6 +93,11 @@ fn a_draft_named_while_the_store_is_dead_does_not_return_as_untitled() {
     assert!(!offers_the_words_as_a_draft(&mut run));
     assert_eq!(mem.read(Path::new(FRESH)).unwrap(), WORDS.as_bytes());
     assert_eq!(ledger_text(&run), "", "a settled entry is cleared");
+    assert_eq!(
+        ledger_blobs(&run),
+        Vec::<PathBuf>::new(),
+        "a settled entry's copy is deleted"
+    );
 }
 
 #[test]
@@ -143,21 +158,20 @@ fn assert_handed_to_its_file(run: &mut Launch, text: &str) {
 }
 
 #[test]
-fn a_draft_whose_file_changed_after_naming_returns_as_that_file_s_unsaved_changes() {
+fn a_draft_unchanged_since_naming_takes_the_other_program_s_version() {
     let (_home, mem, mut run) = bare_draft_after_the_store_died("ledger-file-changed");
     name_it_fresh(&mut run, &mem);
 
     mem.save_atomic(Path::new(FRESH), b"rewritten elsewhere")
         .expect("another program rewrites the file");
     run.relaunch();
+    run.settle();
 
-    assert_handed_to_its_file(&mut run, WORDS);
-    assert!(run.message_log().contains(FILE_CHANGED_WARNING));
     assert_eq!(
-        mem.read(Path::new(FRESH)).unwrap(),
-        b"rewritten elsewhere",
-        "nothing is written until the user saves"
+        tab_at(&mut run, FRESH).map(|(text, _)| text),
+        Some("rewritten elsewhere".to_string())
     );
+    assert!(!untitled_texts(&mut run).iter().any(|t| t.contains(WORDS)));
 }
 
 #[test]
@@ -196,9 +210,18 @@ fn a_handed_over_draft_does_not_return_at_the_launch_after() {
 
     assert!(!offers_the_words_as_a_draft(&mut run));
     assert_eq!(ledger_text(&run), "", "a handed-over entry is cleared");
+    assert_eq!(
+        ledger_blobs(&run),
+        Vec::<PathBuf>::new(),
+        "a handed-over entry's copy is deleted"
+    );
 }
 
 fn append_to_the_newest_draft_row(run: &Launch, tail: &str) {
+    append_to_the_newest_draft_row_after(run, WORDS, tail);
+}
+
+fn append_to_the_newest_draft_row_after(run: &Launch, text: &str, tail: &str) {
     let mut conn =
         rune_db::open_raw_connection_at_path_for_test(&run.db_path()).expect("open db file");
     let tx = conn.transaction().expect("begin");
@@ -211,8 +234,8 @@ fn append_to_the_newest_draft_row(run: &Launch, tail: &str) {
         .expect("the draft row has history");
     let step = rune_core::undo::Step {
         edits: vec![rune_core::buffer::AppliedEdit {
-            start: WORDS.len(),
-            end: WORDS.len(),
+            start: text.len(),
+            end: text.len(),
             deleted: String::new(),
             insert: tail.to_string(),
         }],
@@ -308,4 +331,107 @@ fn a_ledger_rewrite_that_fails_keeps_every_entry() {
 
     assert_eq!(ledger_text(&run), before);
     assert!(run.message_log().contains("could not be settled"));
+}
+
+const BASE: &str = "one\ntwo\nthree\n";
+const THEIRS: &str = "ONE\ntwo\nthree\n";
+const SAVED_COPY_NOTICE: &str = "copy rune saved to /fresh.md";
+
+fn draft_and_file_both_changed_after_naming(label: &str) -> (ScratchHome, Arc<Mem>, Launch) {
+    draft_and_file_both_changed_after_naming_with(label, BASE, "four\n")
+}
+
+fn draft_and_file_both_changed_after_naming_with(
+    label: &str,
+    row_text_before: &str,
+    row_insert: &str,
+) -> (ScratchHome, Arc<Mem>, Launch) {
+    let home = ScratchHome::new(label);
+    let mem = Arc::new(Mem::new());
+    let mut run = Launch::bare_on(&home.0, mem.clone());
+    run.type_text(BASE);
+    run.kill_store();
+    run.name_draft("fresh");
+    assert_eq!(mem.read(Path::new(FRESH)).unwrap(), BASE.as_bytes());
+    append_to_the_newest_draft_row_after(&run, row_text_before, row_insert);
+    mem.save_atomic(Path::new(FRESH), THEIRS.as_bytes())
+        .expect("another program rewrites the file");
+    (home, mem, run)
+}
+
+#[test]
+fn a_draft_whose_file_changed_merges_with_the_other_program_s_change() {
+    let (_home, _mem, mut run) = draft_and_file_both_changed_after_naming("ledger-merge");
+    assert_eq!(ledger_blobs(&run).len(), 1, "the saved copy is kept");
+
+    run.relaunch();
+    run.settle();
+
+    assert_eq!(
+        tab_at(&mut run, FRESH),
+        Some((format!("{THEIRS}four\n"), true))
+    );
+}
+
+fn assert_falls_back_to_unsaved_changes(run: &mut Launch) {
+    run.relaunch();
+    run.settle();
+
+    assert_eq!(tab_at(run, FRESH), Some((format!("{BASE}four\n"), true)));
+    let log = run.message_log();
+    assert!(log.contains(FILE_CHANGED_WARNING), "{log}");
+    assert!(log.contains(SAVED_COPY_NOTICE), "{log}");
+}
+
+#[test]
+fn a_missing_saved_copy_falls_back_to_unsaved_changes() {
+    let (_home, _mem, mut run) = draft_and_file_both_changed_after_naming("ledger-copy-missing");
+    let blobs = ledger_blobs(&run);
+    assert_eq!(blobs.len(), 1);
+    for blob in blobs {
+        std::fs::remove_file(blob).expect("delete the saved copy");
+    }
+
+    assert_falls_back_to_unsaved_changes(&mut run);
+}
+
+#[test]
+fn a_damaged_saved_copy_falls_back_to_unsaved_changes() {
+    let (_home, _mem, mut run) = draft_and_file_both_changed_after_naming("ledger-copy-damaged");
+    let blobs = ledger_blobs(&run);
+    assert_eq!(blobs.len(), 1);
+    for blob in blobs {
+        std::fs::write(blob, "lizard").expect("damage the saved copy");
+    }
+
+    assert_falls_back_to_unsaved_changes(&mut run);
+}
+
+#[test]
+fn a_draft_and_its_file_editing_the_same_line_open_a_merge_that_keeps_both() {
+    let (_home, _mem, mut run) =
+        draft_and_file_both_changed_after_naming_with("ledger-conflict", "one", " more");
+
+    run.relaunch();
+    run.settle();
+
+    let app = run.app();
+    let rune_tui::merge::MergeState::Active { session, .. } = &app.merge else {
+        panic!("the merge is open");
+    };
+    let conflicts: Vec<_> = session
+        .conflicts
+        .iter()
+        .map(|block| (block.conflict.ours.as_str(), block.conflict.theirs.as_str()))
+        .collect();
+    assert_eq!(conflicts, [("one more\n", "ONE\n")]);
+    assert!(
+        session.theirs_text.contains("ONE\n"),
+        "the other program's words stay"
+    );
+    assert_eq!(
+        tab_at(&mut run, FRESH),
+        Some(("one more\ntwo\nthree\n".to_string(), true)),
+        "the draft's words stay"
+    );
 }

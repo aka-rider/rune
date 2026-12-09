@@ -80,8 +80,32 @@ pub(crate) fn handle_merge_prep_ack(
         return;
     }
 
-    let ancestor_text = ancestor.map(|(_rung, bytes)| codec::decode(bytes));
+    open_three_way(
+        app,
+        doc,
+        ThreeWay {
+            ancestor_obs: prep.sync.ancestor.as_ref().and_then(|v| v.obs),
+            ancestor_text: ancestor.map(|(_rung, bytes)| codec::decode(bytes)),
+            theirs_obs,
+            theirs_text,
+        },
+    );
+}
 
+pub(crate) struct ThreeWay {
+    pub(crate) ancestor_obs: Option<ObsId>,
+    pub(crate) ancestor_text: Option<String>,
+    pub(crate) theirs_obs: ObsId,
+    pub(crate) theirs_text: String,
+}
+
+pub(crate) fn open_three_way(app: &mut App, doc: DocumentId, three_way: ThreeWay) {
+    let ThreeWay {
+        ancestor_obs,
+        ancestor_text,
+        theirs_obs,
+        theirs_text,
+    } = three_way;
     let Some(active) = app.doc(doc) else {
         app.merge = MergeState::Inactive;
         return;
@@ -160,14 +184,7 @@ pub(crate) fn handle_merge_prep_ack(
         .iter()
         .position(|p| !p.block.resolution.is_resolved())
         .unwrap_or(0);
-    super::persist::enqueue_merge_open(
-        app,
-        doc,
-        prep.sync.ancestor.as_ref().and_then(|v| v.obs),
-        theirs_obs,
-        &buffer_text,
-        &pairs,
-    );
+    super::persist::enqueue_merge_open(app, doc, ancestor_obs, theirs_obs, &buffer_text, &pairs);
     crate::diff_view::install_text(app, doc, pane_theirs_text, "disk".to_string());
     app.merge = MergeState::Active {
         doc,

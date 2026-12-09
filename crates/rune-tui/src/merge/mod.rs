@@ -6,7 +6,7 @@ pub mod session;
 pub mod state;
 pub(crate) mod verbs;
 
-pub(crate) use landing::handle_merge_prep_ack;
+pub(crate) use landing::{ThreeWay, handle_merge_prep_ack, open_three_way};
 pub(crate) use persist::resume_from_store;
 pub use session::{Block, BlockOrigin, Conflict, ConflictBlock, MergeSession, Resolution};
 pub use state::{MergeIntent, MergeState};
