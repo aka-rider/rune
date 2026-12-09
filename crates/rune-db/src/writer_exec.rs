@@ -402,23 +402,13 @@ pub(crate) fn set_ui_setting(
     Ok(OpOutcome::None)
 }
 
-pub(crate) fn append_ui_setting(
-    conn: &mut Connection,
-    key: &str,
-    value: &str,
-) -> Result<OpOutcome, Error> {
-    retry::with_retry(conn, |tx| crate::ui_settings::append(tx, key, value))?;
+pub(crate) fn append_exit_report(conn: &mut Connection, text: &str) -> Result<OpOutcome, Error> {
+    retry::with_retry(conn, |tx| crate::exit_reports::append(tx, text))?;
     Ok(OpOutcome::None)
 }
 
-pub(crate) fn consume_ui_setting_prefix(
-    conn: &mut Connection,
-    key: &str,
-    shown: &str,
-) -> Result<OpOutcome, Error> {
-    retry::with_retry(conn, |tx| {
-        crate::ui_settings::consume_prefix(tx, key, shown)
-    })?;
+pub(crate) fn delete_exit_reports(conn: &mut Connection, ids: &[i64]) -> Result<OpOutcome, Error> {
+    retry::with_retry(conn, |tx| crate::exit_reports::delete(tx, ids))?;
     Ok(OpOutcome::None)
 }
 

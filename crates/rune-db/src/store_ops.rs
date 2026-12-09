@@ -104,18 +104,14 @@ impl Store {
         })
     }
 
-    pub fn append_ui_setting(&self, key: &str, value: &str) -> Result<u64, Error> {
-        self.enqueue(OpKind::AppendUiSetting {
-            key: key.to_string(),
-            value: value.to_string(),
+    pub fn append_exit_report(&self, text: &str) -> Result<u64, Error> {
+        self.enqueue(OpKind::AppendExitReport {
+            text: text.to_string(),
         })
     }
 
-    pub fn consume_ui_setting_prefix(&self, key: &str, shown: &str) -> Result<u64, Error> {
-        self.enqueue(OpKind::ConsumeUiSettingPrefix {
-            key: key.to_string(),
-            shown: shown.to_string(),
-        })
+    pub fn delete_exit_reports(&self, ids: &[i64]) -> Result<u64, Error> {
+        self.enqueue(OpKind::DeleteExitReports { ids: ids.to_vec() })
     }
 
     pub fn touch_replace_text(&self, text: &str) -> Result<u64, Error> {

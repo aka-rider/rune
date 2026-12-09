@@ -169,7 +169,8 @@ fn run_opener(program: &str, url: &str) -> Option<Msg> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status() {
+        .status()
+    {
         Ok(status) if status.success() => None,
         Ok(status) => warn(format!("{program} exited with status {status}")),
         Err(e) => warn(format!("could not open {url} with {program}: {e}")),

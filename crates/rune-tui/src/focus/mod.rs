@@ -138,7 +138,10 @@ impl App {
         if self.overlay_owns_focus() {
             crate::messages::warn(
                 self,
-                format!("close the overlay first — {}", crate::binding::ESCAPE_LABEL),
+                format!(
+                    "close the overlay first — {}",
+                    crate::binding::ESCAPE.label()
+                ),
             );
             return;
         }

@@ -123,6 +123,14 @@ fn quit_with_parked(app: &mut App, parked: Vec<Msg>) -> Vec<String> {
     settle_exit(app, rx, &tx, &PublishThreads::default(), posts, &mut |_| {})
 }
 
+fn assert_reported_but_not_kept(errors: &[String], line: &str) {
+    assert!(
+        matches!(errors, [first, kept] if first == line
+            && kept.contains("could not be kept for the next launch")),
+        "a store-less exit must report the line and say it is not kept: {errors:?}"
+    );
+}
+
 fn store_failure(error: &str) -> Msg {
     Msg::Db(rune_db::DbEvent::Err {
         id: u64::MAX,
@@ -232,7 +240,7 @@ fn a_save_that_can_never_finish_is_reported_not_waited_on_forever() {
     let errors = quit_with_parked(&mut app, Vec::new());
 
     assert!(
-        matches!(errors.as_slice(), [only] if only.ends_with("the save did not finish before quit")),
+        matches!(errors.as_slice(), [only, _kept] if only.ends_with("the save did not finish before quit")),
         "{errors:?}"
     );
 }
@@ -265,7 +273,7 @@ fn a_late_save_failure_is_reported_at_exit() {
         }],
     );
 
-    assert_eq!(errors, ["save failed: disk full"]);
+    assert_reported_but_not_kept(&errors, "save failed: disk full");
 }
 
 #[test]
@@ -274,7 +282,7 @@ fn a_store_failure_that_lands_during_shutdown_is_reported_not_discarded() {
 
     let errors = quit_with_parked(&mut app, vec![store_failure("disk full")]);
 
-    assert_eq!(errors, ["recovery disabled: disk full"]);
+    assert_reported_but_not_kept(&errors, "recovery disabled: disk full");
 }
 
 #[test]
@@ -284,7 +292,7 @@ fn a_failure_repeating_an_already_seen_error_is_still_reported_at_exit() {
 
     let errors = quit_with_parked(&mut app, vec![store_failure("disk full")]);
 
-    assert_eq!(errors, ["recovery disabled: disk full"]);
+    assert_reported_but_not_kept(&errors, "recovery disabled: disk full");
 }
 
 #[test]

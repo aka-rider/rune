@@ -182,7 +182,7 @@ pub enum Msg {
         result: RecentsResult,
     },
     HistoryScopeLoaded(Result<Option<String>, CmdError>),
-    ExitReportLoaded(Result<Option<String>, CmdError>),
+    ExitReportLoaded(Result<Vec<rune_db::ExitReport>, CmdError>),
     FileSearchScanned {
         generation: crate::generation::FileSearchGen,
         result: Result<crate::filesearch::walk::ScanResult, String>,
@@ -233,8 +233,8 @@ use run_loop::{apply, spawn_cmd, spawn_input_reader};
 
 mod io_cmd;
 pub use io_cmd::{
-    load_dir_cmd, load_replace_history_cmd, load_search_history_cmd, load_ui_setting_cmd,
-    read_file_cmd,
+    load_dir_cmd, load_exit_reports_cmd, load_replace_history_cmd, load_search_history_cmd,
+    load_ui_setting_cmd, read_file_cmd,
 };
 
 mod preview_cmd;

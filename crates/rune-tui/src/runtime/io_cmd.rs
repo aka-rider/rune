@@ -99,6 +99,22 @@ pub fn load_ui_setting_cmd(
     })
 }
 
+pub fn load_exit_reports_cmd(
+    reader: rune_db::ReaderQuery,
+    reply: fn(Result<Vec<rune_db::ExitReport>, CmdError>) -> Msg,
+) -> Cmd {
+    Cmd::search_history(move || {
+        let result = reader
+            .query(rune_db::ReaderRequestKind::ExitReports)
+            .map_err(CmdError::from)
+            .and_then(|reply| match reply {
+                rune_db::ReaderReply::ExitReports(reports) => Ok(reports),
+                _ => Err(CmdError::Refused("unexpected reader reply".to_string())),
+            });
+        Some(reply(result))
+    })
+}
+
 fn search_entries(reply: rune_db::ReaderReply) -> Result<Vec<String>, CmdError> {
     match reply {
         rune_db::ReaderReply::RecentSearches(entries)

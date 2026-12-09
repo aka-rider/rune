@@ -45,6 +45,7 @@ mod doc_kind;
 mod doc_search_history;
 mod document;
 mod error;
+mod exit_reports;
 mod failure;
 mod gc;
 mod history;
@@ -104,6 +105,7 @@ pub use conn::{
     open_recovery_store_at_path_for_test, open_recovery_store_in_memory_for_test,
 };
 pub use error::Error;
+pub use exit_reports::ExitReport;
 pub use failure::{DbFailure, FailureKind};
 pub use history::{HistoryLoss, Lineage, LineageStep};
 pub use ids::{BindingToken, BlobHash, DocId, ObsId, Seq, SessionId};

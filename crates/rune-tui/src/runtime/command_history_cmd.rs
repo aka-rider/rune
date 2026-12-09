@@ -25,7 +25,8 @@ fn load(reader: &rune_db::ReaderQuery) -> Result<Vec<String>, CmdError> {
         | rune_db::ReaderReply::RecentReplacements(_)
         | rune_db::ReaderReply::RecentDocuments(_)
         | rune_db::ReaderReply::RecentDocSearches(_)
-        | rune_db::ReaderReply::UiSetting(_) => {
+        | rune_db::ReaderReply::UiSetting(_)
+        | rune_db::ReaderReply::ExitReports(_) => {
             Err(CmdError::Refused("unexpected reader reply".to_string()))
         }
     }

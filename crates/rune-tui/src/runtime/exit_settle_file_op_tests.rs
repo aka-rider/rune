@@ -120,7 +120,7 @@ fn a_store_less_rename_that_fails_during_quit_is_reported() {
     let errors = session.quit(|mem| mem.remove(Path::new("/old.md")).expect("remove old.md"));
 
     assert!(
-        matches!(errors.as_slice(), [only] if only.starts_with("could not rename old.md")),
+        matches!(errors.as_slice(), [only, _kept] if only.starts_with("could not rename old.md")),
         "{errors:?}"
     );
 }
@@ -146,7 +146,7 @@ fn a_trash_that_fails_during_quit_is_reported() {
     let errors = session.quit(|mem| mem.remove(Path::new("/doc.md")).expect("remove doc.md"));
 
     assert!(
-        matches!(errors.as_slice(), [only] if only.starts_with("trash failed")),
+        matches!(errors.as_slice(), [only, _kept] if only.starts_with("trash failed")),
         "{errors:?}"
     );
 }

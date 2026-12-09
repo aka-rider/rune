@@ -1,14 +1,15 @@
-use crate::binding::ESCAPE_LABEL;
+use crate::binding::ESCAPE;
 use crate::diff_view::keys::{DiffCommand, label_for as verb_key};
 use crate::global::{GlobalCommand, label_for as global_key};
 
 pub(crate) fn verb_hint() -> String {
     format!(
-        "{} take disk · {} keep yours · {}/{} next/prev · {ESCAPE_LABEL} close",
+        "{} take disk · {} keep yours · {}/{} next/prev · {} close",
         verb_key(DiffCommand::TakeTheirs),
         verb_key(DiffCommand::TakeOurs),
         verb_key(DiffCommand::NextHunk),
         verb_key(DiffCommand::PrevHunk),
+        ESCAPE.label(),
     )
 }
 
@@ -21,8 +22,9 @@ pub(crate) fn finish_first_refusal() -> String {
 
 pub(crate) fn gate_open_status() -> String {
     format!(
-        "all conflicts resolved — {} or {ESCAPE_LABEL} completes the merge",
-        global_key(GlobalCommand::Merge)
+        "all conflicts resolved — {} or {} completes the merge",
+        global_key(GlobalCommand::Merge),
+        ESCAPE.label()
     )
 }
 
@@ -93,6 +95,12 @@ mod tests {
         }
     }
 
+    #[test]
+    fn merge_messages_spell_escape_the_way_the_guard_does() {
+        let escape = crate::guard::GUARD_CANCEL.key.label();
+        assert!(verb_hint().contains(&format!("{escape} close")));
+        assert!(gate_open_status().contains(&format!("or {escape} completes")));
+    }
     #[test]
     fn keep_yours_messages_name_the_take_ours_chord_from_the_table() {
         let ours = verb_key(DiffCommand::TakeOurs);

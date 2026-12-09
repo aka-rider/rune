@@ -122,6 +122,11 @@ CREATE TABLE IF NOT EXISTS ui_settings (
 	key   TEXT PRIMARY KEY,
 	value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS exit_reports (
+	id   INTEGER PRIMARY KEY AUTOINCREMENT,
+	text TEXT NOT NULL
+);
 "#;
 
 pub fn apply(conn: &mut Connection) -> Result<(), Error> {

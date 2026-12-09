@@ -20,10 +20,7 @@ pub enum CmdKind {
 
 impl CmdKind {
     pub(crate) fn must_finish_before_exit(self) -> bool {
-        matches!(
-            self,
-            CmdKind::Save | CmdKind::Rename | CmdKind::Trash
-        )
+        matches!(self, CmdKind::Save | CmdKind::Rename | CmdKind::Trash)
     }
 }
 

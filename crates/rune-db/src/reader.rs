@@ -17,6 +17,7 @@ pub enum ReaderRequestKind {
     RecentReplacements { limit: u32 },
     RecentDocSearches { doc_id: DocId, limit: u32 },
     UiSetting { key: String },
+    ExitReports,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +30,7 @@ pub enum ReaderReply {
     RecentReplacements(Vec<String>),
     RecentDocSearches(Vec<String>),
     UiSetting(Option<String>),
+    ExitReports(Vec<crate::ExitReport>),
 }
 
 struct Request {
@@ -136,6 +138,9 @@ fn execute(conn: &Connection, kind: ReaderRequestKind) -> Result<ReaderReply, Er
         }
         ReaderRequestKind::UiSetting { key } => {
             crate::ui_settings::get(conn, &key).map(ReaderReply::UiSetting)
+        }
+        ReaderRequestKind::ExitReports => {
+            crate::exit_reports::list(conn).map(ReaderReply::ExitReports)
         }
     }
 }

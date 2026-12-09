@@ -1,13 +1,11 @@
 //! The exit report survives the terminal: after a hangup stderr is gone, so the
 //! lines that say what was not saved or recovered ride in the recovery store
-//! and the next launch shows them. Each exit appends to the unseen report and a
-//! launch clears only the text it showed, so no report is lost unseen.
+//! and the next launch shows them. Each exit stores its own entry and a launch
+//! deletes only the entries it showed, so no report is lost unseen.
 
 use crate::app::App;
 use crate::messages;
 use crate::runtime::{CmdError, Effects};
-
-const SETTING_KEY: &str = "exit_report";
 
 /// Queues `lines` in the store ahead of its shutdown. Returns the line to add to
 /// the exit report when the lines cannot be kept for the next launch.
@@ -20,44 +18,44 @@ pub(crate) fn persist(app: &App, lines: &[String]) -> Option<String> {
             "the exit report could not be kept for the next launch: {why}"
         ))
     };
-    let db = app.db.as_ref()?;
+    let Some(db) = app.db.as_ref() else {
+        return cannot_keep(&"there is no recovery store");
+    };
     if db.degraded {
         return cannot_keep(&"the recovery store is degraded");
     }
-    let mut report = lines.join("\n");
-    report.push('\n');
     db.store
-        .append_ui_setting(SETTING_KEY, &report)
+        .append_exit_report(&lines.join("\n"))
         .err()
         .and_then(|e| cannot_keep(&e))
 }
 
 pub(crate) fn load_cmd(app: &App, effects: &mut Effects) {
     if let Some(db) = app.db.as_ref() {
-        effects.cmds.push(crate::runtime::load_ui_setting_cmd(
+        effects.cmds.push(crate::runtime::load_exit_reports_cmd(
             db.store.reader_query(),
-            SETTING_KEY,
             crate::runtime::Msg::ExitReportLoaded,
         ));
     }
 }
 
-pub(crate) fn handle_loaded(app: &mut App, result: Result<Option<String>, CmdError>) {
-    let stored = match result {
-        Ok(Some(stored)) if !stored.is_empty() => stored,
+pub(crate) fn handle_loaded(app: &mut App, result: Result<Vec<rune_db::ExitReport>, CmdError>) {
+    let reports = match result {
+        Ok(reports) if !reports.is_empty() => reports,
         Ok(_) => return,
         Err(e) => {
             messages::error(app, format!("the last exit report could not be read: {e}"));
             return;
         }
     };
-    for line in stored.lines() {
+    for line in reports.iter().flat_map(|report| report.text.lines()) {
         messages::error(app, format!("last exit: {line}"));
     }
     let Some(db) = app.db.as_ref() else {
         return;
     };
-    if let Err(e) = db.store.consume_ui_setting_prefix(SETTING_KEY, &stored) {
+    let shown: Vec<i64> = reports.iter().map(|report| report.id).collect();
+    if let Err(e) = db.store.delete_exit_reports(&shown) {
         messages::error(
             app,
             format!("the last exit report could not be cleared: {e}"),
@@ -151,7 +149,7 @@ mod tests {
         assert!(messages::problems(&app).is_empty());
     }
 
-    fn load_result(app: &App) -> Result<Option<String>, CmdError> {
+    fn load_result(app: &App) -> Result<Vec<rune_db::ExitReport>, CmdError> {
         let mut effects = Effects::default();
         load_cmd(app, &mut effects);
         let cmd = effects.cmds.into_iter().next().expect("load cmd");
@@ -198,6 +196,37 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_launch_clears_only_what_it_showed_when_another_exit_wrote_the_same_text() {
+        let (store, bridge) = open_store();
+        let mut app = launch_on(store, &bridge);
+        let same = vec!["a.md: the save did not finish before quit".to_string()];
+        assert_eq!(persist(&app, &same), None);
+        await_write(&bridge);
+        let loaded = load_result(&app);
+
+        assert_eq!(persist(&app, &same), None);
+        await_write(&bridge);
+        handle_loaded(&mut app, loaded);
+        await_write(&bridge);
+        let before = messages::posts(&app);
+        read_back(&mut app);
+
+        assert_eq!(
+            messages::posts(&app),
+            before + 1,
+            "the second exit's identical line is still unseen"
+        );
+    }
+
+    #[test]
+    fn no_store_says_the_report_cannot_be_kept() {
+        let app = App::new(Buffer::new(""), None, Arc::new(Mem::new()), None);
+
+        let said = persist(&app, &["lost".to_string()]).expect("a line for the exit report");
+
+        assert!(said.contains("no recovery store"), "{said}");
+    }
     #[test]
     fn a_degraded_store_says_the_report_cannot_be_kept() {
         let (store, bridge) = open_store();
