@@ -65,6 +65,13 @@ pub struct Document {
     graphics: crate::graphics::Graphics,
     pub last_sync: Option<rune_db::SyncKind>,
     pub nlink: Option<i64>,
+    pub(crate) awaiting_row: Option<RowWait>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RowWait {
+    pub(crate) holder: DocumentId,
+    pub(crate) row: i64,
 }
 
 impl Document {
@@ -149,6 +156,7 @@ impl Document {
             graphics: crate::graphics::Graphics::None,
             last_sync: None,
             nlink: None,
+            awaiting_row: None,
             pinned: false,
         }
     }

@@ -75,7 +75,7 @@ fn file_store_app(mem: &Arc<Mem>, db_path: &Path, content: &str) -> (App, Arc<Db
         PublishMode::OverwriteExisting,
         Seq(0),
     ));
-    app.install_or_join_file_binding(load.doc_id.0, load.saved_obs);
+    app.install_file_binding(load.doc_id.0, load.saved_obs);
     app.active_doc_mut().viewport.set_size(80, 23);
     app.sync_view();
     (app, bridge)

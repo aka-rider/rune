@@ -27,9 +27,9 @@ pub struct DocDb {
     pub(crate) diverged: bool,
     /// What THIS binding believes the row's actual content is, right now —
     /// seeded from the row's true content at bind time, advanced by every
-    /// edit this binding sends. Compared against the shared
-    /// `FileBinding::shared_content` to detect drift a SIBLING binding (or
-    /// an external reload this binding never saw) introduced.
+    /// edit this binding sends. A rebind that keeps the token compares it
+    /// against the row's content to detect an external reload this binding
+    /// never saw.
     pub(crate) synced_content: String,
     pub(crate) pending_rebase: Option<rune_core::undo::Step>,
     pub(crate) journal: JournalSync,
@@ -115,10 +115,9 @@ pub struct FileBinding {
     pub baseline_epoch: u32,
     pub pending_probe: bool,
     /// The row's actual current content, as best known from every bind and
-    /// every successful append any binding on this `db_id` has sent — the
-    /// chokepoint `db_enqueue::resolve_drift` compares a binding's own
-    /// `DocDb::synced_content` against to detect a sibling's (or an earlier
-    /// reload's) drift. Empty until the first bind or edit populates it.
+    /// every append its one binding has sent — what `db_enqueue::resolve_drift`
+    /// re-targets a diverged binding's edits onto. Empty until the first bind
+    /// or edit populates it.
     pub(crate) shared_content: String,
 }
 

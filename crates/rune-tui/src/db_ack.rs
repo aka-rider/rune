@@ -30,13 +30,10 @@ pub fn handle_load_ack(
         );
         return;
     }
-    let reunion = reunite::reunite_external_rename(app, id, &load_result, issue.purpose, effects);
-    let shared_row = load_result.doc_id.0;
-    match reunion {
+    match reunite::reunite_external_rename(app, id, &load_result, issue.purpose, effects) {
         reunite::Reunion::Followed => return,
         reunite::Reunion::KeptBoth { prior } => {
-            adopt_load(app, id, load_result, Some(issue.issued_version));
-            reunite::give_own_row(app, prior, shared_row);
+            reunite::await_row(app, id, prior, load_result.doc_id.0);
             return;
         }
         reunite::Reunion::Apart => {}
@@ -66,6 +63,9 @@ fn rebaseline_load(
     let Some(expect_obs) = baseline_of(app, id, load_result) else {
         return;
     };
+    let Some(claim) = claim_row(app, id, load_result.doc_id.0) else {
+        return;
+    };
     let loaded_row = load_result.doc_id.0;
     let writer_kept_numbering = expect_row == Some(loaded_row);
     let still_bound_there = app.doc_db_id(id) == Some(loaded_row);
@@ -84,7 +84,7 @@ fn rebaseline_load(
     } else {
         BindMode::Restarted
     };
-    let pending = install_doc_db(app, id, load_result, mode);
+    let pending = install_doc_db(app, id, claim, load_result, mode);
     crate::db_enqueue::replay_pending(app, id, pending);
 }
 
@@ -99,6 +99,9 @@ pub fn adopt_load(
     issued_version: Option<u64>,
 ) {
     let Some(expect_obs) = baseline_of(app, id, &load_result) else {
+        return;
+    };
+    let Some(claim) = claim_row(app, id, load_result.doc_id.0) else {
         return;
     };
 
@@ -163,8 +166,8 @@ pub fn adopt_load(
         }
     }
     history::report_history(app, id, &load_result, restored.declined);
-    app.install_or_join_file_binding(load_result.doc_id.0, Some(expect_obs));
-    let pending = install_doc_db(app, id, &load_result, restored.mode);
+    app.install_file_binding(load_result.doc_id.0, Some(expect_obs));
+    let pending = install_doc_db(app, id, claim, &load_result, restored.mode);
     crate::db_enqueue::replay_pending(app, id, pending);
     let Some(doc) = app.doc_mut(id) else { return };
     doc.last_sync = Some(load_result.sync.kind);
@@ -182,12 +185,12 @@ pub fn adopt_load(
 }
 
 fn doc_db_for(
-    row_id: i64,
+    claim: RowClaim,
     publish: PublishMode,
     history: &rune_db::Lineage,
     mode: BindMode,
 ) -> DocDb {
-    let mut doc_db = DocDb::new(row_id, publish, history.position_seq());
+    let mut doc_db = DocDb::new(claim.row, publish, history.position_seq());
     if matches!(mode, BindMode::Seeded { .. }) {
         doc_db.token_origin = rune_db::TokenOrigin::from_lineage(history);
     }
@@ -197,11 +200,12 @@ fn doc_db_for(
 fn install_doc_db(
     app: &mut App,
     id: DocumentId,
+    claim: RowClaim,
     load_result: &LoadResult,
     mode: BindMode,
 ) -> Vec<PendingStep> {
     let doc_db = doc_db_for(
-        load_result.doc_id.0,
+        claim,
         PublishMode::OverwriteExisting,
         &load_result.history,
         mode,
@@ -232,6 +236,23 @@ impl BindMode {
             BindMode::Restarted | BindMode::Preserved => TokenNumbering::FromBridge,
         }
     }
+}
+
+#[derive(Clone, Copy)]
+struct RowClaim {
+    row: i64,
+}
+
+fn claim_row(app: &mut App, id: DocumentId, row: i64) -> Option<RowClaim> {
+    if app.row_held_by_another(row, id) {
+        detach_unrecoverable(
+            app,
+            id,
+            "internal error: its recovery row is already held by another tab",
+        );
+        return None;
+    }
+    Some(RowClaim { row })
 }
 
 struct PriorBinding {
@@ -295,7 +316,7 @@ fn replace_binding(
                     doc_db.token = prior.token;
                     doc_db.token_origin = prior.token_origin;
                     doc_db.undo = prior.undo;
-                    doc_db.diverged = prior.diverged;
+                    doc_db.diverged = prior.diverged || prior.synced_content != row_content;
                     doc_db.journal = prior.journal;
                     doc_db.synced_content = prior.synced_content;
                 }
@@ -399,71 +420,6 @@ pub fn resolve_append_ack(app: &mut App, id: DocumentId, seq: rune_db::Seq) {
     }
 }
 
-pub fn handle_create_scratch_ack(
-    app: &mut App,
-    id: DocumentId,
-    row_id: i64,
-    scratch_name: Option<&std::path::Path>,
-) {
-    let Some(doc) = app.doc(id) else {
-        crate::db_enqueue::forget_scratch(app, id, crate::db::DraftRow::just_created(row_id));
-        return;
-    };
-    if doc.path() == scratch_name {
-        bind_scratch_doc(app, id, row_id);
-        return;
-    }
-    let shown = doc.file_name().to_string();
-    crate::db_enqueue::forget_scratch(app, id, crate::db::DraftRow::just_created(row_id));
-    messages::error(
-        app,
-        format!("internal error: a recovery row arrived for {shown} after it already had a file"),
-    );
-}
-
-pub fn bind_scratch_doc(app: &mut App, id: DocumentId, row_id: i64) {
-    bind_scratch_row(
-        app,
-        id,
-        row_id,
-        &rune_db::Lineage::default(),
-        "",
-        BindMode::Restarted,
-        None,
-    );
-}
-
-fn bind_scratch_row(
-    app: &mut App,
-    id: DocumentId,
-    row_id: i64,
-    history: &rune_db::Lineage,
-    row_content: &str,
-    mode: BindMode,
-    stored_wrap: Option<rune_db::WordWrap>,
-) {
-    if app.doc(id).is_none() {
-        return;
-    }
-    let doc_db = doc_db_for(row_id, PublishMode::CreateOnly, history, mode);
-    let pending = bind_document_row(app, id, doc_db, row_content, mode, stored_wrap);
-    crate::db_enqueue::flush_pending_rebase(app, id);
-    app.install_or_join_file_binding(row_id, None);
-    crate::db_enqueue::replay_pending(app, id, pending);
-}
-
-pub fn adopt_scratch_doc(
-    app: &mut App,
-    id: DocumentId,
-    row_id: i64,
-    recovery: &rune_db::ScratchRecovery,
-) {
-    history::adopt_scratch(app, id, row_id, recovery);
-}
-
-pub fn adopt_unbound_scratch(app: &mut App, id: DocumentId, recovery: &rune_db::ScratchRecovery) {
-    history::adopt_unbound_scratch(app, id, recovery);
-}
 
 #[cfg(test)]
 #[path = "db_ack_history_tests.rs"]
@@ -480,5 +436,16 @@ mod tests;
 #[path = "db_ack_rebind_tests.rs"]
 mod rebind_tests;
 
+#[path = "db_ack_scratch.rs"]
+mod scratch;
+pub use scratch::{
+    adopt_scratch_doc, adopt_unbound_scratch, bind_scratch_doc, handle_create_scratch_ack,
+};
+
 #[path = "db_ack_reunite.rs"]
 mod reunite;
+pub(crate) use reunite::settle_row_waits;
+
+#[cfg(test)]
+#[path = "db_ack_row_handoff_tests.rs"]
+mod row_handoff_tests;

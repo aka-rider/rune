@@ -97,7 +97,7 @@ fn a_fatal_teardown_with_two_documents_in_flight_leaves_both_clean_and_unreporte
         doc.viewport
             .set_size(rename_common::WIDTH, rename_common::HEIGHT - 1);
     }
-    app.install_or_join_file_binding(db_id_b.doc_id.0, db_id_b.saved_obs);
+    app.install_file_binding(db_id_b.doc_id.0, db_id_b.saved_obs);
 
     // Dirty and save BOTH documents, each up through a physically-committed
     // write whose `MaterializeRecord` ack has not landed yet.

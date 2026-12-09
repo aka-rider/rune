@@ -77,7 +77,7 @@ fn unsaved_named_app_with_file_store(mem: &Arc<Mem>, db_path: &Path) -> (App, Ar
         PublishMode::CreateOnly,
         rune_db::Seq(0),
     ));
-    app.install_or_join_file_binding(row_id, None);
+    app.install_file_binding(row_id, None);
     app.active_doc_mut().viewport.set_size(80, 23);
     app.sync_view();
     type_text(&mut app, UNPUBLISHED_BODY);

@@ -230,6 +230,7 @@ pub(crate) fn after_update(
         crate::db_enqueue::heal_journals_for_exit(app);
     }
     crate::find::project_replace::settle(app, effects);
+    crate::db_ack::settle_row_waits(app);
     crate::rename_create::settle_awaiting_bind(app, effects);
     crate::find::scope::reconcile_history(app, effects);
     let content_changed =

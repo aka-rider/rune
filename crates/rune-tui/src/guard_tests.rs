@@ -35,7 +35,7 @@ fn store_bound_app(degraded: bool) -> App {
     );
     let id = app.active;
     app.doc_mut(id).unwrap().replica = Replica::Bound(doc_db);
-    app.install_or_join_file_binding(1, None);
+    app.install_file_binding(1, None);
     app
 }
 

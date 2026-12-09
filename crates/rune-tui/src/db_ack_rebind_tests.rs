@@ -45,7 +45,7 @@ fn rebaseline_load_advances_expect_obs() {
         PublishMode::OverwriteExisting,
         rune_db::Seq(0),
     ));
-    app.install_or_join_file_binding(load.doc_id.0, load.saved_obs);
+    app.install_file_binding(load.doc_id.0, load.saved_obs);
 
     // Simulates the state a lost materialize-record ack leaves behind
     // directly — reproducing the transient writer-queue failure for real
@@ -106,7 +106,7 @@ fn rebaseline_load_advances_expect_obs() {
     );
 }
 
-fn app_bound_at_old_md(content: &str) -> (App, DocumentId, Arc<dyn Vfs + Send + Sync>) {
+pub(super) fn app_bound_at_old_md(content: &str) -> (App, DocumentId, Arc<dyn Vfs + Send + Sync>) {
     let mem = Mem::new();
     mem.save_atomic(Path::new("/old.md"), content.as_bytes())
         .expect("seed old.md");
@@ -166,7 +166,7 @@ fn next_load_event(app: &App) -> DbEvent {
     evt
 }
 
-fn pump_next_load_ack(app: &mut App) {
+pub(super) fn pump_next_load_ack(app: &mut App) {
     let evt = next_load_event(app);
     crate::app::update(
         app,
@@ -271,7 +271,7 @@ fn a_dirty_tab_at_the_old_name_keeps_both_tabs_and_warns() {
     assert_ne!(row_a, row_b, "no two tabs ever share one recovery row");
 }
 
-fn drain_db_ops(app: &mut App) {
+pub(super) fn drain_db_ops(app: &mut App) {
     while let Some(&op_id) = app.db_ops.keys().min() {
         let evt = app
             .db
@@ -363,6 +363,7 @@ fn a_fresh_tab_whose_rename_awaits_its_load_is_never_retired_by_an_external_rena
         "got {:?}",
         messages::log_text(&app)
     );
+    pump_next_load_ack(&mut app);
     assert!(
         matches!(app.rename, crate::rename::RenameState::Committing { doc, .. } if doc == b),
         "the awaited rename proceeds once the load lands, got {:?}",

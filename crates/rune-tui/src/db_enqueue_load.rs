@@ -135,14 +135,12 @@ fn probe_not_scheduled(root: Option<&Path>, paths: &[PathBuf]) -> String {
     )
 }
 
-// Deferred instead of enqueued while any document bound to the same
-// `db_id` has a save in flight: a save from one tab invalidates the disk
-// for every tab open on that file, so a probe issued now would only read
-// the pre-save world and get dropped by the epoch check its ack lands into
-// anyway. `FileBinding::pending_probe` records the request instead; the
-// materialize-ack handler re-calls this function for every bound document
-// once any of their saves resolves, so each ends up reading the disk fact
-// fresh from the post-save world, exactly once.
+// Deferred instead of enqueued while the document has a save in flight: a
+// probe issued now would only read the pre-save world and get dropped by
+// the epoch check its ack lands into anyway. `FileBinding::pending_probe`
+// records the request instead; the materialize-ack handler re-calls this
+// function once the save resolves, so the probe reads the disk fact fresh
+// from the post-save world, exactly once.
 fn enqueue_probe(app: &mut App, id: DocumentId) -> Result<(), Unschedulable> {
     if app.store().is_err() {
         return Ok(());
@@ -156,7 +154,7 @@ fn enqueue_probe(app: &mut App, id: DocumentId) -> Result<(), Unschedulable> {
     let Some(path) = doc.path().map(Path::to_path_buf) else {
         return Ok(());
     };
-    if app.any_save_in_flight_for(db_id) {
+    if doc.save_in_flight() {
         let Some(binding) = app.file_binding_mut(db_id) else {
             return Err(Unschedulable(path));
         };
@@ -398,7 +396,7 @@ mod tests {
         let mut app = app_at_doc_md(Arc::new(Mem::new()));
         let id = app.active;
         bind_with_save_in_flight(&mut app, id, 1);
-        app.install_or_join_file_binding(1, None);
+        app.install_file_binding(1, None);
 
         probe(&mut app, id);
 

@@ -9,7 +9,6 @@ use rune_db::{HistoryLoss, Lineage, LoadResult, ScratchRecovery};
 pub(super) enum Declined {
     EditedWhileLoading,
     FileChangedWhileLoading,
-    OpenInAnotherTab,
 }
 
 impl Declined {
@@ -20,9 +19,6 @@ impl Declined {
             }
             Declined::FileChangedWhileLoading => {
                 "earlier undo history unavailable \u{2014} the file changed while loading"
-            }
-            Declined::OpenInAnotherTab => {
-                "earlier undo history unavailable \u{2014} this file is already open in another tab"
             }
         }
     }
@@ -46,9 +42,6 @@ fn seeding_verdict(
     }
     if doc.buffer().content() != load_result.disk_content {
         return Err(Declined::FileChangedWhileLoading);
-    }
-    if !app.documents_bound_to(load_result.doc_id.0).is_empty() {
-        return Err(Declined::OpenInAnotherTab);
     }
     Ok(())
 }
@@ -193,6 +186,9 @@ pub(super) fn adopt_scratch(
     row_id: i64,
     recovery: &ScratchRecovery,
 ) {
+    let Some(claim) = super::claim_row(app, id, row_id) else {
+        return;
+    };
     if !restore_scratch(app, id, recovery) {
         return;
     }
@@ -201,20 +197,20 @@ pub(super) fn adopt_scratch(
             let mode = BindMode::Seeded {
                 pos: history.done.len(),
             };
-            super::bind_scratch_row(
+            super::scratch::bind_scratch_row(
                 app,
                 id,
-                row_id,
+                claim,
                 history,
                 &recovery.recovered.content,
                 mode,
                 recovery.word_wrap,
             );
         }
-        None => super::bind_scratch_row(
+        None => super::scratch::bind_scratch_row(
             app,
             id,
-            row_id,
+            claim,
             &Lineage::default(),
             "",
             BindMode::Restarted,

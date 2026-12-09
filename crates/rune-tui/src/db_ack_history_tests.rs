@@ -147,7 +147,7 @@ fn a_tab_whose_file_changed_since_the_store_read_it_is_not_seeded_with_the_store
 }
 
 #[test]
-fn a_second_tab_on_a_row_already_bound_elsewhere_is_not_seeded_with_its_lineage() {
+fn a_load_naming_a_row_another_tab_holds_never_binds_a_second_tab_to_it() {
     let mut app = app_on("hello");
     let first = app.active;
     app.doc_mut(first).expect("doc").replica = Replica::Bound(DocDb::new(
@@ -164,9 +164,18 @@ fn a_second_tab_on_a_row_already_bound_elsewhere_is_not_seeded_with_its_lineage(
 
     load_ack(&mut app, second, load_with_one_step(5, "hello", "hello!"));
 
-    assert!(messages::log_text(&app).contains(
-        "earlier undo history unavailable \u{2014} this file is already open in another tab"
-    ));
+    assert_eq!(app.doc_db_id(first), Some(5), "the holder keeps its row");
+    assert_eq!(app.doc_db_id(second), None, "the second tab is refused the row");
+    assert_eq!(
+        app.doc(second).expect("doc").buffer().content(),
+        "hello",
+        "a refused load leaves the tab's text untouched"
+    );
+    assert!(
+        messages::log_text(&app).contains("its recovery row is already held by another tab"),
+        "got {}",
+        messages::log_text(&app)
+    );
 }
 
 #[test]

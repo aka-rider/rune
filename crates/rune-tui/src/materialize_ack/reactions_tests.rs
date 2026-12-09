@@ -67,7 +67,7 @@ fn app_bound_to(mem: &Arc<Mem>, path: &str) -> (App, i64) {
         crate::db::PublishMode::CreateOnly,
         rune_db::Seq(0),
     ));
-    app.install_or_join_file_binding(row_id, None);
+    app.install_file_binding(row_id, None);
     (app, row_id)
 }
 

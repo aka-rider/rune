@@ -1,7 +1,7 @@
 use super::*;
 
 impl crate::app::App {
-    pub fn install_or_join_file_binding(&mut self, db_id: i64, seed_expect_obs: Option<ObsId>) {
+    pub fn install_file_binding(&mut self, db_id: i64, seed_expect_obs: Option<ObsId>) {
         if let std::collections::hash_map::Entry::Vacant(vacant) = self.file_bindings.entry(db_id) {
             vacant.insert(FileBinding::new(seed_expect_obs));
         }
@@ -26,7 +26,7 @@ impl crate::app::App {
     }
 
     /// Creates `db_id`'s binding (no baseline yet) on the first sighting.
-    /// Never races `install_or_join_file_binding`'s own seeding — every
+    /// Never races `install_file_binding`'s own seeding — every
     /// scratch-bind call site passes both a `None` baseline, so whichever
     /// runs first still leaves the other a vacant slot to (not) seed.
     pub(crate) fn set_shared_content(&mut self, db_id: i64, content: &str) {
@@ -63,23 +63,9 @@ impl crate::app::App {
         }
     }
 
-    /// Whether any document bound to `db_id` has a save in flight — a probe
-    /// against a file another tab is mid-publish to would only read a
-    /// soon-to-be-stale disk state.
-    pub fn any_save_in_flight_for(&self, db_id: i64) -> bool {
-        self.documents
-            .values()
-            .any(|d| d.doc_db().is_some_and(|db| db.db_id == db_id) && d.save_in_flight())
-    }
-
-    /// Every open document bound to `db_id` — used to re-issue a deferred
-    /// probe for every tab a save's completion just unblocked, not only the
-    /// document whose own save resolved.
-    pub fn documents_bound_to(&self, db_id: i64) -> Vec<DocumentId> {
+    pub(crate) fn row_held_by_another(&self, db_id: i64, id: DocumentId) -> bool {
         self.documents
             .iter()
-            .filter(|(_, d)| d.doc_db().is_some_and(|db| db.db_id == db_id))
-            .map(|(&id, _)| id)
-            .collect()
+            .any(|(&other, d)| other != id && d.doc_db().is_some_and(|db| db.db_id == db_id))
     }
 }

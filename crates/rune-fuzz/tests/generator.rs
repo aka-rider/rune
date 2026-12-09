@@ -144,7 +144,7 @@ fn action_variant_name(action: &Action) -> &'static str {
     }
 }
 
-fn every_action_variant_witness() -> [Action; 22] {
+fn every_action_variant_witness() -> [Action; 23] {
     [
         Action::Key(KeyInput {
             code: KeyCode::Char('a'),

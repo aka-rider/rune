@@ -250,7 +250,7 @@ fn failed_install_leaves_expect_obs_and_last_sync_untouched() {
             rune_db::Seq(0),
         ));
     }
-    app.install_or_join_file_binding(1, Some(rune_db::ObsId::new(7).expect("nonzero")));
+    app.install_file_binding(1, Some(rune_db::ObsId::new(7).expect("nonzero")));
     app.merge = MergeState::Pending {
         doc,
         generation: crate::generation::Generation::ZERO,

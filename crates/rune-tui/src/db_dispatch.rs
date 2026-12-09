@@ -239,7 +239,7 @@ mod tests {
             crate::db::PublishMode::OverwriteExisting,
             rune_db::Seq(0),
         ));
-        app.install_or_join_file_binding(1, None);
+        app.install_file_binding(1, None);
 
         crate::db_enqueue::probe(&mut app, id);
         let op_id = *app
@@ -302,7 +302,7 @@ mod tests {
             crate::db::PublishMode::OverwriteExisting,
             rune_db::Seq(0),
         ));
-        app.install_or_join_file_binding(1, None);
+        app.install_file_binding(1, None);
         let op_id = 7;
         app.doc_mut(id).expect("doc exists").begin_prepare(
             1,

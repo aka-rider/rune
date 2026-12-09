@@ -50,22 +50,6 @@ table in a list in a quote (1 bar cell + 2 indent cells) paints rows 3 cells wid
 Fix: clamp the indent to the cells left after decor, in the one place `content_width` already computes them, and
 carry the clamped value in `TableRowInfo::indent` and the rows it builds.
 
-## Persistent undo: shared-row support outlives the last route that shares a row
-
-An external rename that leaves an unsettled tab at the old path now moves that tab to a draft row of
-its own (`reunite::give_own_row`) once the fresh tab at the new path has bound the file's row. The
-new tab cannot be the one that moves: `documents` keeps `path` and `(inode, device)` unique, and the
-row has already moved to the new path. Two gaps remain:
-
-- When the old-path tab has a save in flight or an active merge, it is not moved, so both tabs still
-  bind one row and share one undo position. Moving it then needs the save or merge to finish first.
-- No chokepoint refuses a second binding of a bound row, so the shared-row machinery is still live
-  code: `resolve_drift`'s `documents_bound_to(db_id).len() > 1` branch, the joining half of
-  `install_or_join_file_binding`, the probe fan-out in `finish_ack`, and the tests that fabricate a
-  shared row through `set_doc_db_for_test` (`g7_shared_file_baseline.rs`, `db_wiring_cas_baseline.rs`).
-  Once the first gap is closed, bind through one function that refuses a bound row, and delete the
-  rest.
-
 ## Forge CI: runners, labels, and limits are unverified
 
 `.forgejo/workflows/` was written against the Forgejo docs, not a live runner. To check on the first pushes

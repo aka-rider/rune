@@ -9,142 +9,14 @@ mod merge_common;
 
 use std::path::Path;
 
-use rune_core::buffer::Buffer;
 use rune_db::SyncKind;
 use rune_fuzz::Session;
-use rune_tui::app::{self, App};
-use rune_tui::db::DocDb;
+use rune_tui::app;
 use rune_tui::footer::footer_text;
 use rune_tui::runtime::Effects;
 use rune_tui::workspace;
 
 use merge_common::{ch, deliver_op_unchecked, external_write, save_and_ack, sup, untitled_draft};
-
-fn bind_second_tab(
-    app: &mut App,
-    db_id: i64,
-    path: &Path,
-    content: &str,
-) -> rune_tui::document::DocumentId {
-    let resolved = rune_tui::resolved::ResolvedPath::resolve(app.vfs.as_ref(), path)
-        .expect("the seeded path resolves");
-    let id = app.open_document_bound(Buffer::new(content), resolved);
-    {
-        let doc = app.doc_mut(id).unwrap();
-        doc.set_doc_db_for_test(DocDb::new(
-            db_id,
-            rune_tui::db::PublishMode::OverwriteExisting,
-            rune_db::Seq(0),
-        ));
-    }
-    app.install_or_join_file_binding(db_id, None);
-    id
-}
-
-#[test]
-fn stale_probe_verdict_for_tab_b_is_discarded_then_a_fresh_probe_lands_the_real_one() {
-    let mut session = Session::open("/doc.md", "hello");
-    let id_a = session.app().active;
-    let db_id = session.app().doc(id_a).unwrap().doc_db().unwrap().db_id;
-    let id_b = bind_second_tab(session.app_mut(), db_id, Path::new("/doc.md"), "hello");
-    session.app_mut().doc_mut(id_b).unwrap().last_sync = Some(SyncKind::DiskAhead);
-
-    workspace::switch_to(session.app_mut(), id_b);
-    let stale_probe_op = *session
-        .app()
-        .db_ops
-        .iter()
-        .find(|(_, pending)| pending.doc == id_b && pending.is_probe)
-        .expect("probe enqueued for tab b")
-        .0;
-
-    workspace::switch_to(session.app_mut(), id_a);
-    let a_probe = *session
-        .app()
-        .db_ops
-        .iter()
-        .find(|(_, pending)| pending.doc == id_a && pending.is_probe)
-        .expect("probe enqueued for tab a")
-        .0;
-    deliver_op_unchecked(&mut session, a_probe);
-
-    assert!(session.key(ch('!')).is_none());
-    let edit_op = *session
-        .app()
-        .db_ops
-        .keys()
-        .find(|id| **id != stale_probe_op)
-        .expect("append-edit op enqueued");
-    deliver_op_unchecked(&mut session, edit_op);
-
-    assert!(session.key(sup('s')).is_none());
-    let prepare_op = *session
-        .app()
-        .db_ops
-        .keys()
-        .find(|id| **id != stale_probe_op)
-        .expect("materialize-prepare op enqueued");
-    let prepare_effects = deliver_op_unchecked(&mut session, prepare_op);
-    let save_cmd = prepare_effects
-        .cmds
-        .into_iter()
-        .find(|c| c.kind() == rune_tui::runtime::CmdKind::Save)
-        .expect("the prepare ack must spawn the caller-side vfs Cmd");
-    let vfs_done_msg = save_cmd.run().expect("the vfs Cmd must reply");
-    let mut effects = Effects::default();
-    app::update(session.app_mut(), vfs_done_msg, &mut effects);
-    let record_op = *session
-        .app()
-        .db_ops
-        .keys()
-        .find(|id| **id != stale_probe_op)
-        .expect("materialize-record op enqueued");
-    deliver_op_unchecked(&mut session, record_op);
-
-    assert_eq!(
-        session.app().file_binding(db_id).unwrap().baseline_epoch,
-        1,
-        "tab A's committed save must have bumped the shared save epoch"
-    );
-    assert_eq!(
-        session.app().db_ops.len(),
-        1,
-        "only tab b's pre-save probe is still outstanding"
-    );
-
-    deliver_op_unchecked(&mut session, stale_probe_op);
-
-    assert_eq!(
-        session.app().doc(id_b).unwrap().last_sync,
-        Some(SyncKind::DiskAhead),
-        "the stale verdict must never overwrite last_sync"
-    );
-    let reissued: Vec<_> = session
-        .app()
-        .db_ops
-        .iter()
-        .filter(|(_, pending)| pending.doc == id_b && pending.is_probe)
-        .map(|(&id, _)| id)
-        .collect();
-    assert_eq!(
-        reissued.len(),
-        1,
-        "exactly one fresh probe must be re-issued for tab b"
-    );
-    let fresh_op = reissued[0];
-    assert_ne!(
-        fresh_op, stale_probe_op,
-        "the reissued probe must be a NEW op, not the stale one retried"
-    );
-
-    deliver_op_unchecked(&mut session, fresh_op);
-    assert_eq!(
-        session.app().doc(id_b).unwrap().last_sync,
-        Some(SyncKind::Clean),
-        "the fresh post-save verdict must land: the shared row's journal already reconstructs \
-         to tab A's own published bytes, matching disk"
-    );
-}
 
 #[test]
 fn external_disk_change_under_a_dirty_tab_surfaces_as_diverged_without_touching_the_buffer() {
@@ -266,12 +138,11 @@ fn resaving_the_sessions_own_lost_bookkeeping_echo_does_not_manufacture_a_disk_c
 }
 
 #[test]
-fn a_probe_requested_while_a_save_is_in_flight_is_deferred_and_fires_once_per_bound_document_after_it_resolves()
- {
+fn a_probe_requested_while_a_save_is_in_flight_is_deferred_and_fires_once_after_it_resolves() {
     let mut session = Session::open("/doc.md", "hello");
     let id_a = session.app().active;
     let db_id = session.app().doc(id_a).unwrap().doc_db().unwrap().db_id;
-    let id_b = bind_second_tab(session.app_mut(), db_id, Path::new("/doc.md"), "hello");
+    let id_b = untitled_draft(session.app(), id_a);
 
     assert!(session.key(ch('!')).is_none());
     assert!(session.deliver_db().is_none());
@@ -326,12 +197,10 @@ fn a_probe_requested_while_a_save_is_in_flight_is_deferred_and_fires_once_per_bo
         .map(|pending| pending.doc)
         .collect();
     assert_eq!(
-        probes.len(),
-        2,
-        "exactly one fresh probe must fire per document bound to db_id"
+        probes,
+        vec![id_a],
+        "exactly one fresh probe must fire for the saved document"
     );
-    assert!(probes.contains(&id_a));
-    assert!(probes.contains(&id_b));
 
     assert!(session.deliver_db_all().is_none());
 }

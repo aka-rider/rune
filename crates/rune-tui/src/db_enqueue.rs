@@ -127,9 +127,8 @@ fn send_append(app: &mut App, id: DocumentId, step: &Step, of: AppendOf) {
 }
 
 // Detects and neutralizes drift between `id`'s own buffer coordinates and
-// what `db_id`'s row actually, durably reconstructs to (a sibling binding's
-// edits landing in between, or an external reload the buffer never
-// adopted): a binding whose buffer no longer matches the shared truth must
+// what `db_id`'s row actually, durably reconstructs to (an external reload
+// the buffer never adopted): a binding whose buffer no longer matches the shared truth must
 // never journal an edit at coordinates computed against its own stale view,
 // or the edit lands at the wrong offset in the row's real reconstruction.
 //
@@ -146,36 +145,22 @@ fn resolve_drift(
     db_id: i64,
     edits: &[AppliedEdit],
 ) -> Vec<AppliedEdit> {
-    let needs_check = app
+    let diverged = app
         .doc(id)
         .and_then(crate::document::Document::doc_db)
-        .is_some_and(|d| d.diverged)
-        || app.documents_bound_to(db_id).len() > 1;
-    if !needs_check {
+        .is_some_and(|d| d.diverged);
+    if !diverged {
         return edits.to_vec();
     }
 
     let new_buffer_content = app
         .doc(id)
         .map_or_default(|d| d.buffer().content().to_string());
-    let mut diverged = app
-        .doc(id)
-        .and_then(crate::document::Document::doc_db)
-        .is_some_and(|d| d.diverged);
     let shared = app
         .file_binding(db_id)
         .map_or_default(|f| f.shared_content.clone());
-    if !diverged {
-        let synced = app
-            .doc(id)
-            .and_then(crate::document::Document::doc_db)
-            .map_or_default(|d| d.synced_content.clone());
-        diverged = synced != shared;
-    }
 
-    let (result, new_shared) = if !diverged {
-        (edits.to_vec(), new_buffer_content.clone())
-    } else if let [edit] = edits
+    let (result, new_shared) = if let [edit] = edits
         && edit.deleted.is_empty()
     {
         let pos = shared.len();
@@ -202,7 +187,6 @@ fn resolve_drift(
     };
 
     if let Some(doc_db) = app.doc_mut(id).and_then(|d| d.doc_db_mut()) {
-        doc_db.diverged = diverged;
         doc_db.synced_content = new_shared.clone();
     }
     if let Some(fb) = app.file_binding_mut(db_id) {

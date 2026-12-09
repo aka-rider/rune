@@ -243,7 +243,7 @@ fn binding_only_load_does_not_rehydrate() {
     // binding_only Load lands.
     app.doc_mut(id).expect("doc exists").replica =
         Replica::Bound(DocDb::new(3, PublishMode::CreateOnly, rune_db::Seq(0)));
-    app.install_or_join_file_binding(3, None);
+    app.install_file_binding(3, None);
 
     let load_result = rune_db::LoadResult {
         doc_id: rune_db::DocId(7),

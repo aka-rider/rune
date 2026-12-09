@@ -167,7 +167,7 @@ pub fn app_with_store(mem: &Arc<Mem>) -> (App, Arc<DbBridge>) {
         PublishMode::OverwriteExisting,
         rune_db::Seq(0),
     ));
-    app.install_or_join_file_binding(load.doc_id.0, load.saved_obs);
+    app.install_file_binding(load.doc_id.0, load.saved_obs);
     app.active_doc_mut().viewport.set_size(WIDTH, HEIGHT - 1);
     app.sync_view();
     (app, bridge)

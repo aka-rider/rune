@@ -96,13 +96,11 @@ pub(crate) fn resolve_committed_ack(app: &mut App, id: DocumentId) {
 }
 
 fn finish_ack(app: &mut App, id: DocumentId, pending_version: Option<u64>, committed: bool) {
-    let db_id = app.doc_db_id(id);
     let deferred_probe = app
         .doc_file_binding_mut(id)
         .is_some_and(|binding| std::mem::take(&mut binding.pending_probe));
-    if deferred_probe && let Some(db_id) = db_id {
-        let bound = app.documents_bound_to(db_id);
-        crate::db_enqueue::probe_all(app, &bound);
+    if deferred_probe {
+        crate::db_enqueue::probe(app, id);
     }
     resolve_continuations(app, id, pending_version, committed);
 }

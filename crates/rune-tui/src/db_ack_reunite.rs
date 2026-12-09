@@ -1,7 +1,7 @@
 use super::detach_file_binding;
 use crate::app::App;
 use crate::db::LoadPurpose;
-use crate::document::{Document, DocumentId};
+use crate::document::{Document, DocumentId, RowWait};
 use crate::messages;
 use rune_db::LoadResult;
 
@@ -10,8 +10,9 @@ use rune_db::LoadResult;
 /// finds the same file by inode and reports `renamed_from = O`. The tab at
 /// O carries the user's undo history, so it follows its file to N and the
 /// just-minted duplicate retires — unless either side holds anything
-/// unsettled, in which case both tabs stay and the tab at O moves to a
-/// recovery row of its own once the fresh tab has bound the file's row.
+/// unsettled, in which case both tabs stay: the tab at O moves to a draft
+/// row of its own once no save or merge holds it, and only then does the
+/// fresh tab load and bind the file's row.
 pub(super) fn reunite_external_rename(
     app: &mut App,
     id: DocumentId,
@@ -77,14 +78,43 @@ pub(super) enum Reunion {
     KeptBoth { prior: DocumentId },
 }
 
-pub(super) fn give_own_row(app: &mut App, prior: DocumentId, shared_row: i64) {
-    let busy =
-        app.doc(prior).is_none_or(Document::save_in_flight) || app.merge.doc() == Some(prior);
-    if busy || app.doc_db_id(prior) != Some(shared_row) {
+pub(super) fn await_row(app: &mut App, id: DocumentId, holder: DocumentId, row: i64) {
+    if let Some(doc) = app.doc_mut(id) {
+        doc.awaiting_row = Some(RowWait { holder, row });
+    }
+}
+
+pub(crate) fn settle_row_waits(app: &mut App) {
+    let waiting: Vec<(DocumentId, RowWait)> = app
+        .documents
+        .iter()
+        .filter_map(|(&id, doc)| doc.awaiting_row.map(|wait| (id, wait)))
+        .collect();
+    for (id, wait) in waiting {
+        settle_row_wait(app, id, wait);
+    }
+}
+
+fn settle_row_wait(app: &mut App, id: DocumentId, wait: RowWait) {
+    let held = app.doc_db_id(wait.holder) == Some(wait.row);
+    let holder_busy = app.doc(wait.holder).is_some_and(Document::save_in_flight)
+        || app.merge.doc() == Some(wait.holder);
+    if held && holder_busy {
         return;
     }
-    detach_file_binding(app, prior);
-    crate::db_enqueue::create_scratch(app, prior);
+    if let Some(doc) = app.doc_mut(id) {
+        doc.awaiting_row = None;
+    }
+    if held {
+        detach_file_binding(app, wait.holder);
+        crate::db_enqueue::create_scratch(app, wait.holder);
+    }
+    let Some(path) = app.doc(id).and_then(Document::resolved_path).cloned() else {
+        return;
+    };
+    if !crate::db_enqueue::load_document(app, id, &path, crate::db_enqueue::LoadIntent::Recover) {
+        super::detach_unrecoverable(app, id, "its recovery load could not be issued");
+    }
 }
 
 fn rename_labels(old: &std::path::Path, new: &std::path::Path) -> (String, String) {
