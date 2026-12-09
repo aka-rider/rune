@@ -96,7 +96,18 @@ macro_rules! obs_columns {
     };
 }
 
-const OBS_SELECT_PREFIX: &str = concat!("SELECT ", obs_columns!(), " FROM observations");
+const SELECT_ANCESTOR_AT: &str = concat!(
+    "SELECT ",
+    obs_columns!(),
+    " FROM observations \
+     WHERE doc_id=?1 AND session_id=?2 AND origin IN (?5, ?6, ?7) \
+       AND seq IS NOT NULL AND seq <= ?3 AND (?4 IS NULL OR id != ?4 OR seq < ?3 OR origin = ?8) \
+     ORDER BY seq DESC, id DESC LIMIT 1"
+);
+
+const SELECT_LOAD_KEPT_BUFFER_OVER: &str = "SELECT EXISTS(SELECT 1 FROM observations \
+     WHERE doc_id=?1 AND session_id=?2 AND origin=?5 AND seq IS NULL \
+       AND blob_hash=?3 AND id > ?4)";
 
 const SELECT_OBSERVATION_BY_ID: &str =
     concat!("SELECT ", obs_columns!(), " FROM observations WHERE id=?1");
@@ -364,16 +375,19 @@ pub fn ancestor_at(
     pos: i64,
     exclude_obs: Option<ObsId>,
 ) -> Result<Option<Observation>, Error> {
-    let eligible = crate::obs_origin::ancestor_eligible_sql_list();
-    let resolve = ObsOrigin::Resolve.as_str();
+    let [first, second, third] = ObsOrigin::ANCESTOR_ELIGIBLE;
     tx.query_row(
-        &format!(
-            "{OBS_SELECT_PREFIX} \
-             WHERE doc_id=?1 AND session_id=?2 AND origin IN ({eligible}) \
-               AND seq IS NOT NULL AND seq <= ?3 AND (?4 IS NULL OR id != ?4 OR seq < ?3 OR origin = '{resolve}') \
-             ORDER BY seq DESC, id DESC LIMIT 1"
-        ),
-        params![doc_id, session_id, pos, exclude_obs],
+        SELECT_ANCESTOR_AT,
+        params![
+            doc_id,
+            session_id,
+            pos,
+            exclude_obs,
+            first,
+            second,
+            third,
+            ObsOrigin::Resolve
+        ],
         scan_observation,
     )
     .optional()
@@ -415,14 +429,9 @@ pub(crate) fn load_kept_buffer_over(
     hash: &str,
     after: ObsId,
 ) -> Result<bool, Error> {
-    let load = ObsOrigin::Load.as_str();
     tx.query_row(
-        &format!(
-            "SELECT EXISTS(SELECT 1 FROM observations \
-             WHERE doc_id=?1 AND session_id=?2 AND origin='{load}' AND seq IS NULL \
-               AND blob_hash=?3 AND id > ?4)"
-        ),
-        params![doc_id, session_id, hash, after],
+        SELECT_LOAD_KEPT_BUFFER_OVER,
+        params![doc_id, session_id, hash, after, ObsOrigin::Load],
         |r| r.get(0),
     )
     .map_err(Error::from)

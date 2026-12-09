@@ -151,3 +151,97 @@ fn ancestor_at_self_reference_guard_excludes_only_at_exact_seq() {
     );
     tx.commit().expect("commit");
 }
+
+fn record_at(
+    tx: &Transaction<'_>,
+    doc_id: DocId,
+    session_id: SessionId,
+    hash: &str,
+    seq: Option<i64>,
+    origin: ObsOrigin,
+) -> ObsId {
+    record_observation(
+        tx,
+        doc_id,
+        session_id,
+        ObservationMeta {
+            blob_hash: hash,
+            seq,
+            origin,
+            confirmed: Confirmation::Unclassified,
+        },
+        &StatFacts::default(),
+        "t",
+    )
+    .expect("record")
+}
+
+#[test]
+fn ancestor_at_considers_only_load_save_and_resolve_origins() {
+    let mut conn = open();
+    let session_id = crate::session::establish_session(&conn, SystemTime::now()).expect("session");
+    let tx = conn.transaction().expect("tx");
+    let doc_id = seed_doc(&tx);
+    let hash = seed_blob(&tx, "content");
+    let saved = record_at(&tx, doc_id, session_id, &hash, Some(1), ObsOrigin::Save);
+    for noise in [ObsOrigin::Watch, ObsOrigin::Probe, ObsOrigin::Swap] {
+        record_at(&tx, doc_id, session_id, &hash, Some(2), noise);
+    }
+
+    let ancestor = ancestor_at(&tx, doc_id, session_id, 2, None).expect("query");
+
+    assert_eq!(ancestor.map(|o| o.id), Some(saved));
+    let resolved = record_at(&tx, doc_id, session_id, &hash, Some(3), ObsOrigin::Resolve);
+    let ancestor = ancestor_at(&tx, doc_id, session_id, 3, Some(resolved)).expect("query");
+    assert_eq!(
+        ancestor.map(|o| o.id),
+        Some(resolved),
+        "a resolve row stays its own ancestor at the exact position"
+    );
+}
+
+fn is_ancestor_eligible(origin: ObsOrigin) -> bool {
+    match origin {
+        ObsOrigin::Load | ObsOrigin::Save | ObsOrigin::Resolve => true,
+        ObsOrigin::Watch | ObsOrigin::Probe | ObsOrigin::Swap => false,
+    }
+}
+
+#[test]
+fn ancestor_at_finds_an_observation_of_exactly_the_eligible_origins() {
+    for origin in ObsOrigin::ALL {
+        let mut conn = open();
+        let session_id =
+            crate::session::establish_session(&conn, SystemTime::now()).expect("session");
+        let tx = conn.transaction().expect("tx");
+        let doc_id = seed_doc(&tx);
+        let hash = seed_blob(&tx, "content");
+        let recorded = record_at(&tx, doc_id, session_id, &hash, Some(1), origin);
+
+        let ancestor = ancestor_at(&tx, doc_id, session_id, 1, None).expect("query");
+
+        let expected = is_ancestor_eligible(origin).then_some(recorded);
+        assert_eq!(ancestor.map(|o| o.id), expected, "{origin:?}");
+    }
+}
+#[test]
+fn a_load_that_kept_the_buffer_is_found_only_for_a_bare_load_sighting_of_the_same_hash() {
+    let mut conn = open();
+    let session_id = crate::session::establish_session(&conn, SystemTime::now()).expect("session");
+    let tx = conn.transaction().expect("tx");
+    let doc_id = seed_doc(&tx);
+    let hash = seed_blob(&tx, "content");
+    let other = seed_blob(&tx, "other");
+    let baseline = record_at(&tx, doc_id, session_id, &hash, Some(1), ObsOrigin::Save);
+    let kept =
+        |hash: &str| load_kept_buffer_over(&tx, session_id, doc_id, hash, baseline).expect("query");
+    assert!(!kept(&hash), "nothing newer than the baseline yet");
+
+    record_at(&tx, doc_id, session_id, &hash, None, ObsOrigin::Probe);
+    record_at(&tx, doc_id, session_id, &hash, Some(2), ObsOrigin::Load);
+    record_at(&tx, doc_id, session_id, &other, None, ObsOrigin::Load);
+    assert!(!kept(&hash), "a probe, a journaled load or another hash");
+
+    record_at(&tx, doc_id, session_id, &hash, None, ObsOrigin::Load);
+    assert!(kept(&hash));
+}

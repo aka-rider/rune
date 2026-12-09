@@ -15,46 +15,31 @@ use crate::ids::ObsId;
 use crate::ids::{DocId, SessionId};
 use crate::observation::{self, Observation};
 
-/// The recursive-CTE body [`common_ancestor`] runs once per side:
-/// starting from `param` (a bound-parameter placeholder), walks every
-/// reachable `parent_a`/`parent_b` edge upward, self-joining against
-/// `cte_name` (the enclosing `WITH RECURSIVE` clause's own name — each
-/// caller names its own, so two independent walks in one query never
-/// collide). Every parent id a row can carry always refers to an
-/// EARLIER-inserted row (the FK target already existed when the edge was
-/// recorded), so the walk is acyclic by construction — no hop bound is
-/// needed the way v1's single-parent walk carried one.
-fn ancestors_of_clause(cte_name: &str, param: &str) -> String {
-    format!(
-        "SELECT {param}
-         UNION
-         SELECT o.parent_a FROM observations o JOIN {cte_name} ON o.id = {cte_name}.id WHERE o.parent_a IS NOT NULL
-         UNION
-         SELECT o.parent_b FROM observations o JOIN {cte_name} ON o.id = {cte_name}.id WHERE o.parent_b IS NOT NULL"
-    )
-}
+const SELECT_COMMON_ANCESTOR: &str = "\
+WITH RECURSIVE \
+anc_a(id) AS ( \
+    SELECT ?1 \
+    UNION \
+    SELECT o.parent_a FROM observations o JOIN anc_a ON o.id = anc_a.id WHERE o.parent_a IS NOT NULL \
+    UNION \
+    SELECT o.parent_b FROM observations o JOIN anc_a ON o.id = anc_a.id WHERE o.parent_b IS NOT NULL \
+), \
+anc_b(id) AS ( \
+    SELECT ?2 \
+    UNION \
+    SELECT o.parent_a FROM observations o JOIN anc_b ON o.id = anc_b.id WHERE o.parent_a IS NOT NULL \
+    UNION \
+    SELECT o.parent_b FROM observations o JOIN anc_b ON o.id = anc_b.id WHERE o.parent_b IS NOT NULL \
+) \
+SELECT MAX(id) FROM anc_a WHERE id IN (SELECT id FROM anc_b)";
 
-/// The closest common ancestor of `a` and `b`: the full ancestor sets of
-/// each (via [`ancestors_of_clause`]) intersected, then the intersection's
-/// member with the LARGEST id — ids are assigned in insertion order, and a
-/// parent edge always points at an earlier id, so within either ancestor
-/// set a larger id is always strictly closer to that set's own starting
-/// point; the largest id common to both sets is therefore the nearest node
-/// ancestral to both. `None` when the two ancestor sets never intersect at
-/// all.
 pub fn common_ancestor(
     tx: &Transaction<'_>,
     a: ObsId,
     b: ObsId,
 ) -> Result<Option<Observation>, Error> {
-    let clause_a = ancestors_of_clause("anc_a", "?1");
-    let clause_b = ancestors_of_clause("anc_b", "?2");
-    let sql = format!(
-        "WITH RECURSIVE anc_a(id) AS ({clause_a}), anc_b(id) AS ({clause_b}) \
-         SELECT MAX(id) FROM anc_a WHERE id IN (SELECT id FROM anc_b)"
-    );
     let found: Option<ObsId> = tx
-        .query_row(&sql, params![a, b], |r| r.get(0))
+        .query_row(SELECT_COMMON_ANCESTOR, params![a, b], |r| r.get(0))
         .optional()?
         .flatten();
     found.map_or(Ok(None), |id| {

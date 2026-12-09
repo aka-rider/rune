@@ -200,12 +200,9 @@ fn newest_active_owned(
     session_id: SessionId,
 ) -> Result<Option<i64>, Error> {
     tx.query_row(
-        &format!(
-            "SELECT id FROM merges WHERE doc_id=?1 AND session_id=?2 AND state='{}' \
-             ORDER BY id DESC LIMIT 1",
-            MergeRowState::Active.as_str()
-        ),
-        params![doc_id, session_id],
+        "SELECT id FROM merges WHERE doc_id=?1 AND session_id=?2 AND state=?3 \
+         ORDER BY id DESC LIMIT 1",
+        params![doc_id, session_id, MergeRowState::Active.as_str()],
         |r| r.get(0),
     )
     .optional()

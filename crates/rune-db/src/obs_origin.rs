@@ -13,6 +13,9 @@ pub enum ObsOrigin {
 }
 
 impl ObsOrigin {
+    pub const ANCESTOR_ELIGIBLE: [ObsOrigin; 3] =
+        [ObsOrigin::Load, ObsOrigin::Save, ObsOrigin::Resolve];
+
     pub const ALL: [ObsOrigin; 6] = [
         ObsOrigin::Load,
         ObsOrigin::Save,
@@ -31,10 +34,6 @@ impl ObsOrigin {
             ObsOrigin::Resolve => "resolve",
             ObsOrigin::Swap => "swap",
         }
-    }
-
-    pub fn is_ancestor_eligible(self) -> bool {
-        matches!(self, ObsOrigin::Load | ObsOrigin::Save | ObsOrigin::Resolve)
     }
 }
 
@@ -61,15 +60,6 @@ impl ToSql for ObsOrigin {
     }
 }
 
-pub fn ancestor_eligible_sql_list() -> String {
-    ObsOrigin::ALL
-        .into_iter()
-        .filter(|origin| origin.is_ancestor_eligible())
-        .map(|origin| format!("'{}'", origin.as_str()))
-        .collect::<Vec<_>>()
-        .join(",")
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod tests {
@@ -85,10 +75,5 @@ mod tests {
     #[test]
     fn try_from_rejects_an_unknown_value() {
         assert!(ObsOrigin::try_from("bogus").is_err());
-    }
-
-    #[test]
-    fn ancestor_eligible_sql_list_names_exactly_the_eligible_origins() {
-        assert_eq!(ancestor_eligible_sql_list(), "'load','save','resolve'");
     }
 }
