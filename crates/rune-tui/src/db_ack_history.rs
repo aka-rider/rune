@@ -199,7 +199,15 @@ pub(super) fn adopt_scratch(
             let mode = BindMode::Seeded {
                 pos: history.done.len(),
             };
-            super::bind_scratch_row(app, id, row_id, history, &recovery.recovered.content, mode);
+            super::bind_scratch_row(
+                app,
+                id,
+                row_id,
+                history,
+                &recovery.recovered.content,
+                mode,
+                recovery.word_wrap,
+            );
         }
         None => super::bind_scratch_row(
             app,
@@ -208,6 +216,7 @@ pub(super) fn adopt_scratch(
             &Lineage::default(),
             "",
             BindMode::Restarted,
+            recovery.word_wrap,
         ),
     }
 }

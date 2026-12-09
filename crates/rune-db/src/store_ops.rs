@@ -104,6 +104,10 @@ impl Store {
         })
     }
 
+    pub fn set_word_wrap(&self, doc_id: DocId, wrap: crate::WordWrap) -> Result<u64, Error> {
+        self.enqueue(OpKind::SetWordWrap { doc_id, wrap })
+    }
+
     pub fn append_exit_report(&self, text: &str) -> Result<u64, Error> {
         self.enqueue(OpKind::AppendExitReport {
             text: text.to_string(),

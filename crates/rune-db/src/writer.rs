@@ -436,6 +436,7 @@ fn execute_op(
             exec::touch_doc_search_query(conn, doc_id, &query, now)
         }
         OpKind::SetUiSetting { key, value } => exec::set_ui_setting(conn, &key, &value),
+        OpKind::SetWordWrap { doc_id, wrap } => exec::set_word_wrap(conn, doc_id, wrap),
         OpKind::AppendExitReport { text } => exec::append_exit_report(conn, &text),
         OpKind::DeleteExitReports { ids } => exec::delete_exit_reports(conn, &ids),
         OpKind::Shutdown {

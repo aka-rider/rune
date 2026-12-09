@@ -18,6 +18,13 @@ const SUP: Mods = Mods {
     sup: true,
 };
 
+const ALT: Mods = Mods {
+    shift: false,
+    alt: true,
+    ctrl: false,
+    sup: false,
+};
+
 const SHIFT: Mods = Mods {
     shift: true,
     alt: false,
@@ -267,6 +274,14 @@ impl Launch {
 
     pub(super) fn active_text(&mut self) -> String {
         self.app().active_doc().buffer().content().to_string()
+    }
+
+    pub(super) fn toggle_wrap(&mut self) {
+        self.press(KeyCode::Char('z'), ALT);
+    }
+
+    pub(super) fn active_wrap(&mut self) -> rune_syntax::wrap::WrapMode {
+        self.app().active_doc().viewport.wrap_mode
     }
 
     pub(super) fn active_is_dirty(&mut self) -> bool {

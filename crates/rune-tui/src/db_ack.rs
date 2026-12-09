@@ -198,7 +198,14 @@ fn install_doc_db(
         &load_result.history,
         mode,
     );
-    bind_document_row(app, id, doc_db, &load_result.recovered.content, mode)
+    bind_document_row(
+        app,
+        id,
+        doc_db,
+        &load_result.recovered.content,
+        mode,
+        load_result.word_wrap,
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -232,6 +239,20 @@ struct PriorBinding {
 }
 
 fn bind_document_row(
+    app: &mut App,
+    id: DocumentId,
+    doc_db: DocDb,
+    row_content: &str,
+    mode: BindMode,
+    stored_wrap: Option<rune_db::WordWrap>,
+) -> Vec<PendingStep> {
+    let prior_row = app.doc_db_id(id);
+    let pending = replace_binding(app, id, doc_db, row_content, mode);
+    crate::commands::wrap::settle_on_bind(app, id, prior_row, stored_wrap);
+    pending
+}
+
+fn replace_binding(
     app: &mut App,
     id: DocumentId,
     mut doc_db: DocDb,
@@ -400,6 +421,7 @@ pub fn bind_scratch_doc(app: &mut App, id: DocumentId, row_id: i64) {
         &rune_db::Lineage::default(),
         "",
         BindMode::Restarted,
+        None,
     );
 }
 
@@ -410,12 +432,13 @@ fn bind_scratch_row(
     history: &rune_db::Lineage,
     row_content: &str,
     mode: BindMode,
+    stored_wrap: Option<rune_db::WordWrap>,
 ) {
     if app.doc(id).is_none() {
         return;
     }
     let doc_db = doc_db_for(row_id, PublishMode::CreateOnly, history, mode);
-    let pending = bind_document_row(app, id, doc_db, row_content, mode);
+    let pending = bind_document_row(app, id, doc_db, row_content, mode, stored_wrap);
     crate::db_enqueue::flush_pending_rebase(app, id);
     app.install_or_join_file_binding(row_id, None);
     crate::db_enqueue::replay_pending(app, id, pending);

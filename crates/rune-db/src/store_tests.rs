@@ -9,6 +9,7 @@
     clippy::panic
 )]
 use super::*;
+use crate::WordWrap;
 use crate::writer::QUEUE_DEPTH;
 
 fn temp_dir(label: &str) -> std::path::PathBuf {
@@ -319,6 +320,61 @@ fn ui_setting_and_per_document_search_history_survive_a_reopen() {
             .query(ReaderRequestKind::RecentDocSearches { doc_id, limit: 10 })
             .expect("read history"),
         ReaderReply::RecentDocSearches(vec!["needle".to_string()])
+    );
+    store.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_word_wrap_choice_survives_a_reopen() {
+    use crate::writer::{DbEvent, OpOutcome};
+
+    let dir = temp_dir("word-wrap-reopen");
+    let path = dir.join("rune-v1.db");
+    let file = dir.join("notes.md");
+    std::fs::write(&file, "hello").expect("seed file");
+
+    let (on_event, events) = event_channel();
+    let (store, _) = Store::open(&path, test_vfs(), on_event).expect("open");
+    store.load(&file).expect("load");
+    let file_doc = match events.recv().expect("load completion") {
+        DbEvent::Ok {
+            result: OpOutcome::Load(load),
+            ..
+        } => {
+            assert_eq!(
+                load.word_wrap, None,
+                "a document never toggled has no choice"
+            );
+            load.doc_id
+        }
+        other => panic!("expected a load result, got {other:?}"),
+    };
+    store
+        .set_word_wrap(file_doc, WordWrap::Off)
+        .expect("set file");
+    assert!(matches!(
+        events.recv().expect("completion"),
+        DbEvent::Ok { .. }
+    ));
+    store.shutdown();
+
+    let (on_event, events) = event_channel();
+    let (store, _) = Store::open(&path, test_vfs(), on_event).expect("reopen");
+    store.load(&file).expect("reload");
+    match events.recv().expect("reload completion") {
+        DbEvent::Ok {
+            result: OpOutcome::Load(load),
+            ..
+        } => assert_eq!(load.word_wrap, Some(WordWrap::Off)),
+        other => panic!("expected a load result, got {other:?}"),
+    }
+    store
+        .set_word_wrap(DocId(9999), WordWrap::Off)
+        .expect("enqueue");
+    assert!(
+        matches!(events.recv().expect("completion"), DbEvent::Err { .. }),
+        "a choice for a document with no row is reported, never dropped"
     );
     store.shutdown();
     let _ = std::fs::remove_dir_all(&dir);

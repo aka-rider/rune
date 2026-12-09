@@ -402,6 +402,15 @@ pub(crate) fn set_ui_setting(
     Ok(OpOutcome::None)
 }
 
+pub(crate) fn set_word_wrap(
+    conn: &mut Connection,
+    doc_id: DocId,
+    wrap: crate::WordWrap,
+) -> Result<OpOutcome, Error> {
+    retry::with_retry(conn, |tx| crate::word_wrap::set(tx, doc_id, wrap))?;
+    Ok(OpOutcome::None)
+}
+
 pub(crate) fn append_exit_report(conn: &mut Connection, text: &str) -> Result<OpOutcome, Error> {
     retry::with_retry(conn, |tx| crate::exit_reports::append(tx, text))?;
     Ok(OpOutcome::None)

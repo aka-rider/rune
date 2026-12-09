@@ -24,6 +24,7 @@ rune-vfs = { path = "../rune-vfs" }
 # session in `a_dead_sessions_untitled_draft_is_recovered_on_the_next_
 # launch` needs to stamp the `sessions` row through a raw connection.
 rune-db = { path = "../rune-db", features = ["test-support"] }
+rune-syntax = { path = "../rune-syntax" }
 rune-vfs = { path = "../rune-vfs", features = ["fault-injection"] }
 rusqlite = { workspace = true }
 

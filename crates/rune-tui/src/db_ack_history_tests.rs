@@ -46,6 +46,7 @@ fn load_with_one_step(db_id: i64, disk: &str, recovered: &str) -> rune_db::LoadR
         history_losses: Vec::new(),
         resumable_merge: None,
         disk_moved_under_clean_buffer: false,
+        word_wrap: None,
     }
 }
 

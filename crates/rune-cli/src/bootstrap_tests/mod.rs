@@ -20,6 +20,7 @@ mod recovered_draft;
 mod restart_undo;
 mod save_path;
 mod save_undo;
+mod word_wrap;
 
 struct CountingReadVfs {
     inner: Mem,

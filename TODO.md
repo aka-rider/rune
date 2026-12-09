@@ -128,17 +128,6 @@ selection cannot extend to text above or below the visible rows. The sideways ca
 beside the pane replays the drag from the `DragAutoscroll` timer tick. Vertical needs the same tick, scrolling
 by rows (`nav_scroll::scroll_lines`) instead of relying on the caret clamp.
 
-## Word wrap is not remembered across restarts
-
-`Viewport::wrap_mode` lives on the in-memory `Document` and is never written to the recovery store, so every
-launch and every reopened tab starts wrapped. The choice is per document and per session only. Persisting it
-needs a column in a new `rune-vN.db` file or a nullable column on an existing table, per the schema rules in
-the constitution. A cheaper variant is one global default: the `ui_settings` table already stores the search
-history scope under `find::scope::SETTING_KEY` with no schema change. Copy that pipeline (`toggle` writes through
-`scope_persistence.touch`, `load_history_scope_cmd` reads at launch, `handle_loaded` applies it, and
-`report_unsaved_choice` says when there is no store), then seed every new `Document`'s `Viewport::wrap_mode` from
-it. That changes the meaning from per-document to "the last choice", so decide that before building it.
-
 ## Persistent undo: a long session's journal is never trimmed while it runs
 
 `history::replay` keeps a window of the lineage: the 1000 nearest done steps counted back from the undo

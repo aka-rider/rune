@@ -129,6 +129,7 @@ pub(crate) fn handle_db_event(app: &mut App, evt: DbEvent, effects: &mut Effects
             app.scope_persistence.ack(op_id);
             app.replace_history.ack(op_id);
             app.command_history.ack(op_id);
+            app.wrap_ops.remove(&op_id);
         }
         DbEvent::Ok {
             id: op_id,
@@ -170,6 +171,10 @@ pub(crate) fn handle_db_event(app: &mut App, evt: DbEvent, effects: &mut Effects
                 crate::messages::error(app, format!("command history not saved: {error}"));
                 return;
             }
+            if app.wrap_ops.remove(&op_id) {
+                crate::messages::error(app, format!("word wrap not saved: {error}"));
+                return;
+            }
             crate::rename::fail_op(app, op_id, error.message.clone(), effects);
             crate::db_failure::route(app, Some(op_id), pending, error);
         }
@@ -182,6 +187,7 @@ pub(crate) fn handle_db_event(app: &mut App, evt: DbEvent, effects: &mut Effects
             // `db_ops` entry is already a plain no-op elsewhere, so
             // clearing the map here drops no ack that could still land.
             app.db_ops.clear();
+            app.wrap_ops.clear();
         }
     }
 }
@@ -397,5 +403,24 @@ mod tests {
             "a failed write must clear the dedup guard so a retry is not skipped forever"
         );
         assert!(!app.search_history.ops.contains(&7));
+    }
+
+    #[test]
+    fn a_failed_word_wrap_write_is_reported_to_the_user() {
+        let mut app = App::new(Buffer::new("body"), None, Arc::new(Mem::new()), None);
+        app.wrap_ops.insert(9);
+
+        let mut effects = crate::runtime::Effects::default();
+        crate::app::update(
+            &mut app,
+            crate::runtime::Msg::Db(rune_db::DbEvent::Err {
+                id: 9,
+                error: rune_db::DbFailure::new(rune_db::FailureKind::Rejected, "disk full"),
+            }),
+            &mut effects,
+        );
+
+        assert!(crate::messages::log_text(&app).contains("word wrap not saved: disk full"));
+        assert!(app.wrap_ops.is_empty());
     }
 }

@@ -334,6 +334,10 @@ pub(crate) enum OpKind {
         key: String,
         value: String,
     },
+    SetWordWrap {
+        doc_id: DocId,
+        wrap: crate::WordWrap,
+    },
     AppendExitReport {
         text: String,
     },

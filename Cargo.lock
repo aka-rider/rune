@@ -2221,6 +2221,7 @@ version = "1.5.4"
 dependencies = [
  "rune-core",
  "rune-db",
+ "rune-syntax",
  "rune-tui",
  "rune-vfs",
  "rusqlite",

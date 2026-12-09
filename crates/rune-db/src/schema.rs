@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS documents (
 	kind           TEXT    NOT NULL DEFAULT 'file' CHECK(kind IN ('file','scratch','chat')),
 	intended_path  TEXT,
 	created_at     TEXT    NOT NULL,
-	last_seen_at   TEXT    NOT NULL
+	last_seen_at   TEXT    NOT NULL,
+	word_wrap      INTEGER
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_inode ON documents(inode, device) WHERE inode IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_path  ON documents(path)           WHERE path != '';
@@ -395,3 +396,7 @@ mod foreign_key_tests;
 #[cfg(test)]
 #[path = "schema_events_seal_tests.rs"]
 mod events_seal_tests;
+
+#[cfg(test)]
+#[path = "schema_word_wrap_tests.rs"]
+mod word_wrap_tests;

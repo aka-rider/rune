@@ -309,6 +309,7 @@ fn ack_with_no_saved_obs_leaves_db_none_and_posts_a_message() {
         history_losses: Vec::new(),
         resumable_merge: None,
         disk_moved_under_clean_buffer: false,
+        word_wrap: None,
     };
 
     let mut effects = Effects::default();

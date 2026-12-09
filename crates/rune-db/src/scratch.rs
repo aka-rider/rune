@@ -30,6 +30,7 @@ pub struct ScratchRecovery {
     pub recovered: Recovered,
     pub history: Option<Lineage>,
     pub history_losses: Vec<HistoryLoss>,
+    pub word_wrap: Option<crate::WordWrap>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -249,6 +250,7 @@ pub fn reconstruct_scratch(
             recovered,
             history,
             history_losses,
+            word_wrap: crate::word_wrap::get(tx, doc_id)?,
         }))
     })
 }
