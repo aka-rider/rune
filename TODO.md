@@ -103,6 +103,17 @@ the whole line in `document/sync.rs`, plus the per-edit syntax and wrap passes).
 `Range<usize>` window of visual columns into `segment_cells` and carry a per-row column origin that the overlay
 passes subtract, and give `visual_col` a line-start index. Not guarded by `make perf-guard` until it is fixed.
 
+## A single huge table cell with wrap off is still quadratic
+
+`CaretRows::line_rows` in `crates/rune-md/src/snapshot/caret_rows.rs` asks `wrap.cluster_stops` for every
+boundary of a row, and each boundary of a rendered table row goes through `table::source_col` in
+`crates/rune-syntax/src/wrap/table.rs`, which walks the row's spans from the start. A table line whose
+single cell holds a very long text therefore costs O(boundaries x spans) per vertical move, even with wrap
+off, where the line is one row. Fix candidate: have `cluster_stops` convert all boundaries of a row in one
+forward pass over the spans (a merge of two sorted sequences) instead of calling `source_col` once per
+boundary. Not covered by `make perf-guard`; add a table-cell case next to
+`up_and_down_across_a_16k_char_unwrapped_line_stay_under_budget` when it is fixed.
+
 ## A table in a blockquote may be laid out too wide by the quote bar's width
 
 `emit_table` in `rune-md/src/emit/table.rs` takes the layout width from `out.width` minus the plain-space
