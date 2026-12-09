@@ -299,14 +299,6 @@ That path skips the nextest profiles in `.config/nextest.toml`, including the `c
 `cargo-nextest` to `devbox.json`, or have the Makefile fail with a clear message when it is missing.
 
 
-## The exit report goes only to stderr, and nobody can read it after a hangup
-
-`runtime::stderr_report` writes the exit report (what was and was not saved or recovered) to stderr. After
-SIGHUP the terminal is gone, so the write fails and the report is dropped; that can hide that the next launch
-restores older text. Fix: persist the report lines through the recovery store under one `ui_settings` key
-before it shuts down, and have the next launch post them as errors, then delete the key. If the store itself
-is the failure, nothing can be persisted and the loss stays accepted.
-
 ## A draft named while the recovery store is dead leaves its scratch row behind
 
 Confirmed through the rune-cli bootstrap harness. When the store writer is dead, three plain paths publish
@@ -353,3 +345,17 @@ In `crates/rune-tui/src/runtime/exit_settle_tests.rs`, the test failed its final
 thread timing. The gate opens on the first frame callback, and the save thread races the settle loop's
 wait. Find which of the last four assertions failed (run it in a loop under `taskset` or a busy loop) and make the order
 of events explicit (a channel handshake, no timing).
+
+Unconfirmed hypothesis: `settle_exit` breaks as soon as `Waiting` is empty, which can happen after the thread's
+`SaveDone` reply but before its `PublishThreadExited` message, so the final `assert_eq!(saves.running(), 0)` sees 1.
+Fix candidate: break only when `Waiting` is empty and `PublishThreads::running()` is 0, so settle drains every publish
+thread; the announcement text must then cope with an empty `describe`.
+
+## The exit report loses what fails after the store closes
+
+`exit_report::persist` keeps the settle-time report lines in the recovery store (`ui_settings` key `exit_report`),
+and the next launch posts them as errors and clears the key by overwriting it with an empty value (the store has
+no delete). Two gaps remain. Errors that `shutdown_store` itself returns come after the write, so they only reach
+stderr, and `stderr_report` still ignores a failed write (`let _ = writeln!`), which after a hangup drops them.
+Fix: send `shutdown_store` failures to a sink that survives the terminal, for example a fallback file under the
+state directory, and make `stderr_report` return its write error to the caller.

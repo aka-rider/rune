@@ -3,7 +3,7 @@ use rune_db::DocId;
 use crate::app::App;
 use crate::document::DocumentId;
 use crate::messages;
-use crate::runtime::{CmdError, Effects};
+use crate::runtime::{CmdError, Effects, Msg};
 
 pub(crate) const SETTING_KEY: &str = "search_history_scope";
 pub(crate) const UNSTORED_NOTICE: &str = "history: this document is not stored yet";
@@ -135,8 +135,10 @@ fn report_unsaved_choice(app: &mut App) {
 
 pub(crate) fn load_cmd(app: &App, effects: &mut Effects) {
     if let Some(db) = app.db.as_ref() {
-        effects.cmds.push(crate::runtime::load_history_scope_cmd(
+        effects.cmds.push(crate::runtime::load_ui_setting_cmd(
             db.store.reader_query(),
+            SETTING_KEY,
+            Msg::HistoryScopeLoaded,
         ));
     }
 }

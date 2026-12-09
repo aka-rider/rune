@@ -12,10 +12,11 @@ struct Waiting {
     file_ops: usize,
     journal_writes: usize,
     bindings: usize,
+    external_opens: usize,
 }
 
 impl Waiting {
-    fn of(app: &App) -> Waiting {
+    fn of(app: &App, publishers: &PublishThreads) -> Waiting {
         let saving = app.documents.values().filter(|doc| doc.save_in_flight());
         let binding_with_steps = |op: &crate::db::PendingOp| {
             app.doc(op.doc)
@@ -35,11 +36,12 @@ impl Waiting {
                 .values()
                 .filter(|op| op.write_token.is_none() && binding_with_steps(op))
                 .count(),
+            external_opens: publishers.external_opens(),
         }
     }
 
     fn is_empty(self) -> bool {
-        self.saves + self.file_ops + self.journal_writes + self.bindings == 0
+        self.saves + self.file_ops + self.journal_writes + self.bindings + self.external_opens == 0
     }
 
     fn describe(self) -> String {
@@ -48,6 +50,7 @@ impl Waiting {
             (self.file_ops, "file operation"),
             (self.journal_writes, "recovery write"),
             (self.bindings, "document still opening in recovery"),
+            (self.external_opens, "external open"),
         ]
         .into_iter()
         .filter(|(count, _)| *count > 0)
@@ -82,7 +85,7 @@ pub fn settle_exit(
         while let Ok(msg) = rx.try_recv() {
             wake = wake.max(react(app, msg, tx, publishers));
         }
-        let waiting = Waiting::of(app);
+        let waiting = Waiting::of(app, publishers);
         let can_progress = !app.db_ops.is_empty() || publishers.running() > 0;
         if waiting.is_empty() || !can_progress {
             if healed {
@@ -113,7 +116,7 @@ pub fn settle_exit(
     }
     report_unfinished(app);
     report_lagging_journals(app);
-    let mut errors: Vec<String> = crate::messages::errors_since(app, posts_on_screen)
+    let mut errors: Vec<String> = crate::messages::problems_since(app, posts_on_screen)
         .into_iter()
         .map(String::from)
         .collect();
@@ -122,6 +125,7 @@ pub fn settle_exit(
         crate::messages::info(app, "quitting \u{2014} closing the recovery store\u{2026}");
         render(app);
     }
+    errors.extend(crate::exit_report::persist(app, &errors));
     errors.extend(shutdown_store(app));
     errors
 }
@@ -241,7 +245,7 @@ fn react(app: &mut App, msg: Msg, tx: &Sender<Msg>, publishers: &PublishThreads)
             crate::messages::post(app, severity, text);
             Wake::Redraw
         }
-        Msg::PublishThreadExited
+        Msg::PublishThreadExited { .. }
         | Msg::PumpGraphics
         | Msg::KeyboardFlagsReport(_)
         | Msg::ClipboardRead { .. }
@@ -257,6 +261,7 @@ fn react(app: &mut App, msg: Msg, tx: &Sender<Msg>, publishers: &PublishThreads)
         | Msg::EmbedEncoded { .. }
         | Msg::RecentsLoaded { .. }
         | Msg::HistoryScopeLoaded(_)
+        | Msg::ExitReportLoaded(_)
         | Msg::FileSearchScanned { .. }
         | Msg::ProjectIndexScanned { .. }
         | Msg::ProjectIndexBatch { .. }

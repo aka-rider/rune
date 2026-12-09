@@ -144,6 +144,7 @@ pub(crate) fn update_inner(app: &mut App, msg: Msg, effects: &mut Effects) {
         } => crate::graphics::handle_embed_encoded(app, doc, generation, result, effects),
         Msg::Posted { severity, text } => crate::messages::post(app, severity, text),
         Msg::HistoryScopeLoaded(result) => crate::find::scope::handle_loaded(app, result, effects),
+        Msg::ExitReportLoaded(result) => crate::exit_report::handle_loaded(app, result),
         Msg::RecentsLoaded { generation, result } => match result {
             crate::runtime::RecentsResult::Search(result) => {
                 crate::find::history::handle_history_loaded(
@@ -191,7 +192,7 @@ pub(crate) fn update_inner(app: &mut App, msg: Msg, effects: &mut Effects) {
             truncated,
         } => crate::find::project::handle_queried(app, generation, results, truncated, effects),
         Msg::KeyboardFlagsReport(flags) => handle_keyboard_flags_report(app, flags),
-        Msg::PublishThreadExited => {}
+        Msg::PublishThreadExited { .. } => {}
         Msg::Quit => {
             app.should_quit = true;
         }

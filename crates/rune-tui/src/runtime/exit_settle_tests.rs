@@ -453,7 +453,7 @@ fn a_dead_terminal_does_not_stop_the_batch_it_cut_short_from_settling_quit() {
     let mut batch = vec![copy];
     loop {
         let msg = rx.recv().expect("the publish thread replies and exits");
-        let exited = matches!(msg, Msg::PublishThreadExited);
+        let exited = matches!(msg, Msg::PublishThreadExited { .. });
         batch.push(msg);
         if exited {
             break;
@@ -478,4 +478,42 @@ fn a_dead_terminal_does_not_stop_the_batch_it_cut_short_from_settling_quit() {
     assert_eq!(session.file(), b"Xhello");
     assert!(matches!(session.save_phase(), SavePhase::Idle));
     assert!(errors.is_empty(), "{errors:?}");
+}
+
+#[test]
+fn an_external_open_in_flight_at_quit_is_waited_for_and_named() {
+    let mut app = bare_app();
+    let (tx, rx) = mpsc::channel();
+    let (gate, gated) = mpsc::channel::<()>();
+    let opens = PublishThreads::default();
+    opens.spawn(
+        Cmd::open_external(move || {
+            gated.recv().ok()?;
+            Some(Msg::Posted {
+                severity: crate::messages::Severity::Warn,
+                text: "could not open the link".to_string(),
+            })
+        }),
+        tx.clone(),
+    );
+    app.should_quit = true;
+    let posts = crate::messages::posts(&app);
+    let mut frames = Vec::new();
+
+    let errors = settle_exit(&mut app, rx, &tx, &opens, posts, &mut |app| {
+        frames.push(crate::messages::newest_text(app).map(str::to_string));
+        if frames.len() == 1 {
+            gate.send(()).expect("open the gate");
+        }
+    });
+
+    assert_eq!(
+        frames.first().cloned().flatten().as_deref(),
+        Some("quitting \u{2014} waiting for 1 external open; input is ignored until then")
+    );
+    assert_eq!(
+        errors,
+        ["could not open the link"],
+        "the late warning must reach the exit report"
+    );
 }

@@ -80,18 +80,22 @@ pub fn load_replace_history_cmd(
     })
 }
 
-pub fn load_history_scope_cmd(reader: rune_db::ReaderQuery) -> Cmd {
+pub fn load_ui_setting_cmd(
+    reader: rune_db::ReaderQuery,
+    key: &'static str,
+    reply: fn(Result<Option<String>, CmdError>) -> Msg,
+) -> Cmd {
     Cmd::search_history(move || {
         let result = reader
             .query(rune_db::ReaderRequestKind::UiSetting {
-                key: crate::find::scope::SETTING_KEY.to_string(),
+                key: key.to_string(),
             })
             .map_err(CmdError::from)
             .and_then(|reply| match reply {
                 rune_db::ReaderReply::UiSetting(value) => Ok(value),
                 _ => Err(CmdError::Refused("unexpected reader reply".to_string())),
             });
-        Some(Msg::HistoryScopeLoaded(result))
+        Some(reply(result))
     })
 }
 

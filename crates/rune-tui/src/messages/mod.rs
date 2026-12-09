@@ -211,6 +211,14 @@ pub fn errors_since(app: &App, posts_mark: u64) -> Vec<&str> {
         .collect()
 }
 
+pub fn problems_since(app: &App, posts_mark: u64) -> Vec<&str> {
+    log(app)
+        .iter()
+        .filter(|m| m.severity != Severity::Info && !m.superseded && m.posted > posts_mark)
+        .map(|m| m.text.as_str())
+        .collect()
+}
+
 pub fn problems(app: &App) -> Vec<&str> {
     log(app)
         .iter()

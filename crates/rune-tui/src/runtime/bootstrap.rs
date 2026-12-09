@@ -70,6 +70,7 @@ pub(crate) fn bootstrap(app: &mut App) -> io::Result<Bootstrap> {
         crate::graphics::schedule_image_decode(app, app.active, &mut effects);
         crate::explorer::ensure_loaded(app, &mut effects);
         crate::find::scope::load_cmd(app, &mut effects);
+        crate::exit_report::load_cmd(app, &mut effects);
         super::discharge(&mut effects, &mut sink, &tx, &publish_threads)?;
     }
 
