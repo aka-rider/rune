@@ -1,6 +1,44 @@
 {
   "lockfile_version": "1",
   "packages": {
+    "cargo-nextest@latest": {
+      "last_modified": "2026-12-03T14:10:04Z",
+      "resolved": "github:NixOS/nixpkgs/9166c1c574e359658c018c4a8a852ded7e553a18#cargo-nextest",
+      "source": "devbox-search",
+      "version": "0.9.151",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/drmfgdj3pn0x8gfxhk7v7l6dckyshm7q-cargo-nextest-0.9.151",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/drmfgdj3pn0x8gfxhk7v7l6dckyshm7q-cargo-nextest-0.9.151"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/5866hk0ii8pydcwm4hyg9jnbfgrifix6-cargo-nextest-0.9.151",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/5866hk0ii8pydcwm4hyg9jnbfgrifix6-cargo-nextest-0.9.151"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/qa8jj9va9zn2bc723i4b2qlpqap278b0-cargo-nextest-0.9.151",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/qa8jj9va9zn2bc723i4b2qlpqap278b0-cargo-nextest-0.9.151"
+        }
+      }
+    },
     "cargo@latest": {
       "last_modified": "2026-08-01T16:34:20Z",
       "resolved": "github:NixOS/nixpkgs/a5cbcfe954791221bfffe2307f7d1a1bf61a871e#cargo",
