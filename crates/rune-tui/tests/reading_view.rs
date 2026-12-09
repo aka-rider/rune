@@ -209,7 +209,7 @@ fn ctrl_shift_p_on_the_help_tab_refuses_and_posts_a_message() {
     );
     assert_eq!(
         rune_tui::messages::newest_text(&app),
-        ReadOnly::Always.refusal_message()
+        ReadOnly::Always.refusal_message().as_deref()
     );
 }
 
@@ -254,11 +254,11 @@ fn f2_in_reading_view_refuses_with_the_reading_wording_not_the_always_wording() 
 
     assert_eq!(
         rune_tui::messages::newest_text(&app),
-        ReadOnly::Reading.refusal_message()
+        ReadOnly::Reading.refusal_message().as_deref()
     );
     assert_ne!(
         rune_tui::messages::newest_text(&app),
-        ReadOnly::Always.refusal_message(),
+        ReadOnly::Always.refusal_message().as_deref(),
         "a Reading document must not get the Always refusal wording"
     );
 }
@@ -357,7 +357,7 @@ fn ctrl_shift_p_while_the_title_holds_focus_does_not_derail_an_in_progress_renam
     );
     assert_ne!(
         rune_tui::messages::newest_text(&app),
-        ReadOnly::Reading.refusal_message()
+        ReadOnly::Reading.refusal_message().as_deref()
     );
 }
 
@@ -392,7 +392,7 @@ fn ctrl_shift_p_flips_the_active_document_from_every_focus_target_and_says_so() 
         );
         assert_eq!(
             rune_tui::messages::newest_text(&app),
-            ReadOnly::Reading.refusal_message(),
+            ReadOnly::Reading.refusal_message().as_deref(),
             "{name}: the message names the mode and the way out"
         );
 
@@ -430,7 +430,19 @@ fn cmd_x_in_reading_view_copies_the_selection_keeps_the_text_and_says_so() {
     assert_eq!(app.active_doc().buffer().version(), version_before);
     assert_eq!(
         rune_tui::messages::newest_text(&app),
-        Some("copied, not cut: reading view — ⌃⇧P to edit")
+        Some(
+            format!(
+                "copied, not cut: {}",
+                ReadOnly::Reading.refusal_message().unwrap()
+            )
+            .as_str()
+        )
+    );
+    assert!(
+        ReadOnly::Reading
+            .refusal_message()
+            .is_some_and(|m| m.ends_with("^\u{21e7}P to edit")),
+        "the refusal names the chord bound to reading view"
     );
 }
 
@@ -446,7 +458,7 @@ fn cmd_x_in_reading_view_on_an_empty_document_still_says_why_nothing_happened() 
     assert!(effects.raw_bytes().is_empty());
     assert_eq!(
         rune_tui::messages::newest_text(&app),
-        ReadOnly::Reading.refusal_message()
+        ReadOnly::Reading.refusal_message().as_deref()
     );
 }
 

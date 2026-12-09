@@ -210,7 +210,7 @@ fn handle_keyboard_flags_report(app: &mut App, flags: termina::escape::csi::Kitt
     if !crate::term::sup_chords_reliable(app.keyboard_flags) {
         crate::messages::warn(
             app,
-            "this terminal never confirmed key disambiguation \u{2014} \u{2318} chords marked \u{26a0} in Help (F1) may not reach rune here",
+            "this terminal never confirmed key disambiguation \u{2014} Cmd chords marked \u{26a0} in Help (F1) may not reach rune here",
         );
     }
 }
@@ -371,7 +371,7 @@ fn handle_editor_key(app: &mut App, key: KeyInput, effects: &mut Effects) -> key
             return keymap::KeyOutcome::Consumed;
         }
         let hint = if key.mods.alt && matches!(key.code, KeyCode::Char(_)) {
-            "\u{2325} chord not bound here \u{2014} nothing typed"
+            "Option chord not bound here \u{2014} nothing typed"
         } else {
             "key not bound here"
         };

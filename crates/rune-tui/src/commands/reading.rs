@@ -5,7 +5,7 @@ use crate::messages;
 
 pub fn toggle(app: &mut App) {
     if matches!(app.merge, crate::merge::MergeState::Active { doc, .. } if doc == app.active) {
-        messages::warn(app, "finish or close the merge first");
+        messages::warn(app, crate::merge::hints::finish_first_refusal());
         return;
     }
     let editor_has_focus = focus::target(app) == FocusTarget::Editor;
@@ -18,7 +18,7 @@ pub fn toggle(app: &mut App) {
         ReadOnly::Reading => {
             doc.read_only = ReadOnly::No;
             doc.reading_link_focus = None;
-            "editing view"
+            "editing view".to_string()
         }
         ReadOnly::Always => {
             if let Some(message) = doc.read_only.refusal_message() {
@@ -75,7 +75,7 @@ mod tests {
         assert_eq!(app.active_doc().read_only, ReadOnly::Always);
         assert_eq!(
             crate::messages::newest_text(&app),
-            ReadOnly::Always.refusal_message()
+            ReadOnly::Always.refusal_message().as_deref()
         );
     }
 
@@ -98,12 +98,10 @@ mod tests {
         toggle(&mut app);
 
         assert_eq!(app.active_doc().read_only, ReadOnly::No);
-        assert!(
-            crate::messages::newest_text(&app)
-                .unwrap_or_default()
-                .contains("finish or close the merge"),
-            "expected the merge refusal status, got {:?}",
-            crate::messages::newest_text(&app)
+        assert_eq!(
+            crate::messages::newest_text(&app),
+            Some(crate::merge::hints::finish_first_refusal().as_str()),
+            "the refusal names the chord that finishes the merge"
         );
     }
 
@@ -124,7 +122,7 @@ mod tests {
         assert_eq!(app.active_doc().read_only, ReadOnly::Reading);
         assert_eq!(
             crate::messages::newest_text(&app),
-            ReadOnly::Reading.refusal_message()
+            ReadOnly::Reading.refusal_message().as_deref()
         );
     }
 }

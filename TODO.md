@@ -14,17 +14,6 @@ no automatic updates. Follow-up work for usable Linux distribution support:
 Prerelease versions skip package publishing (gated in workflow); future repos should
 inherit that behavior.
 
-## Chord labels hard-coded in user-facing text
-
-Several messages and footer rows spell a chord by hand instead of reading it from the binding
-table through `global::label_for` / `hint_for`: `^M` in `materialize_ack/reactions.rs` ("^M to
-merge") and `db_ack.rs` ("[^M]erge"), and `^K` in `footer_modes.rs`. The rename hint in
-`reactions.rs` rotted exactly this way when rename moved from `^R` to `F2` and was fixed in that
-change, and the find panel's "finish the merge first" refusal now reads its chord from the table;
-the rest will rot the same way the day their chord moves. Fix: one chokepoint that formats a
-message's chord from its `GlobalCommand` (or pane command), and tests that assert the label comes
-from the table.
-
 ## Audit the other overlays' focus paths for the title-focus-exclusivity bug class
 
 `find::take_focus` fixed a bug (OVERLAY-TITLE-EXCLUSIVE, repro `overlay-title-exclusive-03`) where a

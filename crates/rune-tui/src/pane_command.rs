@@ -505,7 +505,7 @@ mod tests {
             assert!(app.find().is_none(), "{cmd:?} must not open mid-merge");
             assert_eq!(
                 messages::newest_text(&app),
-                Some("finish the merge first (^M)")
+                Some(crate::merge::hints::finish_first_refusal().as_str())
             );
         }
     }

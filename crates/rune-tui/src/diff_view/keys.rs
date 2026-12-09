@@ -5,7 +5,7 @@ use rune_merge::RegionKind;
 use std::ops::Range;
 
 use crate::app::App;
-use crate::binding::{Binding, KeyPattern, resolve_in};
+use crate::binding::{Binding, KeyPattern, label_in, resolve_in};
 use crate::commands::edit_core::apply_edit_batch_with_cursors;
 use crate::commands::nav_scroll;
 use crate::document::DocumentId;
@@ -88,6 +88,10 @@ pub const DIFF_BINDINGS: &[Binding<DiffCommand>] = &[
         secondary: true,
     },
 ];
+
+pub(crate) fn label_for(cmd: DiffCommand) -> String {
+    label_in(DIFF_BINDINGS, cmd)
+}
 
 pub(crate) fn intercept(app: &mut App, key: KeyInput) -> bool {
     let Some(diff) = app.diff.as_ref() else {

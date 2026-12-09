@@ -1,7 +1,6 @@
 use crate::app::App;
 use crate::document::Document;
 use crate::find::matcher::{MatchOptions, Matcher};
-use crate::keymap::GlobalCommand;
 use crate::messages;
 use crate::runtime::Effects;
 use crate::viewport::ScrollMode;
@@ -91,8 +90,7 @@ pub(crate) fn open(app: &mut App, kind: FilterKind, expand_replace: bool, effect
         return;
     }
     if matches!(app.merge, crate::merge::MergeState::Active { doc, .. } if doc == app.active) {
-        let merge_key = crate::global::label_for(GlobalCommand::Merge);
-        messages::warn(app, format!("finish the merge first ({merge_key})"));
+        messages::warn(app, crate::merge::hints::finish_first_refusal());
         return;
     }
     let Some(clearance) = app.clear_title_for_overlay(effects) else {

@@ -110,9 +110,12 @@ pub fn adopt_load(
         ) if load_result.sync.kind == rune_db::SyncKind::Diverged
             && load_result.resumable_merge.is_none() =>
         {
+            let merge = crate::global::label_for(crate::global::GlobalCommand::Merge);
             messages::warn(
                 app,
-                "recovered unsaved changes — the file on disk has changed since \u{21c4} [^M]erge to reconcile",
+                format!(
+                    "recovered unsaved changes — the file on disk has changed since \u{21c4} {merge} to reconcile"
+                ),
             );
         }
         Some(

@@ -153,8 +153,9 @@ fn merge_resumes_after_restart() {
         rune_tui::messages::log_text(session_b.app())
     );
     assert!(
-        !rune_tui::messages::log_text(session_b.app()).contains("[^M]erge to reconcile"),
-        "a resumed merge must not also post the stale ^M invitation, got {:?}",
+        !rune_tui::messages::log_text(session_b.app())
+            .contains("the file on disk has changed since"),
+        "a resumed merge must not also post the stale merge invitation, got {:?}",
         rune_tui::messages::log_text(session_b.app())
     );
     assert_eq!(

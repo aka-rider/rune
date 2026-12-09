@@ -121,7 +121,10 @@ fn handle_refused_ack(app: &mut App, id: DocumentId, effects: &mut Effects) {
         if can_hand_off {
             messages::error(
                 app,
-                "save failed: the target was created by something else; your changes are unsaved \u{2014} ^M to merge",
+                format!(
+                    "save failed: the target was created by something else; your changes are unsaved \u{2014} {} to merge",
+                    crate::global::label_for(crate::keymap::GlobalCommand::Merge)
+                ),
             );
             super::seed_refusal_classification(app, id, rune_db::SyncKind::Diverged);
             let _ = crate::db_enqueue::load_document(

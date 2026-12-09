@@ -117,7 +117,7 @@ pub(crate) fn trigger_save(
     materialize_now(app, id, path, version, mode, &clearance, effects)
 }
 
-fn reading_refusal(app: &App, id: DocumentId) -> Option<&'static str> {
+fn reading_refusal(app: &App, id: DocumentId) -> Option<String> {
     let doc = app.doc(id)?;
     if doc.read_only == ReadOnly::Reading {
         doc.read_only.refusal_message()

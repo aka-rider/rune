@@ -102,6 +102,10 @@ pub fn resolve(key: KeyInput) -> Option<Command> {
     resolve_in(editor_bindings::EDITOR_BINDINGS, key)
 }
 
+pub(crate) fn label_for(cmd: Command) -> String {
+    crate::binding::label_in(editor_bindings::EDITOR_BINDINGS, cmd)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {

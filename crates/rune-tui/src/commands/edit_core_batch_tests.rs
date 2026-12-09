@@ -296,7 +296,9 @@ fn a_mutating_command_against_a_read_only_document_posts_the_reason_once_even_wh
     );
     assert_eq!(
         crate::messages::newest_text(&app),
-        crate::document::ReadOnly::Always.refusal_message(),
+        crate::document::ReadOnly::Always
+            .refusal_message()
+            .as_deref(),
         "the refusal must post the same wording the palette shows"
     );
     assert_eq!(

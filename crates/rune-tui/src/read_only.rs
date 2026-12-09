@@ -4,7 +4,7 @@ use crate::messages;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadOnly {
     No,
-    /// The user asked for reading view (⌃⇧P) — the same chord returns it,
+    /// The user asked for reading view — the same chord returns it,
     /// with the document's journal, `db` binding, and unsaved bytes intact.
     Reading,
     /// No editable form exists: the Help tab, the error banner, an image
@@ -13,11 +13,14 @@ pub enum ReadOnly {
 }
 
 impl ReadOnly {
-    pub fn refusal_message(&self) -> Option<&'static str> {
+    pub fn refusal_message(&self) -> Option<String> {
         match self {
             ReadOnly::No => None,
-            ReadOnly::Reading => Some("reading view — ⌃⇧P to edit"),
-            ReadOnly::Always => Some("this document is read-only"),
+            ReadOnly::Reading => Some(format!(
+                "reading view — {} to edit",
+                crate::global::label_for(crate::global::GlobalCommand::ToggleReadOnly)
+            )),
+            ReadOnly::Always => Some("this document is read-only".to_string()),
         }
     }
 }
@@ -29,5 +32,26 @@ impl App {
         };
         messages::warn(self, message);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::global::{GlobalCommand, label_for};
+
+    #[test]
+    fn reading_refusal_names_the_chord_that_leaves_reading_view() {
+        let chord = label_for(GlobalCommand::ToggleReadOnly);
+        assert_eq!(
+            ReadOnly::Reading.refusal_message(),
+            Some(format!("reading view — {chord} to edit"))
+        );
+        assert_eq!(chord, "^\u{21e7}P");
+    }
+
+    #[test]
+    fn a_writable_document_has_no_refusal() {
+        assert_eq!(ReadOnly::No.refusal_message(), None);
     }
 }

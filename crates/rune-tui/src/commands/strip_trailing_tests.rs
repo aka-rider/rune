@@ -232,7 +232,7 @@ fn an_interactive_save_in_reading_view_is_refused_and_says_why() {
     assert_eq!(content(&app, id), "Xedited  \n");
     assert_eq!(
         crate::messages::newest_text(&app),
-        ReadOnly::Reading.refusal_message()
+        ReadOnly::Reading.refusal_message().as_deref()
     );
 }
 

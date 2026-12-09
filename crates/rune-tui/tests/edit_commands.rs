@@ -375,7 +375,7 @@ fn reading_view_blocks_undo_and_redo() {
     );
     assert_eq!(
         rune_tui::messages::newest_text(&app),
-        ReadOnly::Reading.refusal_message(),
+        ReadOnly::Reading.refusal_message().as_deref(),
         "a reading-view undo refusal must surface a status message"
     );
 
@@ -392,7 +392,7 @@ fn reading_view_blocks_undo_and_redo() {
     );
     assert_eq!(
         rune_tui::messages::newest_text(&app),
-        ReadOnly::Reading.refusal_message(),
+        ReadOnly::Reading.refusal_message().as_deref(),
         "a reading-view redo refusal must surface a status message"
     );
 }

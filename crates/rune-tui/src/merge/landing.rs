@@ -182,7 +182,10 @@ pub(crate) fn handle_merge_prep_ack(
     };
     messages::info(
         app,
-        format!("{unresolved} conflict(s) to resolve — {}", super::VERB_HINT),
+        format!(
+            "{unresolved} conflict(s) to resolve — {}",
+            super::hints::verb_hint()
+        ),
     );
 }
 

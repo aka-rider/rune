@@ -146,7 +146,7 @@ impl App {
         // merge-suffixed tab, so renaming stays blocked until merge exits.
         if matches!(self.merge, crate::merge::MergeState::Active { doc, .. } if doc == self.active)
         {
-            crate::messages::warn(self, "can't rename while merge is active — ^M to exit");
+            crate::messages::warn(self, crate::merge::hints::rename_blocked());
             return;
         }
         let Some(target) = self

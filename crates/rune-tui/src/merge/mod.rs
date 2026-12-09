@@ -1,3 +1,4 @@
+pub(crate) mod hints;
 mod landing;
 mod persist;
 pub(crate) mod ranges;
@@ -10,7 +11,6 @@ pub(crate) use persist::resume_from_store;
 pub use session::{Block, BlockOrigin, Conflict, ConflictBlock, MergeSession, Resolution};
 pub use state::{MergeIntent, MergeState};
 
-pub(crate) const VERB_HINT: &str = "⇧⌘Y take disk · ⇧⌘U keep yours · ⇧⌘J/^K next/prev · Esc close";
 pub(crate) const NO_DIVERGENCE_REASON: &str = "no divergence to merge";
 
 use rune_db::SyncKind;
@@ -254,7 +254,10 @@ pub(crate) fn refuses_save(app: &mut App, target: crate::document::DocumentId) -
     }
     messages::warn(
         app,
-        format!("{unresolved} conflict(s) to resolve — {VERB_HINT}"),
+        format!(
+            "{unresolved} conflict(s) to resolve — {}",
+            hints::verb_hint()
+        ),
     );
     true
 }

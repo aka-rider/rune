@@ -219,7 +219,7 @@ mod tests {
         );
         assert_eq!(
             crate::messages::newest_text(&app),
-            ReadOnly::Always.refusal_message()
+            ReadOnly::Always.refusal_message().as_deref()
         );
     }
 }

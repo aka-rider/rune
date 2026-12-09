@@ -128,7 +128,9 @@ fn a_resolvable_racer_path_hands_off_to_a_load() {
     );
 
     assert!(
-        messages::newest_text(&app).is_some_and(|m| m.contains("^M")),
+        messages::newest_text(&app).is_some_and(|m| m.contains(&crate::global::label_for(
+            crate::keymap::GlobalCommand::Merge
+        ))),
         "got {:?}",
         messages::newest_text(&app)
     );

@@ -129,6 +129,18 @@ pub fn resolve_in<C: Copy>(table: &[Binding<C>], key: KeyInput) -> Option<C> {
         .map(|binding| binding.cmd)
 }
 
+// The chord a user-facing hint names for `cmd`: the first non-secondary
+// row of its table. Every message that shows a chord goes through here, so
+// a rebinding reaches the text with no edit to it.
+pub fn label_in<C: Copy + PartialEq>(table: &[Binding<C>], cmd: C) -> String {
+    let label = table
+        .iter()
+        .find(|binding| !binding.secondary && binding.cmd == cmd)
+        .map(Binding::label);
+    rune_core::assert_invariant!(label.is_some(), || "a hinted command has no primary chord");
+    label.unwrap_or_default()
+}
+
 // `Consumed` stops the pipeline there; `Ignored` lets a later stage see
 // the same key. `#[must_use]` because dropping the verdict is
 // indistinguishable from a bug that always consumes.
@@ -169,6 +181,25 @@ mod tests {
             mods: CTRL,
         };
         assert_eq!(resolve_in(TABLE, key), Some(TestCmd::Foo));
+    }
+
+    #[test]
+    fn label_in_names_the_primary_chord_and_skips_secondary_rows() {
+        const TABLE: &[Binding<TestCmd>] = &[
+            Binding {
+                key: KeyPattern::new(KeyCode::Char('j'), CTRL),
+                cmd: TestCmd::Foo,
+                help: "foo",
+                secondary: true,
+            },
+            Binding {
+                key: KeyPattern::new(KeyCode::Char('k'), CTRL),
+                cmd: TestCmd::Foo,
+                help: "foo",
+                secondary: false,
+            },
+        ];
+        assert_eq!(label_in(TABLE, TestCmd::Foo), "^K");
     }
 
     #[test]

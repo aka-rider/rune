@@ -9,8 +9,6 @@ use crate::messages;
 use super::session::{BlockOrigin, Resolution};
 use super::state::MergeState;
 
-const GATE_OPEN_STATUS: &str = "all conflicts resolved — ^M or Esc completes the merge";
-
 pub(crate) struct Delta {
     start: usize,
     old_len: usize,
@@ -90,7 +88,7 @@ pub(crate) fn remap_after_edit_batch(app: &mut App, id: DocumentId, applied: &[A
         }
     }
     if unresolved_before > 0 && session.unresolved_count() == 0 {
-        messages::info(app, GATE_OPEN_STATUS);
+        messages::info(app, super::hints::gate_open_status());
     }
 }
 
@@ -114,7 +112,7 @@ pub(crate) fn rederive_after_jump(app: &mut App, id: DocumentId, deltas: &[Delta
             app,
             id,
             session.saved_display_name,
-            "merge closed — undo removed the merged text; ^M to merge again",
+            super::hints::closed_by_undo(),
         );
         return;
     }
@@ -154,6 +152,6 @@ pub(crate) fn rederive_after_jump(app: &mut App, id: DocumentId, deltas: &[Delta
             .unwrap_or(session.cur);
     }
     if unresolved_before > 0 && session.unresolved_count() == 0 {
-        messages::info(app, GATE_OPEN_STATUS);
+        messages::info(app, super::hints::gate_open_status());
     }
 }

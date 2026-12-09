@@ -128,7 +128,7 @@ fn up_at_the_top_of_a_read_only_document_focuses_the_title() {
     );
     assert_eq!(
         rune_tui::messages::newest_text(&app),
-        ReadOnly::Always.refusal_message()
+        ReadOnly::Always.refusal_message().as_deref()
     );
 }
 
@@ -385,7 +385,7 @@ fn match_bracket_in_reading_view_refuses_instead_of_moving_an_invisible_caret() 
     );
     assert_eq!(
         rune_tui::messages::newest_text(&app),
-        ReadOnly::Reading.refusal_message(),
+        ReadOnly::Reading.refusal_message().as_deref(),
         "a consumed-but-inapplicable key must still give the user feedback"
     );
 }

@@ -84,8 +84,12 @@ fn diverged_load_ack_installs_the_bridged_draft_dirty_with_the_disk_changed_hint
         footer_text(app)
     );
     assert!(
-        rune_tui::messages::newest_text(app)
-            .is_some_and(|s| s.contains("recovered unsaved changes") && s.contains("disk")),
+        rune_tui::messages::newest_text(app).is_some_and(|s| s
+            .contains("recovered unsaved changes")
+            && s.contains(&rune_tui::binding::label_in(
+                rune_tui::keymap::GLOBAL_BINDINGS,
+                rune_tui::keymap::GlobalCommand::Merge
+            ))),
         "G0: a bridged-and-diverged load must post an open-time banner, got {:?}",
         rune_tui::messages::newest_text(app)
     );

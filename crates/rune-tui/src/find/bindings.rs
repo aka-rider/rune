@@ -1,4 +1,4 @@
-use crate::binding::{Binding, KeyPattern};
+use crate::binding::{Binding, KeyPattern, label_in};
 use crate::find::ChipKind;
 use crate::keymap::{KeyCode, Mods};
 
@@ -168,8 +168,5 @@ pub const FIND_BINDINGS: &[Binding<FindCommand>] = &[
 ];
 
 pub(crate) fn label_for(cmd: FindCommand) -> String {
-    FIND_BINDINGS
-        .iter()
-        .find(|b| !b.secondary && b.cmd == cmd)
-        .map_or_default(Binding::label)
+    label_in(FIND_BINDINGS, cmd)
 }

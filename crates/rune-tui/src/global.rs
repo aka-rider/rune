@@ -1,4 +1,4 @@
-use crate::binding::{Binding, KeyPattern};
+use crate::binding::{Binding, KeyPattern, label_in};
 use crate::keymap::{KeyCode, Mods, QuitKey};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -355,7 +355,7 @@ pub fn hint_for(cmd: GlobalCommand) -> Option<(String, &'static str)> {
 }
 
 pub(crate) fn label_for(cmd: GlobalCommand) -> String {
-    hint_for(cmd).map_or_default(|(label, _)| label)
+    label_in(GLOBAL_BINDINGS, cmd)
 }
 
 fn canonical(cmd: GlobalCommand) -> Option<&'static Binding<GlobalCommand>> {

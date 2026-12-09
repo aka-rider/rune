@@ -1,18 +1,19 @@
 use ratatui::text::Span;
 
 use crate::app::App;
+use crate::diff_view::keys::{DiffCommand, label_for as verb_key};
 use crate::footer_hints::hint_entry_spans;
 use crate::guard::{self, GuardKind, GuardPrompt};
 use crate::keymap::GlobalCommand;
 
 pub(crate) fn hint_row<const N: usize>(
     app: &App,
-    entries: [(&str, &'static str); N],
+    entries: [(String, &'static str); N],
 ) -> Vec<Span<'static>> {
     entries
         .into_iter()
         .enumerate()
-        .flat_map(|(i, (key, help))| hint_entry_spans(&app.theme, i, key.to_string(), help, true))
+        .flat_map(|(i, (key, help))| hint_entry_spans(&app.theme, i, key, help, true))
         .collect()
 }
 
@@ -35,10 +36,10 @@ pub(crate) fn merge_hint_spans(app: &App, unresolved: usize) -> Vec<Span<'static
     spans.extend(hint_row(
         app,
         [
-            ("\u{21e7}\u{2318}Y", "take disk"),
-            ("\u{21e7}\u{2318}U", "keep yours"),
-            ("\u{21e7}\u{2318}J", "next"),
-            ("^K", "prev"),
+            (verb_key(DiffCommand::TakeTheirs), "take disk"),
+            (verb_key(DiffCommand::TakeOurs), "keep yours"),
+            (verb_key(DiffCommand::NextHunk), "next"),
+            (verb_key(DiffCommand::PrevHunk), "prev"),
         ],
     ));
     spans.push(Span::styled(
@@ -123,6 +124,7 @@ pub(crate) fn guard_spans(app: &App, prompt: &GuardPrompt) -> Vec<Span<'static>>
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use crate::app::App;
+    use crate::diff_view::keys::{DiffCommand, label_for as verb_key};
     use crate::footer::footer_text;
     use rune_core::buffer::Buffer;
     use rune_vfs::Mem;
@@ -155,9 +157,18 @@ mod tests {
             },
         };
 
+        let [theirs, ours, next, prev] = [
+            DiffCommand::TakeTheirs,
+            DiffCommand::TakeOurs,
+            DiffCommand::NextHunk,
+            DiffCommand::PrevHunk,
+        ]
+        .map(verb_key);
         assert_eq!(
             footer_text(&app),
-            "\u{2699} merge \u{2014} \u{21e7}\u{2318}Y take disk  \u{21e7}\u{2318}U keep yours  \u{21e7}\u{2318}J next  ^K prev  · 0 left"
+            format!(
+                "\u{2699} merge \u{2014} {theirs} take disk  {ours} keep yours  {next} next  {prev} prev  · 0 left"
+            )
         );
     }
 

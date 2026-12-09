@@ -45,11 +45,9 @@ fn position_status(session: &MergeSession, idx: usize) -> String {
     let total = peers.len();
     match pair.block.origin {
         BlockOrigin::Conflict => {
-            format!("conflict {ordinal}/{total} — {}", super::VERB_HINT)
+            format!("conflict {ordinal}/{total} — {}", super::hints::verb_hint())
         }
-        BlockOrigin::AutoApplied => {
-            format!("applied hunk {ordinal}/{total} — ⇧⌘U reverts to yours")
-        }
+        BlockOrigin::AutoApplied => super::hints::applied_hunk(ordinal, total),
     }
 }
 
@@ -254,7 +252,7 @@ pub(crate) fn take_ours(app: &mut App) {
                     super::persist::enqueue_merge_progress(app, doc, &content, &pairs);
                 } else {
                     set_resolution(app, idx, Resolution::KeptOurs);
-                    messages::info(app, "kept yours — ⇧⌘U reopens");
+                    messages::info(app, super::hints::kept_yours());
                     after_resolution(app, doc);
                 }
             }

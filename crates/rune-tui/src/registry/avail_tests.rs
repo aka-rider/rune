@@ -93,7 +93,7 @@ fn read_only_document_greys_paste_and_uppercase_below_available_rows() {
     assert_eq!(app.active_doc().buffer().version(), version_before);
     assert_eq!(
         app.palette().and_then(|s| s.refusal.clone()),
-        ReadOnly::Reading.refusal_message().map(str::to_string)
+        ReadOnly::Reading.refusal_message()
     );
     assert!(
         app.palette().is_some(),
