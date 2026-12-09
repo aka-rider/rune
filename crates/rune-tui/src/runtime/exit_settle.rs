@@ -116,6 +116,12 @@ pub fn settle_exit(
     }
     report_unfinished(app);
     report_lagging_journals(app);
+    if let Some(db) = app.db.as_ref() {
+        db.bridge.detach();
+    }
+    while let Ok(msg) = rx.try_recv() {
+        react(app, msg, tx, publishers);
+    }
     let mut errors: Vec<String> = crate::messages::problems_since(app, posts_on_screen)
         .into_iter()
         .map(String::from)
