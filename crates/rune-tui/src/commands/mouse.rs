@@ -2,6 +2,9 @@ use rune_core::coords::{BufferOffset, VisualCol};
 use rune_core::cursor::{Cursor, CursorSet, CursorSpec};
 
 use crate::app::App;
+use crate::commands::mouse_drag::{
+    begin_editor_drag, editor_drag_is_live, end_text_drag, handle_left_drag,
+};
 use crate::commands::mouse_hit::hit_test;
 use crate::commands::nav::word_range_at;
 use crate::commands::nav_line::line_range_incl_newline;
@@ -17,12 +20,10 @@ use crate::navigate;
 use crate::opentabs;
 use crate::pane::Pane;
 use crate::pointer::{Drag, MouseButton, MouseInput, MouseKind};
-use crate::runtime::{Effects, Msg, TimerKey, TimerMsgKey};
-use rune_syntax::wrap::WrapMode;
+use crate::runtime::Effects;
 
 pub(crate) const WHEEL_ROWS: isize = 3;
 const WHEEL_COLS: isize = 6;
-const DRAG_AUTOSCROLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
 
 pub fn handle(app: &mut App, input: MouseInput, effects: &mut Effects) {
     // A fresh press ends any latched gesture rather than being swallowed:
@@ -85,20 +86,24 @@ pub fn handle(app: &mut App, input: MouseInput, effects: &mut Effects) {
     // rect the pointer currently sits over, so a drag that has wandered
     // outside its origin pane (or a release out past the frame edge) still
     // reaches the document it began on instead of being dropped silently.
-    if let Some(Drag::Text { anchor, pane }) = app.pointer.drag {
+    if let Some(Drag::Editor(drag)) = app.pointer.drag
+        && !editor_drag_is_live(app, drag)
+    {
+        end_text_drag(app);
+    }
+    if let Some(drag @ (Drag::Editor(_) | Drag::Messages { .. })) = app.pointer.drag {
         match input.kind {
             MouseKind::Drag(MouseButton::Left) => {
-                match pane {
-                    Pane::Editor => handle_left_drag(app, anchor, input),
-                    Pane::Messages => messages::mouse(app, input, effects),
-                    Pane::Explorer | Pane::Tabs | Pane::Title => {}
+                match drag {
+                    Drag::Editor(editor) => handle_left_drag(app, editor.anchor, input),
+                    Drag::Messages { .. } => messages::mouse(app, input, effects),
+                    Drag::Splitter { .. } | Drag::Palette => {}
                 }
                 return;
             }
             MouseKind::Up(MouseButton::Left) => {
-                app.pointer.drag = None;
-                end_drag_autoscroll(app);
-                if pane == Pane::Messages {
+                end_text_drag(app);
+                if matches!(drag, Drag::Messages { .. }) {
                     messages::mouse(app, input, effects);
                 }
                 return;
@@ -109,10 +114,7 @@ pub fn handle(app: &mut App, input: MouseInput, effects: &mut Effects) {
             | MouseKind::ScrollUp
             | MouseKind::ScrollDown
             | MouseKind::ScrollLeft
-            | MouseKind::ScrollRight => {
-                app.pointer.drag = None;
-                end_drag_autoscroll(app);
-            }
+            | MouseKind::ScrollRight => end_text_drag(app),
         }
     }
 
@@ -324,19 +326,13 @@ fn handle_left_down(app: &mut App, input: MouseInput, col: u16, row: u16, effect
             id,
         };
         doc.move_cursors_closing_undo_group(CursorSet::new_from(&[extended]));
-        app.pointer.drag = Some(Drag::Text {
-            anchor: anchor.get(),
-            pane: Pane::Editor,
-        });
+        begin_editor_drag(app, anchor.get());
         return;
     }
 
     let doc = app.active_doc_mut();
     if place_click_cursor(doc, offset, desired_col, count) {
-        app.pointer.drag = Some(Drag::Text {
-            anchor: offset,
-            pane: Pane::Editor,
-        });
+        begin_editor_drag(app, offset);
     } else {
         app.pointer.drag = None;
     }
@@ -414,65 +410,6 @@ pub(crate) fn extend_drag_cursor(
         id,
     };
     doc.move_cursors_closing_undo_group(CursorSet::new_from(&[extended]));
-}
-
-fn handle_left_drag(app: &mut App, anchor: usize, input: MouseInput) {
-    let area = app.frame_area();
-    let geo = crate::layout::geometry(area, app);
-    let editor = geo.editor;
-    let point = ratatui::layout::Position::new(input.column, input.row);
-    let beside_the_pane = (editor.y..editor.bottom()).contains(&input.row)
-        && !(editor.x..editor.right()).contains(&input.column);
-    let held_beside = beside_the_pane && app.active_doc().wrap_mode() == WrapMode::Off;
-    if !held_beside {
-        end_drag_autoscroll(app);
-        if !editor.contains(point) {
-            return;
-        }
-    } else {
-        // A held pointer reports nothing more, so the tick replays this
-        // drag until the button goes up or the pointer comes back.
-        app.pointer.last_drag_input = Some(input);
-        app.timers.arm(
-            TimerKey::from(TimerMsgKey::DragAutoscroll),
-            DRAG_AUTOSCROLL_INTERVAL,
-            Msg::Timer {
-                key: TimerMsgKey::DragAutoscroll,
-                generation: 0,
-            },
-        );
-    }
-    let column = input
-        .column
-        .clamp(editor.x, editor.right().saturating_sub(1));
-    let col = column.saturating_sub(editor.x);
-    let row = input.row.saturating_sub(editor.y);
-    let Some((offset, desired_col)) = hit_test(app, app.active_doc(), row, col) else {
-        return;
-    };
-    let doc = app.active_doc_mut();
-    extend_drag_cursor(doc, anchor, offset, desired_col);
-}
-
-/// Forgets the replayable pointer and cancels the pending tick, so a tick
-/// can never re-run a drag the user has already moved on from.
-fn end_drag_autoscroll(app: &mut App) {
-    app.pointer.last_drag_input = None;
-    app.timers
-        .cancel(TimerKey::from(TimerMsgKey::DragAutoscroll));
-}
-
-/// One autoscroll tick: replays the held drag, which scrolls the view and
-/// re-arms the timer while the pointer is still beside the pane.
-pub(crate) fn autoscroll_tick(app: &mut App) {
-    if let Some(Drag::Text {
-        anchor,
-        pane: Pane::Editor,
-    }) = app.pointer.drag
-        && let Some(input) = app.pointer.last_drag_input
-    {
-        handle_left_drag(app, anchor, input);
-    }
 }
 
 #[cfg(test)]

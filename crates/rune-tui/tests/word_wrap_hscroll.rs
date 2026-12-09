@@ -234,3 +234,44 @@ fn an_edit_that_leaves_the_caret_where_it_was_still_brings_the_view_back_to_it()
         "the caret is back at its old offset but the buffer changed under it"
     );
 }
+
+fn select_all_then_type_x(app: &mut App) {
+    press(app, KeyCode::Char('a'), tui_edit_common::SUP);
+    press(app, KeyCode::Char('x'), Mods::NONE);
+}
+
+#[test]
+fn a_tick_after_select_all_does_not_replay_the_drag() {
+    let mut app = drag_past_the_right_edge();
+    press(&mut app, KeyCode::Char('a'), tui_edit_common::SUP);
+    let len = app.active_doc().buffer().len();
+
+    autoscroll_tick(&mut app);
+
+    let selection = app.active_doc().cursors().primary().selection_range();
+    assert_eq!((selection.0.get(), selection.1.get()), (0, len));
+}
+
+#[test]
+fn a_tick_after_a_keyboard_edit_does_not_replay_a_drag_anchored_in_the_old_text() {
+    let mut app = drag_past_the_right_edge();
+    select_all_then_type_x(&mut app);
+
+    autoscroll_tick(&mut app);
+
+    assert_eq!(app.active_doc().buffer().content(), "x");
+    assert_eq!(app.active_doc().cursors().primary().position.get(), 1);
+}
+
+#[test]
+fn a_paste_during_a_held_drag_ends_it_so_the_next_tick_cannot_replay_the_old_anchor() {
+    let mut app = drag_past_the_right_edge();
+    let mut effects = Effects::default();
+    app::update(&mut app, Msg::Paste("x".to_string()), &mut effects);
+    let after_paste = app.active_doc().buffer().content().to_string();
+
+    autoscroll_tick(&mut app);
+
+    assert_eq!(app.active_doc().buffer().content(), after_paste);
+    assert!(app.pointer.drag.is_none());
+}

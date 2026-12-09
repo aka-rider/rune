@@ -148,22 +148,24 @@ pub enum Splitter {
 }
 
 #[derive(Clone, Copy, Debug)]
+pub struct EditorDrag {
+    pub anchor: usize,
+    pub doc: crate::document::DocumentId,
+    pub buffer_version: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
 pub enum Drag {
-    // Carries `pane` so a release or a continuation event routes back to
-    // the SAME document the gesture began in, never whichever one happens
-    // to be active or under the pointer later — a drag begun in the
-    // messages pane must never bleed into the editor's own selection.
-    Text {
-        anchor: usize,
-        pane: crate::pane::Pane,
-    },
+    // The anchor is a byte offset, so the gesture is only meaningful in
+    // the document and buffer version it began in.
+    Editor(EditorDrag),
+    // A drag begun in the messages pane must never bleed into the
+    // editor's own selection.
+    Messages { anchor: usize },
     // Moving a splitter. `grab_delta` is the offset between the grabbed
     // cell and the splitter's own edge, so the splitter never jumps to
     // the pointer on the first drag event.
-    Splitter {
-        which: Splitter,
-        grab_delta: i32,
-    },
+    Splitter { which: Splitter, grab_delta: i32 },
     // Dragging across the open command palette's own row list: each tick
     // moves the selection to the row under the pointer, never executing
     // it — only a click (or Enter) does that.

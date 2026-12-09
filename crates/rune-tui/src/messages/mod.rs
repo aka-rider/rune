@@ -399,21 +399,14 @@ fn mouse_down(app: &mut App, input: MouseInput, effects: &mut Effects) {
     let count = app.pointer.register_click(now, input.column, input.row);
 
     if place_click_cursor(&mut app.messages.doc, offset, desired_col, count) {
-        app.pointer.drag = Some(Drag::Text {
-            anchor: offset,
-            pane: Pane::Messages,
-        });
+        app.pointer.drag = Some(Drag::Messages { anchor: offset });
     } else {
         app.pointer.drag = None;
     }
 }
 
 fn mouse_drag(app: &mut App, input: MouseInput) {
-    let Some(Drag::Text {
-        anchor,
-        pane: Pane::Messages,
-    }) = app.pointer.drag
-    else {
+    let Some(Drag::Messages { anchor }) = app.pointer.drag else {
         return;
     };
     let Some((row, col)) = relative(app, input) else {

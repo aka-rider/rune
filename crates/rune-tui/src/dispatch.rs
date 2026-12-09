@@ -1,5 +1,5 @@
 use crate::app::App;
-use crate::commands::{clipboard, edit, editor_exec, mouse};
+use crate::commands::{clipboard, edit, editor_exec, mouse, mouse_drag};
 use crate::document::DocumentId;
 use crate::focus::FocusTarget;
 use crate::highlight::PassOutcome;
@@ -10,7 +10,10 @@ use crate::{explorer, explorer_keys, materialize_ack, opentabs};
 
 pub(crate) fn update_inner(app: &mut App, msg: Msg, effects: &mut Effects) {
     match msg {
-        Msg::Key(key) => handle_key(app, key, effects),
+        Msg::Key(key) => {
+            mouse_drag::end_text_drag(app);
+            handle_key(app, key, effects);
+        }
         Msg::UnsupportedKey => crate::messages::warn(app, "key not supported by rune"),
         Msg::PumpGraphics => {}
         Msg::Mouse(input) => mouse::handle(app, input, effects),
@@ -61,7 +64,7 @@ pub(crate) fn update_inner(app: &mut App, msg: Msg, effects: &mut Effects) {
             TimerMsgKey::ProjectSearchDebounce => {
                 crate::find::project::handle_debounce(app, effects)
             }
-            TimerMsgKey::DragAutoscroll => crate::commands::mouse::autoscroll_tick(app),
+            TimerMsgKey::DragAutoscroll => crate::commands::mouse_drag::autoscroll_tick(app),
             TimerMsgKey::MessagesCollapse => {
                 let generation = crate::generation::MessagesCollapseGen::from_raw(generation);
                 if crate::messages::is_armed(app, generation) {

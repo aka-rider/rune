@@ -11,6 +11,7 @@ pub use editor_exec::document_edge_message;
 pub mod language;
 pub(crate) mod line_blocks;
 pub mod mouse;
+pub(crate) mod mouse_drag;
 pub(crate) mod mouse_hit;
 pub mod multi;
 pub mod nav;
