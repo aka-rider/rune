@@ -21,7 +21,7 @@ pub fn draw(app: &App, area: Rect, frame: &mut Frame) {
     if area.height == 0 {
         return;
     }
-    let focused = state.focused && state.focus == Control::Results;
+    let focused = state.focused() && state.focus == Control::Results;
     let lines = result_lines(
         app,
         project,

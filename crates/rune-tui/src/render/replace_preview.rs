@@ -19,7 +19,7 @@ struct Preview<'a> {
 }
 
 fn preview<'a>(app: &'a App, doc: &Document) -> Option<Preview<'a>> {
-    let state = app.find().filter(|state| state.focused)?;
+    let state = app.find().filter(|state| state.focused())?;
     let replace = state.replace.as_ref()?;
     let matcher = state.pattern.as_ref().ok()?;
     let current = state.doc == app.active && state.buffer_version == doc.buffer().version();

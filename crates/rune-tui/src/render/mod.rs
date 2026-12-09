@@ -378,7 +378,7 @@ fn draw_left_pane(app: &App, geo: &crate::layout::Geometry, frame: &mut Frame) {
     let projectsearch_active = crate::find::project::listed(app);
     let results_focused = app
         .find()
-        .is_some_and(|state| state.focused && state.focus == crate::find::Control::Results);
+        .is_some_and(|state| state.focused() && state.focus == crate::find::Control::Results);
 
     let title = if filesearch_active {
         " Open File ".to_string()

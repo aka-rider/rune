@@ -129,7 +129,7 @@ impl Rig {
         let geo = crate::layout::geometry(self.app.frame_area(), &self.app);
         click(&mut self.app, geo.editor.x, geo.editor.y);
         assert!(
-            !find(&self.app).focused,
+            !find(&self.app).focused(),
             "test setup: the panel stays open but unfocused"
         );
     }

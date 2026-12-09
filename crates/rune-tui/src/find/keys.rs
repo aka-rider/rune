@@ -251,7 +251,7 @@ pub(crate) fn click(
 pub(crate) fn paste(app: &mut App, text: &str) {
     let Some(target) = app
         .find()
-        .filter(|state| state.focused)
+        .filter(|state| state.focused())
         .map(FindState::paste_target)
     else {
         return;

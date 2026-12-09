@@ -26,7 +26,7 @@ pub fn from_pane(pane: Pane) -> FocusTarget {
 
 pub fn target(app: &App) -> FocusTarget {
     match &app.overlay {
-        crate::overlay::Overlay::Find(state) if state.focused => FocusTarget::Find,
+        crate::overlay::Overlay::Find(state) if state.focused() => FocusTarget::Find,
         crate::overlay::Overlay::FileSearch(_) => FocusTarget::FileSearch,
         crate::overlay::Overlay::Palette(_) => FocusTarget::Palette,
         _ => from_pane(app.focus()),

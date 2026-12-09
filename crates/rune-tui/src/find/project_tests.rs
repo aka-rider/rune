@@ -39,7 +39,7 @@ fn ctrl_shift_f_opens_the_workspace_filter_with_the_this_file_chip_off() {
     search_project(&mut app, "needle", &mut effects);
 
     assert_eq!(find(&app).filter_kind(), FilterKind::Workspace);
-    assert!(find(&app).focused);
+    assert!(find(&app).focused());
     assert_eq!(find(&app).focus, Control::Find);
     assert_eq!(
         chip_fg(&mut app, "This file"),
@@ -330,7 +330,7 @@ fn ctrl_g_steps_to_the_next_result_file_and_opens_it() {
         app.active_doc().path(),
         Some(std::path::Path::new("/root/b.md"))
     );
-    assert!(find(&app).focused, "the panel stays open and focused");
+    assert!(find(&app).focused(), "the panel stays open and focused");
 
     press_into(&mut app, key(KeyCode::Char('g'), CTRL), &mut effects);
     assert_eq!(project(&app).list.cursor, 0, "next wraps to the first hit");
@@ -347,7 +347,7 @@ fn ctrl_f_on_a_project_panel_switches_it_to_file_scope_and_back() {
 
     press(&mut app, key(KeyCode::Char('f'), CTRL));
     assert_eq!(find(&app).filter_kind(), FilterKind::ThisFile);
-    assert!(find(&app).focused);
+    assert!(find(&app).focused());
 
     open_project_find(&mut app);
     assert_eq!(find(&app).filter_kind(), FilterKind::Workspace);
@@ -411,5 +411,5 @@ fn enter_with_no_results_reports_instead_of_vanishing() {
         crate::messages::newest_text(&app),
         Some("no matches for \"needle\" in the project")
     );
-    assert!(find(&app).focused);
+    assert!(find(&app).focused());
 }

@@ -8,6 +8,7 @@ use crate::document::DocumentId;
 use crate::field::TextField;
 use crate::find::matcher::{MatchOptions, Matcher, PatternError};
 use crate::find::{globs, project};
+use crate::overlay::OverlayClearance;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FilterKind {
@@ -102,8 +103,20 @@ impl Origin {
     }
 }
 
+pub(crate) struct PanelFocus(bool);
+
+impl PanelFocus {
+    pub(crate) fn taken(_: &OverlayClearance) -> PanelFocus {
+        PanelFocus(true)
+    }
+
+    pub(crate) fn left() -> PanelFocus {
+        PanelFocus(false)
+    }
+}
+
 pub(crate) struct FindState {
-    pub focused: bool,
+    pub panel: PanelFocus,
     pub options: MatchOptions,
     pub focus: Control,
     pub find: FieldState,
@@ -122,6 +135,10 @@ pub(crate) struct FindState {
 }
 
 impl FindState {
+    pub(crate) fn focused(&self) -> bool {
+        self.panel.0
+    }
+
     pub(crate) fn filter_kind(&self) -> FilterKind {
         self.filter.kind()
     }

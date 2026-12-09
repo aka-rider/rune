@@ -288,7 +288,7 @@ fn the_panel_stays_open_and_focused_after_replace_all() {
     fx.replace_all();
 
     let state = fx.app.find().expect("the panel is still open");
-    assert!(state.focused);
+    assert!(state.focused());
     assert!(state.project().is_some());
     assert_eq!(state.focus, crate::find::Control::Replace);
 }

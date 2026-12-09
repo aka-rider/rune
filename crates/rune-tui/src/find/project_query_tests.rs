@@ -269,7 +269,7 @@ fn a_click_on_a_visible_row_opens_it_and_keeps_the_panel_focused_on_the_results(
         &mut effects,
     );
 
-    assert!(find(&app).focused, "a row click keeps the panel focused");
+    assert!(find(&app).focused(), "a row click keeps the panel focused");
     assert_eq!(find(&app).focus, crate::find::Control::Results);
     assert_eq!(
         app.active_doc().path(),

@@ -93,6 +93,10 @@ impl App {
         (self.blur_title(effects) == FocusChange::Moved).then_some(OverlayClearance(()))
     }
 
+    pub(crate) fn title_left_alone(&self) -> Option<OverlayClearance> {
+        (self.focus() != crate::pane::Pane::Title).then_some(OverlayClearance(()))
+    }
+
     // The finder closes through `filesearch::cancel` rather than a bare
     // overlay reset, so its own focus/return-to restore stays coherent.
     pub(crate) fn close_all_overlays(&mut self, effects: &mut Effects) {
@@ -119,7 +123,7 @@ impl App {
 
     pub(crate) fn overlay_owns_focus(&self) -> bool {
         match &self.overlay {
-            Overlay::Find(state) => state.focused,
+            Overlay::Find(state) => state.focused(),
             Overlay::FileSearch(_) | Overlay::Palette(_) => true,
             Overlay::None | Overlay::ExplorerFind(_) => false,
         }
@@ -165,7 +169,7 @@ impl App {
 
     pub fn replace_field_focused(&self) -> bool {
         self.find()
-            .is_some_and(|state| state.focused && state.focus == crate::find::Control::Replace)
+            .is_some_and(|state| state.focused() && state.focus == crate::find::Control::Replace)
     }
 
     pub fn find_paste_field(&self) -> Option<FindFieldFacts> {

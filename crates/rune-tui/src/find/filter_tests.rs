@@ -46,7 +46,7 @@ fn ctrl_shift_f_opens_the_workspace_filter_and_ctrl_f_switches_it_back_without_c
 
     press_into(&mut app, ctrl('f'), &mut effects);
     assert_eq!(find(&app).filter_kind(), FilterKind::ThisFile);
-    assert!(find(&app).focused);
+    assert!(find(&app).focused());
     assert_eq!(find(&app).focus, Control::Find);
 }
 

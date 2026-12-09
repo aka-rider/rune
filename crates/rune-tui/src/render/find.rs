@@ -18,7 +18,7 @@ pub fn draw(app: &App, panel: &FindPanelGeometry, frame: &mut Frame) {
         return;
     };
     let theme = &app.theme;
-    let border = if state.focused {
+    let border = if state.focused() {
         theme.chrome.active_border
     } else {
         theme.chrome.inactive_border
@@ -30,7 +30,7 @@ pub fn draw(app: &App, panel: &FindPanelGeometry, frame: &mut Frame) {
     frame.render_widget(block, panel.frame);
 
     let readout = readout(app, state, theme);
-    let find_focused = state.focused && state.focus == Control::Find;
+    let find_focused = state.focused() && state.focus == Control::Find;
     let (find_cursor, find_selection) = caret_state(&state.find.editor);
     draw_field(
         frame,
@@ -50,7 +50,7 @@ pub fn draw(app: &App, panel: &FindPanelGeometry, frame: &mut Frame) {
 
     if let (Some(replace), Some(field)) = (&state.replace, panel.replace_field) {
         draw_rule(frame, panel.frame, field.y.saturating_sub(1), border);
-        let replace_focused = state.focused && state.focus == Control::Replace;
+        let replace_focused = state.focused() && state.focus == Control::Replace;
         let (replace_cursor, replace_selection) = caret_state(&replace.editor);
         draw_field(
             frame,
@@ -83,7 +83,7 @@ pub fn draw(app: &App, panel: &FindPanelGeometry, frame: &mut Frame) {
                     prompt,
                     text: field.editor.text(),
                     readout: None,
-                    focused: state.focused && state.focus == control,
+                    focused: state.focused() && state.focus == control,
                     cursor,
                     selection,
                 },

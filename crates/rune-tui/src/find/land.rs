@@ -97,7 +97,7 @@ pub(crate) fn on_reply(app: &mut App, effects: &mut Effects) {
     let Some(state) = app.find() else {
         return;
     };
-    if !state.focused {
+    if !state.focused() {
         return;
     }
     let Some(project) = state.project() else {

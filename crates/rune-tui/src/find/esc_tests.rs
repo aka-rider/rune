@@ -19,7 +19,7 @@ fn esc_from_the_editor_closes_a_kept_panel_before_the_old_ladder_runs() {
     press(&mut app, shift_right());
     let selected = app.active_doc().cursors().clone();
     assert!(
-        !find(&app).focused,
+        !find(&app).focused(),
         "test setup: the click unfocused the panel"
     );
 
@@ -78,7 +78,7 @@ fn esc_after_a_tab_switch_closes_the_panel_and_stays_on_the_new_tab() {
         .expect("second tab is listed");
     assert!(crate::workspace::select_tab(&mut app, second_idx));
     assert_eq!(app.active, second);
-    assert!(!find(&app).focused, "navigating away unfocuses the panel");
+    assert!(!find(&app).focused(), "navigating away unfocuses the panel");
     assert_eq!(find(&app).origin.doc, second);
 
     press(&mut app, esc_key());
@@ -100,7 +100,7 @@ fn esc_does_not_restore_an_origin_cursor_into_a_buffer_edited_since() {
     }
     assert_eq!(app.active_doc().buffer().content(), "", "test setup");
     open_find(&mut app);
-    assert!(find(&app).focused, "test setup: the panel has focus again");
+    assert!(find(&app).focused(), "test setup: the panel has focus again");
 
     press(&mut app, esc_key());
 
@@ -112,7 +112,7 @@ fn panel_kept_open_with(app: &mut App) {
     open_find(app);
     type_str(app, "world");
     click_into_editor(app);
-    assert!(app.find().is_some_and(|state| !state.focused));
+    assert!(app.find().is_some_and(|state| !state.focused()));
 }
 
 fn focus(app: &mut App, pane: Pane) {
@@ -190,7 +190,7 @@ fn title_stuck_on_a_refused_rename_with_the_panel_left_open() -> App {
     assert_eq!(app.focus(), Pane::Title, "test setup: the title took focus");
     app.doc_mut(id).expect("doc").read_only = crate::read_only::ReadOnly::Always;
     press(&mut app, backspace());
-    assert!(app.find().is_some_and(|state| !state.focused));
+    assert!(app.find().is_some_and(|state| !state.focused()));
     app
 }
 
@@ -224,4 +224,33 @@ fn clicking_into_the_panel_never_hands_it_the_keyboard_while_a_refused_rename_ho
 
     assert_eq!(app.focus(), Pane::Title);
     assert_ne!(crate::focus::target(&app), crate::focus::FocusTarget::Find);
+}
+
+#[test]
+fn a_navigation_that_leaves_the_title_focused_does_not_hand_the_panel_back_the_keyboard() {
+    let mut app = app_with("hi hi");
+    open_find(&mut app);
+    assert!(find(&app).focused(), "test setup: the panel has focus");
+
+    crate::find::navigating_as_panel(&mut app, |app| {
+        crate::find::accept_location(app);
+        app.focus_title();
+    });
+
+    assert_eq!(app.focus(), Pane::Title);
+    assert!(
+        !find(&app).focused(),
+        "the title and the panel must never both take the keyboard"
+    );
+    assert_eq!(crate::focus::target(&app), crate::focus::FocusTarget::Title);
+}
+
+#[test]
+fn a_navigation_hands_a_focused_panel_its_keyboard_back() {
+    let mut app = app_with("hi hi");
+    open_find(&mut app);
+
+    crate::find::navigating_as_panel(&mut app, crate::find::accept_location);
+
+    assert!(find(&app).focused());
 }

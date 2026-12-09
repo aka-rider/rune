@@ -1,6 +1,7 @@
 use crate::app::App;
 use crate::document::Document;
 use crate::find::matcher::{MatchOptions, Matcher};
+use crate::find::state::PanelFocus;
 use crate::messages;
 use crate::runtime::Effects;
 use crate::viewport::ScrollMode;
@@ -104,7 +105,7 @@ pub(crate) fn open(app: &mut App, kind: FilterKind, expand_replace: bool, effect
     let replace_history_generation = app.next_replace_history_gen.mint();
     app.open_find(
         FindState {
-            focused: true,
+            panel: PanelFocus::taken(&clearance),
             options: MatchOptions::default(),
             focus: Control::Find,
             find: FieldState::seeded(seed),
@@ -146,7 +147,7 @@ fn refocus(app: &mut App, kind: FilterKind, expand_replace: bool, effects: &mut 
     let Some(state) = app.find() else {
         return;
     };
-    if switched || !state.focused || state.focus != Control::Find {
+    if switched || !state.focused() || state.focus != Control::Find {
         if take_focus(app, effects)
             && let Some(state) = app.find_mut()
         {
@@ -211,7 +212,7 @@ pub(crate) fn close(app: &mut App, restore: bool) {
 }
 
 pub(crate) fn escape(app: &mut App) -> bool {
-    let Some(focused) = app.find().map(|state| state.focused) else {
+    let Some(focused) = app.find().map(FindState::focused) else {
         return false;
     };
     close(app, focused);
@@ -219,11 +220,14 @@ pub(crate) fn escape(app: &mut App) -> bool {
 }
 
 pub(crate) fn take_focus(app: &mut App, effects: &mut Effects) -> bool {
-    if app.find().is_none() || app.clear_title_for_overlay(effects).is_none() {
+    if app.find().is_none() {
         return false;
     }
+    let Some(clearance) = app.clear_title_for_overlay(effects) else {
+        return false;
+    };
     if let Some(state) = app.find_mut() {
-        state.focused = true;
+        state.panel = PanelFocus::taken(&clearance);
     }
     true
 }
@@ -238,18 +242,25 @@ pub(crate) fn recapture_origin(app: &mut App) {
 pub(crate) fn accept_location(app: &mut App) {
     recapture_origin(app);
     if let Some(state) = app.find_mut() {
-        state.focused = false;
+        state.panel = PanelFocus::left();
     }
 }
 
 pub(crate) fn navigating_as_panel<R>(app: &mut App, navigate: impl FnOnce(&mut App) -> R) -> R {
     let kept = app
         .find()
-        .map(|state| (state.focused, state.origin.clone()));
+        .map(|state| (state.focused(), state.origin.clone()));
     let result = navigate(app);
-    if let (Some((focused, origin)), Some(state)) = (kept, app.find_mut()) {
-        state.focused = focused;
+    let Some((focused, origin)) = kept else {
+        return result;
+    };
+    let clearance = app.title_left_alone();
+    if let Some(state) = app.find_mut() {
         state.origin = origin;
+        state.panel = match (focused, clearance) {
+            (true, Some(clearance)) => PanelFocus::taken(&clearance),
+            (true, None) | (false, _) => PanelFocus::left(),
+        };
     }
     result
 }

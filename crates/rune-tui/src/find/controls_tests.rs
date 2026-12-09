@@ -152,7 +152,7 @@ fn clicking_into_the_editor_unfocuses_the_panel_and_dims_its_border() {
     click(&mut app, geo.editor.x, geo.editor.y);
 
     assert!(app.find().is_some(), "the panel is kept");
-    assert!(!find(&app).focused);
+    assert!(!find(&app).focused());
     assert_eq!(
         crate::focus::target(&app),
         crate::focus::FocusTarget::Editor
@@ -175,7 +175,7 @@ fn clicking_inside_the_find_field_of_a_kept_panel_refocuses_it() {
         .find_panel
         .expect("panel open");
     click(&mut app, panel.find_field.x, panel.find_field.y);
-    assert!(find(&app).focused);
+    assert!(find(&app).focused());
     assert_eq!(find(&app).focus, Control::Find);
 }
 

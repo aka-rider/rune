@@ -154,10 +154,10 @@ fn ctrl_f_closes_a_focused_panel_and_focuses_a_kept_one() {
     open_find(&mut app);
     type_str(&mut app, "hi");
     crate::find::accept_location(&mut app);
-    assert!(!find(&app).focused);
+    assert!(!find(&app).focused());
 
     open_find(&mut app);
-    assert!(find(&app).focused, "^F on a kept panel focuses it");
+    assert!(find(&app).focused(), "^F on a kept panel focuses it");
     assert_eq!(find(&app).focus, Control::Find);
 
     open_find(&mut app);
@@ -237,7 +237,7 @@ fn opening_the_panel_seeds_an_empty_focused_draft_with_no_matches() {
     let mut app = app_with("hello");
     open_find(&mut app);
     let state = find(&app);
-    assert!(state.focused);
+    assert!(state.focused());
     assert_eq!(state.find.editor.text(), "");
     assert!(state.matches.is_empty());
     assert!(state.replace.is_none());
@@ -333,7 +333,7 @@ fn alt_f_switches_the_open_panel_to_the_workspace_filter_and_keeps_the_query() {
     press(&mut app, key(KeyCode::Char('f'), ALT));
 
     assert_eq!(find(&app).filter_kind(), FilterKind::Workspace);
-    assert!(find(&app).focused);
+    assert!(find(&app).focused());
     assert_eq!(find(&app).find.editor.text(), "hel");
     assert_eq!(
         find(&app).control_ring(),

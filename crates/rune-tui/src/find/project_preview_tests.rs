@@ -181,7 +181,7 @@ fn enter_on_a_previewed_hit_promotes_it_lands_on_the_match_and_keeps_the_panel()
 
     press_into(&mut app, enter(), &mut effects);
 
-    assert!(find(&app).focused, "activation keeps the panel focused");
+    assert!(find(&app).focused(), "activation keeps the panel focused");
     assert!(
         app.explorer.preview.is_none(),
         "the promoted preview leaves the Explorer's slot"
@@ -246,7 +246,7 @@ fn enter_in_the_find_field_opens_the_top_hit_and_the_panel_stays_open_and_focuse
 
     press_into(&mut app, enter(), &mut effects);
 
-    assert!(find(&app).focused, "activation keeps the panel focused");
+    assert!(find(&app).focused(), "activation keeps the panel focused");
     assert_eq!(find(&app).focus, crate::find::Control::Find);
     assert_eq!(app.active_doc().path(), Some(Path::new("/root/deep.md")));
     assert_eq!(selection_start(&app), first_match);

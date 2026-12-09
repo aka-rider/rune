@@ -51,7 +51,7 @@ fn unfocusing_the_panel_drops_the_preview_and_keeps_the_match_highlights() {
 
     click(&mut app, geo.editor.x, geo.editor.y);
 
-    assert!(app.find().is_some_and(|state| !state.focused));
+    assert!(app.find().is_some_and(|state| !state.focused()));
     let (y, row) = document_row(&mut app, "dog cat dog cat dog");
     let xs = occurrences(&row, "dog");
     let highlight = app.theme.chrome.search_match_bg.bg;

@@ -414,7 +414,7 @@ fn a_focused_find_panel_closes_on_a_guard_raise() {
         false,
         &mut crate::runtime::Effects::default(),
     );
-    assert!(app.find().expect("the panel is open").focused);
+    assert!(app.find().expect("the panel is open").focused());
 
     assert_eq!(
         set_guard(
