@@ -4,7 +4,7 @@ use std::time::SystemTime;
 
 use rusqlite::{Connection, params};
 
-use rune_vfs::Vfs;
+use rune_vfs::{FileId, Vfs};
 
 use crate::Error;
 use crate::adopt;
@@ -16,6 +16,12 @@ use crate::observation;
 use crate::retry;
 use crate::sync::{self, SyncKind, SyncState, Version};
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Probed {
+    pub state: SyncState,
+    pub file_id: Option<FileId>,
+}
+
 pub(crate) fn probe(
     conn: &mut Connection,
     vfs: &dyn Vfs,
@@ -23,6 +29,16 @@ pub(crate) fn probe(
     doc_id: DocId,
     now: SystemTime,
 ) -> Result<SyncState, Error> {
+    Ok(probe_identified(conn, vfs, session_id, doc_id, now)?.state)
+}
+
+pub(crate) fn probe_identified(
+    conn: &mut Connection,
+    vfs: &dyn Vfs,
+    session_id: SessionId,
+    doc_id: DocId,
+    now: SystemTime,
+) -> Result<Probed, Error> {
     let path: String = retry::with_retry(conn, |tx| {
         tx.query_row(
             "SELECT path FROM documents WHERE id=?1",
@@ -33,21 +49,26 @@ pub(crate) fn probe(
     })?;
 
     if path.is_empty() {
-        return retry::with_retry(conn, |tx| sync::sync(tx, session_id, doc_id));
+        let state = retry::with_retry(conn, |tx| sync::sync(tx, session_id, doc_id))?;
+        return Ok(Probed {
+            state,
+            file_id: None,
+        });
     }
 
     let path = PathBuf::from(path);
     let resolved = vfs.resolve(&path).map_err(Error::Io)?;
 
-    if let Err(e) = vfs.stat(&resolved) {
-        if e.kind() == io::ErrorKind::NotFound {
+    let file_id = match vfs.stat(&resolved) {
+        Ok(stat) => stat.identity.known(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
             return Err(Error::NotFound(format!(
                 "probe doc {doc_id}: {}",
                 path.display()
             )));
         }
-        return Err(Error::Io(e));
-    }
+        Err(e) => return Err(Error::Io(e)),
+    };
 
     let stat = observation::stat_identity(vfs, &resolved);
     let existing = retry::with_retry(conn, |tx| observation::newest_observation(tx, doc_id))?;
@@ -99,7 +120,7 @@ pub(crate) fn probe(
         }
     }
 
-    Ok(state)
+    Ok(Probed { state, file_id })
 }
 
 #[cfg(test)]

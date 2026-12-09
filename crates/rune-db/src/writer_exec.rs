@@ -134,8 +134,8 @@ pub(crate) fn probe(
     doc_id: DocId,
     now: SystemTime,
 ) -> Result<OpOutcome, Error> {
-    let state = crate::probe::probe(conn, vfs, session_id, doc_id, now)?;
-    Ok(OpOutcome::Sync(Box::new(state)))
+    let probed = crate::probe::probe_identified(conn, vfs, session_id, doc_id, now)?;
+    Ok(OpOutcome::Probed(Box::new(probed)))
 }
 
 pub(crate) fn merge_prep(

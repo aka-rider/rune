@@ -18,7 +18,6 @@ use crate::observation::Observation;
 use crate::rename::RenameOutcome;
 use crate::scratch::ScratchRecovery;
 use crate::store::LivenessCheckFn;
-use crate::sync::SyncState;
 use crate::token_state::TokenOrigin;
 
 /// Bounded writer-queue depth. At per-keystroke-batch
@@ -374,29 +373,26 @@ pub enum OpOutcome {
     /// `CreateSnapshot`'s new `snapshots.id`.
     SnapshotRowId(i64),
     ScratchDocId(DocId),
-    /// `Probe`'s resulting [`SyncState`]. Boxed: `SyncState` carries several
-    /// `Option<Version>`/`String` fields, large enough that clippy's
-    /// `large_enum_variant` flags the unboxed enum — the common, cheap
-    /// variants (`None`/`Seq`/`RowId`) shouldn't all pay for the rare, rich
-    /// ones' size.
-    Sync(Box<SyncState>),
-    /// `MergePrep`'s resulting [`MergePrepResult`] (boxed — see `Sync`'s
+    /// `Probe`'s resulting [`Probed`]. Boxed: it carries a `SyncState`, large
+    /// enough that clippy's `large_enum_variant` flags the unboxed enum.
+    Probed(Box<crate::probe::Probed>),
+    /// `MergePrep`'s resulting [`MergePrepResult`] (boxed — see `Probed`'s
     /// doc comment).
     MergePrep(Box<MergePrepResult>),
     /// `MaterializePrepare`'s [`MaterializePrep`] — the CAS decision data
     /// the caller needs before doing any `vfs` call.
     MaterializePrep(Box<MaterializePrep>),
-    /// `MaterializeRecord`'s [`MatResult`] (boxed — see `Sync`'s doc
+    /// `MaterializeRecord`'s [`MatResult`] (boxed — see `Probed`'s doc
     /// comment).
     Materialize(Box<MatResult>),
-    /// `Load`'s [`LoadResult`] (boxed — see `Sync`'s doc comment).
+    /// `Load`'s [`LoadResult`] (boxed — see `Probed`'s doc comment).
     Load(Box<LoadResult>),
-    /// `ResolveAdopt`'s resulting [`Observation`] (boxed — see `Sync`'s doc
+    /// `ResolveAdopt`'s resulting [`Observation`] (boxed — see `Probed`'s doc
     /// comment: the version DAG's second parent edge pushed `Observation`
     /// past the boxing threshold too).
     Observation(Box<Observation>),
     /// `RenameFile`/`RenameReplace`'s [`RenameOutcome`] (boxed — see
-    /// `Sync`'s doc comment: `Replaced` carries a whole `Observation`).
+    /// `Probed`'s doc comment: `Replaced` carries a whole `Observation`).
     Rename(Box<RenameOutcome>),
     /// `RecoverableScratch`'s candidate `documents.id`s, newest first.
     Ids(Vec<i64>),

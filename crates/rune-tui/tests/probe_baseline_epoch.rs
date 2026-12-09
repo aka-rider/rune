@@ -14,7 +14,7 @@
 
 mod merge_common;
 
-use rune_db::{DbEvent, OpOutcome, SyncKind, SyncState, Version};
+use rune_db::{DbEvent, OpOutcome, Probed, SyncKind, SyncState, Version};
 use rune_fuzz::Session;
 use rune_tui::app;
 use rune_tui::runtime::{CmdKind, Effects, Msg};
@@ -119,7 +119,10 @@ fn stale_pre_save_probe_ack_never_overwrites_post_save_last_sync() {
         session.app_mut(),
         Msg::Db(DbEvent::Ok {
             id: probe_op,
-            result: OpOutcome::Sync(Box::new(stale)),
+            result: OpOutcome::Probed(Box::new(Probed {
+                state: stale,
+                file_id: None,
+            })),
         }),
         &mut effects,
     );

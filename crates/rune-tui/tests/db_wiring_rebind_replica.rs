@@ -176,14 +176,14 @@ fn merge_install_after_a_lost_create_race_rebind_keeps_recovery_replayable() {
         DbEvent::Fatal { .. } => true,
     });
     let DbEvent::Ok {
-        result: OpOutcome::Sync(sync),
+        result: OpOutcome::Probed(probed),
         ..
     } = probe_evt
     else {
         panic!("the probe after a merge install must stay healthy, got {probe_evt:?}");
     };
     assert_eq!(
-        sync.ours.hash.0,
+        probed.state.ours.hash.0,
         rune_db::hash_bytes(buffer_content.as_bytes()),
         "the writer-side reconstruction must equal the live buffer"
     );

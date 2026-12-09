@@ -154,8 +154,8 @@ impl Store {
 
     /// Enqueues a `Probe` op refreshing `doc_id`'s disk fact. See
     /// `probe::probe` for the transaction sequence. The resulting
-    /// `SyncState` arrives asynchronously as
-    /// `DbEvent::Ok.result` (`OpOutcome::Sync`).
+    /// `Probed` arrives asynchronously as
+    /// `DbEvent::Ok.result` (`OpOutcome::Probed`).
     pub fn probe(&self, doc_id: DocId) -> Result<u64, Error> {
         self.enqueue(self.probe_op(doc_id))
     }

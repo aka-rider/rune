@@ -425,3 +425,34 @@ fn probe_never_auto_adopts_disk_ahead() {
         "a DiskAhead probe must never move saved_obs — only the caller-driven, buffer-updating fast-forward may"
     );
 }
+
+#[test]
+fn a_probe_reports_the_identity_of_the_file_it_stat_ed_and_none_for_an_untitled_document() {
+    let mut conn = open();
+    let vfs = Mem::new();
+    let session_id = crate::session::establish_session(&conn, SystemTime::now()).expect("session");
+    let path = Path::new("/doc.md");
+    publish(&vfs, path, b"hello");
+    let seed = |conn: &Connection, path: &str| {
+        conn.execute(
+            "INSERT INTO documents(path, created_at, last_seen_at) VALUES (?1, 'x', 'x')",
+            params![path],
+        )
+        .expect("seed doc");
+        DocId(conn.last_insert_rowid())
+    };
+    let named = seed(&conn, "/doc.md");
+    let untitled = seed(&conn, "");
+
+    let probed = probe_identified(&mut conn, &vfs, session_id, named, SystemTime::now())
+        .expect("probe named");
+    let draft = probe_identified(&mut conn, &vfs, session_id, untitled, SystemTime::now())
+        .expect("probe untitled");
+
+    assert_eq!(
+        probed.file_id,
+        vfs.stat(path).expect("stat").identity.known()
+    );
+    assert!(probed.file_id.is_some(), "Mem exposes a real identity");
+    assert_eq!(draft.file_id, None);
+}

@@ -120,6 +120,7 @@ pub use merge_prep::{MergePrepOutcome, MergePrepResult};
 pub use merge_state::MergeCloseState;
 pub use obs_origin::ObsOrigin;
 pub use observation::{Observation, StatFacts, hash_bytes};
+pub use probe::Probed;
 pub use reader::{ReaderQuery, ReaderReply, ReaderRequestKind};
 #[cfg(feature = "test-support")]
 pub use reaper::reap_dead_sessions;

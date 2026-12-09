@@ -67,7 +67,7 @@ pub(crate) fn handle_db_event(app: &mut App, evt: DbEvent, effects: &mut Effects
         }),
         DbEvent::Ok {
             id: op_id,
-            result: rune_db::OpOutcome::Sync(state),
+            result: rune_db::OpOutcome::Probed(probed),
         } => {
             let Some(pending) = app.db_ops.remove(&op_id) else {
                 return;
@@ -79,8 +79,10 @@ pub(crate) fn handle_db_event(app: &mut App, evt: DbEvent, effects: &mut Effects
                 crate::db_enqueue::probe(app, pending.doc);
                 return;
             }
+            let rune_db::Probed { state, file_id } = *probed;
             if let Some(doc) = app.doc_mut(pending.doc) {
                 doc.last_sync = Some(state.kind);
+                doc.record_file_id(file_id);
             }
             crate::guard::retract_disk_conflict_on_convergence(app, pending.doc, state.kind);
             crate::merge::retract_active_on_convergence(app, pending.doc, state.kind);
@@ -270,7 +272,10 @@ mod tests {
             &mut app,
             crate::runtime::Msg::Db(rune_db::DbEvent::Ok {
                 id: op_id,
-                result: rune_db::OpOutcome::Sync(Box::new(clean_state())),
+                result: rune_db::OpOutcome::Probed(Box::new(rune_db::Probed {
+                    state: clean_state(),
+                    file_id: None,
+                })),
             }),
             &mut effects,
         );

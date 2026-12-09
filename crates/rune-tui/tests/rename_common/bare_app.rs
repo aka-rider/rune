@@ -256,3 +256,15 @@ pub fn type_new_name(app: &mut App, name: &str) {
 pub fn active_path(app: &App) -> Option<PathBuf> {
     app.active_doc().path().map(std::path::Path::to_path_buf)
 }
+
+pub fn wait_for_probe(bridge: &Arc<DbBridge>) -> DbEvent {
+    wait_for(bridge, "a Probe ack", |evt| {
+        matches!(
+            evt,
+            DbEvent::Ok {
+                result: OpOutcome::Probed(_),
+                ..
+            }
+        )
+    })
+}
