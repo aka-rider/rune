@@ -10,6 +10,8 @@ use crate::render::caret::caret_spans;
 use crate::theme::Theme;
 use crate::title::ext_split;
 
+const PREVIEW_MARK: &str = " (preview)";
+
 pub fn draw(app: &App, area: Rect, frame: &mut Frame) {
     let focused = app.focus() == Pane::Title;
     let theme = &app.theme;
@@ -38,6 +40,12 @@ pub fn draw(app: &App, area: Rect, frame: &mut Frame) {
     );
 
     let previewing = app.showing_preview();
+    if previewing {
+        spans.push(Span::styled(
+            PREVIEW_MARK,
+            Style::new().fg(theme.chrome.subtle),
+        ));
+    }
     if !focused && !previewing && app.active_doc().is_dirty() {
         spans.push(Span::styled(" \u{2022}", theme.chrome.error));
     }

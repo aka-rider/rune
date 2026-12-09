@@ -385,3 +385,25 @@ fn a_preview_appearing_over_a_cursor_on_the_last_tab_row_keeps_that_tab_painted(
         "the cursor tab stays on screen beside the new preview row: {rows:#?}"
     );
 }
+
+#[test]
+fn the_title_marks_a_previewed_file_as_a_preview_until_it_is_discarded() {
+    let (mut app, _open) = app_showing_preview(PREVIEW_BODY, OPEN_BODY);
+
+    let previewing = chrome(&app);
+    assert!(
+        previewing.title.contains("preview.md (preview)"),
+        "the title says this is a preview, not an open tab: {:?}",
+        previewing.title
+    );
+
+    discard(&mut app);
+    app.sync_view();
+
+    let restored = chrome(&app);
+    assert!(
+        !restored.title.contains("(preview)"),
+        "the open document carries no preview mark: {:?}",
+        restored.title
+    );
+}
