@@ -89,3 +89,49 @@ pub fn display_rows_at(buf: &Buffer, doc: &DocMachine, width: u16) -> Vec<String
         })
         .collect()
 }
+
+/// One display row as the renderer paints it: its decoration cells (quote
+/// bar, bullet) followed by its text.
+#[derive(Debug)]
+pub struct Painted {
+    pub decor: usize,
+    pub text: String,
+}
+
+impl Painted {
+    pub fn cells(&self) -> usize {
+        self.decor + display_width(&self.text)
+    }
+
+    pub fn is_boxed(&self) -> bool {
+        self.text.trim_start().starts_with(['┌', '│', '├', '└'])
+    }
+}
+
+pub fn painted_rows_at(content: &str, width: u16) -> Vec<Painted> {
+    let (buf, doc) = synced(content, 0, false);
+    let (lines, _snap) = emit(buf.content(), doc.blocks(), width);
+    let wrap = WrapMap::new(width).sync(buf.content(), &lines);
+    let display = rune_md::snapshot::DisplaySnapshot::from_wrap(&wrap).expand_tables(&wrap);
+    display
+        .rows()
+        .iter()
+        .map(|r| Painted {
+            decor: r.decor.as_ref().map_or(0, |d| d.cells),
+            text: r.spans.iter().map(|s| s.text(buf.content())).collect(),
+        })
+        .collect()
+}
+
+/// A GFM table with `prefix` on every line, headers `h1..hn` and one body
+/// row of `cells`.
+pub fn table_with_prefix(prefix: &str, cells: &[&str]) -> String {
+    let row = |cells: Vec<&str>| format!("{prefix}| {} |\n", cells.join(" | "));
+    let header: Vec<String> = (1..=cells.len()).map(|n| format!("h{n}")).collect();
+    format!(
+        "{}{prefix}| {} |\n{}",
+        row(header.iter().map(String::as_str).collect()),
+        vec!["---"; cells.len()].join(" | "),
+        row(cells.to_vec()),
+    )
+}

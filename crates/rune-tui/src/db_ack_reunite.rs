@@ -78,7 +78,8 @@ pub(super) enum Reunion {
 }
 
 pub(super) fn give_own_row(app: &mut App, prior: DocumentId, shared_row: i64) {
-    let busy = app.doc(prior).is_none_or(Document::save_in_flight) || app.merge.doc() == Some(prior);
+    let busy =
+        app.doc(prior).is_none_or(Document::save_in_flight) || app.merge.doc() == Some(prior);
     if busy || app.doc_db_id(prior) != Some(shared_row) {
         return;
     }

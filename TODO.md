@@ -75,22 +75,13 @@ the text, after the decor. On a list item, quote or heading row, a tab in the re
 previewed with a different width than the same tab in the line itself. Fix: start the column at the summed
 width minus `decor_cell_width(row)`.
 
-## A one-column table is laid out one cell wider than a pane of 15 cells
+## A table in a list item overflows a pane no wider than its decor plus the item's indent
 
-`choose` and `emit_table` in `rune-md` use the frame overhead `4n - 1` for the Wrapped layout, but a boxed
-row is `3n + 1` cells of frame; the two agree only at 2 columns (`choose`'s docs call this accepted). At
-n = 1 the Wrapped content budget is one cell too wide: a one-column table with a long cell renders a 16-cell
-box in a 15-cell pane, quoted or not. For n >= 3 the budget is too narrow, so wide tables wrap earlier than
-they need to. Fix: one `frame_overhead(n)` of `3n + 1` shared by `choose` and `emit_table`, then re-pin the
-threshold tests in `table/layout_tests.rs`.
-
-## A table in a blockquote shows no quote bar
-
-`wrap_table_line` in `rune-syntax/src/wrap/table.rs` gives every table segment `decor: None`, so a table inside
-`> ` has display rows with no quote bar (`table_in_quote_width.rs` measures a decor of 0 cells on them), though
-the blockquote arm of the emitter pushes the bar onto each of its lines. `table_in_quote_width.rs` pins that
-a quoted table fits the pane today; when the bar is drawn, the layout width must shrink by the decor's cells
-in the same change (one "content width available to a line" in `emit_table`).
+A table inside a list item draws its container indent as plain leading spaces on every row (`indented` and the
+source text of row 1 in `rune-md`'s `emit/table.rs`), and the indent is not clamped to the pane. A
+table in a list in a quote (1 bar cell + 2 indent cells) paints rows 3 cells wide in a 2-cell pane; `table_in_quote_width.rs` sweeps from 4 cells because of it.
+Fix: clamp the indent to the cells left after decor, in the one place `content_width` already computes them, and
+carry the clamped value in `TableRowInfo::indent` and the rows it builds.
 
 ## Persistent undo: shared-row support outlives the last route that shares a row
 

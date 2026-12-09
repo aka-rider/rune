@@ -50,7 +50,10 @@ fn one_step_past_the_window_forgets_the_oldest_step() {
 #[test]
 fn undo_stops_at_the_floor_with_positions_counted_from_the_first_push() {
     let mut journal = journal_of(WINDOW + 5);
-    let deepest = journal.undo_steps(usize::MAX).last().map(|(_, c)| c.target());
+    let deepest = journal
+        .undo_steps(usize::MAX)
+        .last()
+        .map(|(_, c)| c.target());
 
     assert_eq!(deepest, Some(5));
     journal.commit(JournalCommit(5));

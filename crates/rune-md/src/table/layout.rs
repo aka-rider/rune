@@ -285,24 +285,22 @@ pub enum TableLayout {
     Pivoted,
 }
 
+/// The cells a boxed row spends on frame: `n + 1` bars and two padding
+/// cells per column, so a row is `Σw + frame_overhead(n)` wide. Grid fit,
+/// layout choice and Wrapped column shrinking all measure the frame here.
+pub(crate) fn frame_overhead(columns: usize) -> usize {
+    3 * columns + 1
+}
+
 /// Selects a table's layout for `avail` display columns (WP4.S1), given
 /// each column's natural width (`widths`) and its floor/atomic width
 /// (`min_widths`, `col_widths`'s second return). `avail == 0` means "no
 /// width has been set" and always selects Grid unconditionally: a table
 /// that never received a resize message never wraps.
 ///
-/// One deliberate correction (Assumption A1): the grid-fit test below uses
-/// the table's TRUE rendered row width `Σw + 3n + 1`, not the
-/// minimum-grid-width formula (`Σw + 4n − 1`) used elsewhere in this
-/// function, which disagrees with the width actually rendered except at
-/// exactly 2 columns. Every OTHER threshold keeps that formula, including
-/// `frame_overhead` below (`4n − 1`, the SAME formula the grid-fit test just
-/// rejected) — that inconsistency is Assumption A1's documented, accepted
-/// cost: at `n != 2`, within `n − 2` columns of the threshold, this can
-/// select a different layout than a single consistent formula would. Not
-/// harmonized away — silently "fixing" only one of the two formulas would
-/// make the pair agree with each other instead of with the rendered width
-/// either of them is supposed to describe.
+/// Grid needs the natural widths plus the frame; Wrapped needs the cells
+/// left after the frame to hold every column at its floor. Both measure
+/// the frame with `frame_overhead`, the width the rows actually draw.
 pub fn choose(widths: &[usize], min_widths: &[usize], avail: usize) -> TableLayout {
     let n = widths.len();
     if n == 0 || avail == 0 {
@@ -310,13 +308,11 @@ pub fn choose(widths: &[usize], min_widths: &[usize], avail: usize) -> TableLayo
     }
 
     let sum_w: usize = widths.iter().sum();
-    let grid_total = sum_w + 3 * n + 1;
-    if grid_total <= avail {
+    if sum_w + frame_overhead(n) <= avail {
         return TableLayout::Grid;
     }
 
-    let frame_overhead = 4 * n - 1;
-    let content_budget = (avail as isize) - (frame_overhead as isize);
+    let content_budget = (avail as isize) - (frame_overhead(n) as isize);
     if content_budget <= 0 {
         return TableLayout::Pivoted;
     }

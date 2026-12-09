@@ -27,7 +27,7 @@ mod table;
 mod width;
 
 pub use columns::{ColumnIndex, ColumnStop};
-pub use decor::{SegDecor, SegDecorPiece};
+pub use decor::{SegDecor, SegDecorPiece, content_budget};
 pub use query::{ClusterStop, WrapSnapshot, line_visual_col};
 
 pub use table::TableSegInfo;
@@ -146,7 +146,7 @@ impl WrapMap {
         segments: &mut Vec<WrapSegment>,
     ) {
         if let Some(info) = &line.table {
-            table::wrap_table_line(line_idx, line, info, segments);
+            table::wrap_table_line(line_idx, line, info, self.width as usize, segments);
             return;
         }
         if line.spans.is_empty() || self.width == 0 || self.mode == WrapMode::Off {

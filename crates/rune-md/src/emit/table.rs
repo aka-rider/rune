@@ -14,7 +14,7 @@ use rune_syntax::ScopeId;
 use rune_syntax::SyntaxSpan;
 use rune_syntax::element::RevealState;
 use rune_syntax::syntax::{RowBoundary, TableRole, TableRowInfo};
-use rune_syntax::wrap::{WrapMode, line_visual_col};
+use rune_syntax::wrap::{WrapMode, content_budget, line_visual_col};
 
 /// Renders a table's Grid, Wrapped, or Pivoted layout. `Revealed` shows raw
 /// markdown, line by line, exactly like `Block::Verbatim` — `out.tables`
@@ -101,7 +101,7 @@ pub(super) fn emit_table(content: &str, starts: &[usize], t: &TableM, out: &mut 
         layout::col_widths(rendered_rows.iter().filter_map(|c| c.as_deref()), n_cols);
 
     let indent = container_indent(content, starts, t);
-    let avail = (out.width as usize).saturating_sub(indent);
+    let avail = content_width(starts, t, indent, out);
     let table_layout = match out.wrap_mode {
         WrapMode::Off => layout::TableLayout::Grid,
         WrapMode::Soft => layout::choose(&natural_widths, &min_widths, avail),
@@ -114,8 +114,7 @@ pub(super) fn emit_table(content: &str, starts: &[usize], t: &TableM, out: &mut 
     // variables is what let a Wrapped table emit content rows at one width
     // and borders at another.
     let layout_widths: Vec<usize> = if table_layout == layout::TableLayout::Wrapped {
-        let frame_overhead = if n_cols > 0 { 4 * n_cols - 1 } else { 0 };
-        let content_budget = avail.saturating_sub(frame_overhead);
+        let content_budget = avail.saturating_sub(layout::frame_overhead(n_cols));
         layout::constrain_widths(&natural_widths, &min_widths, content_budget)
     } else {
         natural_widths
@@ -347,4 +346,27 @@ fn indented(
         runs.insert(0, (" ".repeat(indent), vec![cell; indent], scope));
     }
     runs
+}
+
+/// The cells every row of the table may span: the pane width less the
+/// widest decor any of its lines carries (the quote bars the enclosing
+/// blockquotes already pushed) and the container indent. `0` stays "no
+/// width set" (a table that never saw a resize never wraps), so a pane the
+/// decor and indent exhaust still leaves one cell for the layout choice to
+/// see.
+fn content_width(starts: &[usize], t: &TableM, indent: usize, out: &EmitOut) -> usize {
+    let pane = out.width as usize;
+    if pane == 0 {
+        return 0;
+    }
+    let after_decor = t
+        .content_lines
+        .iter()
+        .map(|range| {
+            let decor = out.decors.get(line_at(starts, range.start));
+            content_budget(decor.and_then(Option::as_ref), pane)
+        })
+        .min()
+        .unwrap_or(pane);
+    after_decor.saturating_sub(indent).max(1)
 }

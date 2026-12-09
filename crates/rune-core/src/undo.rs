@@ -1,10 +1,10 @@
 //! In-memory undo journal. The durable store persists every step and hands
 //! the replayable lineage back on load, which `Journal::from_parts` installs.
 
+use crate::assert_invariant;
 use crate::buffer::{
     AppliedEdit, Buffer, BufferError, Edit, SortedEdits, duplicate_applied_start, edit_delta,
 };
-use crate::assert_invariant;
 use crate::cursor::Cursor;
 use std::ops::Range;
 

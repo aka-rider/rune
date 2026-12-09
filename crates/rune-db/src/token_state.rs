@@ -136,7 +136,10 @@ impl DocUndoState {
 
     fn forget_past_window(&mut self) {
         let excess = self.pos.saturating_sub(usize::from(UNDO_WINDOW));
-        if let Some(&floor) = excess.checked_sub(1).and_then(|newest| self.local_seq.get(newest)) {
+        if let Some(&floor) = excess
+            .checked_sub(1)
+            .and_then(|newest| self.local_seq.get(newest))
+        {
             self.base_seq = floor;
         }
         self.local_seq.drain(..excess);

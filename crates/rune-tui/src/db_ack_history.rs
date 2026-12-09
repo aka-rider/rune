@@ -99,7 +99,9 @@ fn report_losses(app: &mut App, id: DocumentId, losses: &[HistoryLoss]) {
                 app,
                 messages::Severity::Warn,
                 id,
-                format!("earlier undo history could not be replayed ({fault}) \u{2014} undo starts here"),
+                format!(
+                    "earlier undo history could not be replayed ({fault}) \u{2014} undo starts here"
+                ),
             ),
             HistoryLoss::Unreadable => messages::history_loss(
                 app,

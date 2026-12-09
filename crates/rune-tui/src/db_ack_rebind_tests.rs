@@ -264,7 +264,10 @@ fn a_dirty_tab_at_the_old_name_keeps_both_tabs_and_warns() {
     );
     drain_db_ops(&mut app);
     let (row_a, row_b) = (app.doc_db_id(a), app.doc_db_id(b));
-    assert!(row_a.is_some() && row_b.is_some(), "both tabs stay recoverable");
+    assert!(
+        row_a.is_some() && row_b.is_some(),
+        "both tabs stay recoverable"
+    );
     assert_ne!(row_a, row_b, "no two tabs ever share one recovery row");
 }
 

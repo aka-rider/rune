@@ -1,4 +1,4 @@
-//! `DisplaySnapshot` (plan Context, "Emit -> wrap -> snapshot"): the wrap
+//! `Dlet bottom = info.map(|i| (i.col_widths.clone(), i.indent, row.decor.clone()));splaySnapshot` (plan Context, "Emit -> wrap -> snapshot"): the wrap
 //! rows, expanded with the things wrap genuinely cannot do — synthesised
 //! top/bottom/inter-row table borders that have no source line at all
 //! (architectural decision 3), and, in the sibling `image_rows` module,
@@ -47,8 +47,9 @@ pub struct SnapshotRow {
     pub synthetic: bool,
     /// This row's own decoration (heading icon / list bullet / quote bar /
     /// hr rule), carried straight from the wrap segment it was built from —
-    /// `None` for an undecorated row and for every synthetic table-border
-    /// row (a border has no source line to decorate).
+    /// `None` for an undecorated row. A synthetic table-border row carries
+    /// the decor of the content row it sits next to, so a quoted table's
+    /// frame keeps its quote bar.
     pub decor: Option<SegDecor>,
     /// Per-row image metadata, the same "carried for the renderer's
     /// benefit" precedent as `decor` — `None` for every row that isn't part
@@ -155,6 +156,7 @@ impl DisplaySnapshot {
                         BorderKind::Top,
                         row.wrap_row,
                         line_start,
+                        row.decor.clone(),
                     ));
                 } else if let Some((prev_role, prev_line)) = prev_table
                     && prev_role == TableRole::Body
@@ -167,6 +169,7 @@ impl DisplaySnapshot {
                         BorderKind::Middle,
                         row.wrap_row,
                         line_start,
+                        row.decor.clone(),
                     ));
                 }
             }
@@ -176,17 +179,18 @@ impl DisplaySnapshot {
             }
             let ends_table =
                 info.is_some_and(|i| matches!(i.boundary, RowBoundary::Last | RowBoundary::Only));
-            let bottom = info.map(|i| (i.col_widths.clone(), i.indent));
+            let bottom = info.map(|i| (i.col_widths.clone(), i.indent, row.decor.clone()));
             let wrap_row = row.wrap_row;
             rows.push(row);
 
-            if ends_table && let Some((widths, indent)) = bottom {
+            if ends_table && let Some((widths, indent, decor)) = bottom {
                 rows.push(synthetic_border(
                     &widths,
                     indent,
                     BorderKind::Bottom,
                     wrap_row,
                     line_start,
+                    decor,
                 ));
             }
 
@@ -285,6 +289,7 @@ fn synthetic_border(
     kind: BorderKind,
     wrap_row: usize,
     line_start: usize,
+    decor: Option<SegDecor>,
 ) -> SnapshotRow {
     let text = format!("{}{}", " ".repeat(indent), border_row(widths, kind));
     let cell_map = vec![None; text.chars().count()];
@@ -298,7 +303,7 @@ fn synthetic_border(
         spans: vec![span],
         wrap_row,
         synthetic: true,
-        decor: None,
+        decor,
         image: None,
     }
 }

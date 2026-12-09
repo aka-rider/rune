@@ -6,6 +6,7 @@
 //! size budget, and because "a pre-laid-out line bypasses greedy
 //! breaking entirely" is a distinct concern from the greedy breaker itself.
 
+use super::decor::{SegmentPosition, attach};
 use super::query::span_visible_len;
 use super::{ColumnIndex, WrapSegment};
 use crate::syntax::{RowBoundary, SyntaxLine, SyntaxSpan, TableRole, TableRowInfo};
@@ -53,6 +54,7 @@ pub(super) fn wrap_table_line(
     line_idx: usize,
     line: &SyntaxLine,
     info: &TableRowInfo,
+    width: usize,
     segments: &mut Vec<WrapSegment>,
 ) {
     let source_len: usize = line.spans.iter().map(|span| span.range().len()).sum();
@@ -81,9 +83,7 @@ pub(super) fn wrap_table_line(
             boxed: info.boxed,
             indent: info.indent,
         }),
-        // A table source line is never decorated (WP2.S5: "Table lines:
-        // never decorated") — its own row geometry is described by `table`.
-        decor: None,
+        decor: attach(line.decor.as_ref(), SegmentPosition::First, width),
         columns: ColumnIndex::default(),
     });
     for (k, extra) in info.extra_rows.iter().enumerate() {
@@ -98,7 +98,7 @@ pub(super) fn wrap_table_line(
                 boxed: info.boxed,
                 indent: info.indent,
             }),
-            decor: None,
+            decor: attach(line.decor.as_ref(), SegmentPosition::Continuation, width),
             columns: ColumnIndex::default(),
         });
     }
