@@ -5,7 +5,7 @@ use rune_nav::{Ref, RefKind, UseRole};
 use rune_syntax::element::ByteRange;
 
 use crate::app::App;
-use crate::commands::editor_exec::{document_edge_message, up_into_the_title};
+use crate::commands::editor_exec::document_edge_message;
 use crate::commands::nav_scroll;
 use crate::document::Document;
 use crate::keymap::{Command, Motion};
@@ -49,7 +49,7 @@ pub fn intercept(app: &mut App, command: Command) -> bool {
         Command::Motion(Motion::LineDown, _) => (Direction::Down, Scroll::Rows(1)),
         Command::Motion(Motion::LineUp, _) => {
             if app.active_doc().viewport.scroll_row == DisplayRow(0) {
-                up_into_the_title(app);
+                messages::info(app, document_edge_message(Direction::Up));
                 return true;
             }
             (Direction::Up, Scroll::Rows(-1))

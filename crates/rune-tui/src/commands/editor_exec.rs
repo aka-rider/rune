@@ -139,7 +139,7 @@ fn past_the_last_row(app: &mut App, outcome: Vertical, direction: Direction, ext
 
 /// Up past the first row hands focus to the title; where the title cannot
 /// take it and nothing said why, a message says the document starts here.
-pub(crate) fn up_into_the_title(app: &mut App) {
+fn up_into_the_title(app: &mut App) {
     let posts = messages::posts(app);
     app.focus_title();
     if focus::target(app) != FocusTarget::Title && messages::posts(app) == posts {

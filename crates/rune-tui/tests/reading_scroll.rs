@@ -105,17 +105,8 @@ fn up_scrolls_before_it_focuses_the_title() {
     assert_eq!(app.focus(), Pane::Editor);
 }
 
-/// `App::focus_title` refuses on ANY read-only document — pinned already by
-/// `tests/reading_view.rs::ctrl_r_in_reading_view_refuses_with_the_reading_
-/// wording_not_the_always_wording` — so re-keying `Up`'s "focus the title"
-/// gesture to a read-only document's own view-top reaches that SAME
-/// refusal, not a successful focus change: the gesture fires (this is what
-/// distinguishes it from an ordinary scroll-up-at-the-top no-op), and its
-/// outcome is the existing, unchanged rename-refusal precedent — the
-/// document has nothing to rename while it has no editable form to give a
-/// title back to.
 #[test]
-fn up_at_the_top_of_a_read_only_document_focuses_the_title() {
+fn up_at_the_top_of_a_read_only_document_says_the_document_starts_there() {
     let mut app = help_doc();
     assert_eq!(app.active_doc().viewport.scroll_row, DisplayRow(0));
 
@@ -124,11 +115,11 @@ fn up_at_the_top_of_a_read_only_document_focuses_the_title() {
     assert_eq!(
         app.focus(),
         Pane::Editor,
-        "focus_title refuses on a read-only document; it must not move focus"
+        "Up at the top of a read-only document must not move focus"
     );
     assert_eq!(
         rune_tui::messages::newest_text(&app),
-        ReadOnly::Always.refusal_message().as_deref()
+        Some("Start of document")
     );
 }
 

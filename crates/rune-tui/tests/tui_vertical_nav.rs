@@ -8,6 +8,7 @@ mod tui_edit_common;
 use rune_core::coords::{BufferOffset, VisualCol};
 use rune_core::cursor::{Cursor, CursorId, CursorSet};
 use rune_tui::app::App;
+use rune_tui::document::ReadOnly;
 use rune_tui::focus::{self, FocusTarget};
 use rune_tui::keymap::{KeyCode, Mods};
 use rune_tui::messages;
@@ -296,4 +297,20 @@ fn add_cursor_below_with_a_line_left_adds_a_cursor_without_a_message() {
 
     assert_eq!(positions(&app), vec![0, 4]);
     assert_eq!(messages::newest_text(&app), None);
+}
+
+#[test]
+fn up_at_the_top_of_a_read_only_document_says_the_document_starts_there() {
+    for read_only in [ReadOnly::Reading, ReadOnly::Always] {
+        let mut app = app_at("one\ntwo", 0, 80);
+        app.active_doc_mut().read_only = read_only;
+
+        press(&mut app, KeyCode::Up, Mods::NONE);
+
+        assert_eq!(
+            messages::newest_text(&app),
+            Some("Start of document"),
+            "{read_only:?}"
+        );
+    }
 }
