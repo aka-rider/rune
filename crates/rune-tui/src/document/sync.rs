@@ -1,9 +1,10 @@
 use rune_core::buffer::Buffer;
 use rune_core::coords::{DisplayRow, VisualCol, WrapRow};
-use rune_core::cursor::Cursor;
+use rune_core::cursor::{Cursor, CursorId, CursorSet};
 use rune_md::element::doc::ViewSnapshots;
 use rune_md::snapshot::CaretRows;
 use rune_syntax::wrap::WrapMode;
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::Document;
 use crate::viewport::ScrollMode;
@@ -26,6 +27,46 @@ pub(crate) fn caret_cell(view: &ViewSnapshots, buf: &Buffer, offset: usize) -> C
         display_row: place.display_row,
         col: VisualCol(place.col.0 + decor_width),
     }
+}
+
+/// The cursor a change from `old` to `next` moved or added, for the
+/// unwrapped view to scroll to. The primary wins when it moved (an edit or
+/// a plain motion moves every cursor) or when nothing moved; otherwise the
+/// last cursor that moved or appeared, e.g. one just added with the mouse.
+pub(super) fn revealed_by_change(
+    old: &CursorSet,
+    next: &CursorSet,
+    previous: CursorId,
+) -> CursorId {
+    let moved: Vec<&Cursor> = next
+        .all()
+        .iter()
+        .filter(|c| {
+            old.all()
+                .iter()
+                .find(|o| o.id == c.id)
+                .is_none_or(|o| (o.position, o.anchor) != (c.position, c.anchor))
+        })
+        .collect();
+    let primary = next.primary();
+    if moved.is_empty() {
+        return previous;
+    }
+    if moved.iter().any(|c| c.id == primary.id) {
+        return primary.id;
+    }
+    moved.last().map_or(primary.id, |c| c.id)
+}
+
+fn row_width(row: &rune_md::snapshot::SnapshotRow, content: &str) -> usize {
+    let decor = crate::render::decor::decor_cell_width(row) as usize;
+    let text: usize = row
+        .spans
+        .iter()
+        .flat_map(|span| span.text(content).graphemes(true))
+        .map(rune_syntax::wrap::grapheme_width)
+        .sum();
+    decor + text
 }
 
 impl Document {
@@ -90,15 +131,40 @@ impl Document {
             }
             self.viewport.mode = ScrollMode::FollowCursor;
         }
-        let caret = caret_cell(view, &self.buffer, self.cursors.primary().position.get());
-        self.viewport.reconcile_col(self.wrap_mode(), caret.col);
+        let caret_offset = self.reveal_cursor().position.get();
+        let caret = caret_cell(view, &self.buffer, caret_offset);
+        if self.viewport.col_detached_at != Some(caret_offset) {
+            self.viewport.col_detached_at = None;
+            self.viewport.reconcile_col(self.wrap_mode(), caret.col);
+        }
         let display_row = caret.display_row;
         if let Some(target_row) = self
             .viewport
             .reconcile(display_row, view.display.total_rows())
         {
             self.snap_cursor_into_view(view, display_row, target_row);
+            if self.viewport.col_detached_at.is_some() {
+                self.viewport.col_detached_at = Some(self.reveal_cursor().position.get());
+            }
         }
+    }
+
+    /// Scrolls an unwrapped view sideways by `delta` cells (negative: left),
+    /// never past the end of the widest visible row, and leaves it there
+    /// until the caret moves. A wrapped view has nothing to scroll to.
+    pub fn scroll_columns(&mut self, delta: isize) {
+        if self.wrap_mode() == WrapMode::Soft {
+            return;
+        }
+        let view = self.view();
+        let content = self.buffer.content();
+        let widest = crate::viewport::visible_rows(view.display.rows(), &self.viewport)
+            .map(|row| row_width(row, content))
+            .max()
+            .unwrap_or(0);
+        let col = self.viewport.scroll_col.0.saturating_add_signed(delta);
+        self.viewport.scroll_col = VisualCol(col.min(widest.saturating_sub(1)));
+        self.viewport.col_detached_at = Some(self.reveal_cursor().position.get());
     }
 
     fn snap_cursor_into_view(&mut self, view: &ViewSnapshots, from: DisplayRow, edge: DisplayRow) {

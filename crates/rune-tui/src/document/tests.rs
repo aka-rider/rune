@@ -441,3 +441,46 @@ fn install_snaps_a_caret_inside_a_crlf_pair_of_the_new_buffer_after_the_pair() {
     assert_eq!(doc.cursors().primary().position, BufferOffset(3));
     assert_eq!(doc.buffer().content(), "a\r\nb");
 }
+
+fn unwrapped_long_line_doc() -> Document {
+    let mut doc = Document::new(Buffer::new("x".repeat(300)));
+    doc.viewport.set_size(40, 10);
+    doc.viewport.set_wrap(rune_syntax::wrap::WrapMode::Off);
+    doc.focused = true;
+    let _ = doc.sync();
+    doc
+}
+
+fn spec_at(offset: usize) -> rune_core::cursor::CursorSpec {
+    rune_core::cursor::CursorSpec {
+        position: BufferOffset(offset),
+        anchor: BufferOffset(offset),
+        desired_col: VisualCol(0),
+    }
+}
+
+#[test]
+fn a_cursor_added_past_the_right_edge_scrolls_into_view() {
+    let mut doc = unwrapped_long_line_doc();
+
+    doc.set_cursors(doc.cursors().add(spec_at(200)));
+    let _ = doc.sync();
+
+    assert!(
+        doc.viewport.scroll_col.0 > 160,
+        "scroll_col {:?} leaves the added cursor at column 200 unpainted",
+        doc.viewport.scroll_col
+    );
+}
+
+#[test]
+fn the_primary_cursor_wins_when_every_cursor_moves_at_once() {
+    let mut doc = unwrapped_long_line_doc();
+    doc.set_cursors(doc.cursors().add(spec_at(200)));
+    let _ = doc.sync();
+
+    doc.set_cursors(CursorSet::new_from_positions(&[1, 250]));
+    let _ = doc.sync();
+
+    assert_eq!(doc.viewport.scroll_col, VisualCol(0));
+}

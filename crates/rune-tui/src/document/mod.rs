@@ -18,7 +18,7 @@ use std::sync::Arc;
 use rune_core::assert_invariant;
 use rune_core::buffer::{Buffer, clamp_to_char_boundary};
 use rune_core::coords::{BufferOffset, VisualCol};
-use rune_core::cursor::{Cursor, CursorSet};
+use rune_core::cursor::{Cursor, CursorId, CursorSet};
 use rune_core::undo::{EditKind, Journal, Step};
 use rune_md::element::doc::{DocMachine, ViewSnapshots};
 use rune_md::icons::IconSet;
@@ -37,6 +37,9 @@ pub struct DocumentId(pub(crate) NonZeroU64);
 pub struct Document {
     buffer: Buffer,
     cursors: CursorSet,
+    /// The cursor the last cursor change moved or added: the one the
+    /// unwrapped view scrolls sideways to reveal.
+    reveal_cursor: CursorId,
     pub doc: DocMachine,
     pub viewport: Viewport,
     pub focused: bool,
@@ -121,6 +124,7 @@ impl Document {
         Document {
             buffer,
             cursors: CursorSet::new(0),
+            reveal_cursor: CursorId::FIRST,
             doc: DocMachine::new(),
             viewport: Viewport::default(),
             focused: true,
@@ -267,7 +271,19 @@ impl Document {
                 cursors.all()
             )
         );
-        self.cursors = cursors.map(|c| buffer.outside_crlf_pair(c));
+        let next = cursors.map(|c| buffer.outside_crlf_pair(c));
+        self.reveal_cursor = sync::revealed_by_change(&self.cursors, &next, self.reveal_cursor);
+        self.cursors = next;
+    }
+
+    /// The cursor the unwrapped view scrolls sideways to keep in view.
+    pub(crate) fn reveal_cursor(&self) -> Cursor {
+        self.cursors
+            .all()
+            .iter()
+            .find(|c| c.id == self.reveal_cursor)
+            .copied()
+            .unwrap_or_else(|| self.cursors.primary())
     }
 
     pub fn buffer(&self) -> &Buffer {
