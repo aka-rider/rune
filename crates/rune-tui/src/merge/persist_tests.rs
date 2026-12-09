@@ -22,6 +22,7 @@ fn golden_fixture_current_wire_shape_decodes_and_round_trips_semantically() {
         doc,
         GOLDEN_BLOCKS_JSON,
         ObsId::new(1).expect("nonzero"),
+        String::new(),
     );
 
     let MergeState::Active { session, .. } = &app.merge else {
@@ -107,6 +108,7 @@ fn resume_decodes_the_pre_change_on_disk_shape_into_the_expected_pairing() {
         doc,
         PRE_CHANGE_BLOCKS_JSON,
         ObsId::new(1).expect("nonzero"),
+        String::new(),
     );
 
     let MergeState::Active { session, .. } = &app.merge else {
@@ -154,6 +156,7 @@ fn resume_decodes_a_resolution_bearing_row_without_origin_as_conflict_blocks() {
         doc,
         BLOCKS_JSON_NO_ORIGIN_FIELD,
         ObsId::new(1).expect("nonzero"),
+        String::new(),
     );
 
     let MergeState::Active { session, .. } = &app.merge else {
@@ -188,6 +191,7 @@ fn resume_decodes_the_current_on_disk_shape_and_round_trips_semantically() {
         doc,
         POST_CHANGE_BLOCKS_JSON,
         ObsId::new(1).expect("nonzero"),
+        String::new(),
     );
 
     let MergeState::Active { session, .. } = &app.merge else {
@@ -235,6 +239,7 @@ fn resume_rebuilds_the_left_pane_from_the_buffer_and_stored_theirs() {
         doc,
         BLOCKS_JSON_NO_ORIGIN_FIELD,
         ObsId::new(1).expect("nonzero"),
+        String::new(),
     );
 
     let diff = app
@@ -259,6 +264,7 @@ fn resume_refuses_to_clobber_an_active_merge_on_another_document() {
             cur: 0,
             saved_display_name: Some("other-name".to_string()),
             theirs_obs: ObsId::new(9).expect("nonzero"),
+            theirs_text: String::new(),
             install_pos: 0,
         },
     };
@@ -269,6 +275,7 @@ fn resume_refuses_to_clobber_an_active_merge_on_another_document() {
         doc,
         BLOCKS_JSON_NO_ORIGIN_FIELD,
         ObsId::new(1).expect("nonzero"),
+        String::new(),
     );
 
     assert_eq!(app.merge, other_state);
@@ -285,7 +292,13 @@ fn resume_rejects_overlapping_ranges_as_malformed() {
     let doc = app.active;
     let overlapping = r#"{"blocks":[{"start":5,"end":20,"resolved":false},{"start":10,"end":15,"resolved":false}],"conflicts":[{"ours":"mine","theirs":"yours"},{"ours":"a","theirs":"b"}]}"#;
 
-    resume_from_store(&mut app, doc, overlapping, ObsId::new(1).expect("nonzero"));
+    resume_from_store(
+        &mut app,
+        doc,
+        overlapping,
+        ObsId::new(1).expect("nonzero"),
+        String::new(),
+    );
 
     assert_eq!(app.merge, MergeState::Inactive);
     assert!(app.diff.is_none());
@@ -301,7 +314,13 @@ fn resume_rejects_duplicate_ranges_as_malformed() {
     let doc = app.active;
     let duplicate = r#"{"blocks":[{"start":5,"end":20,"resolved":false},{"start":5,"end":20,"resolved":false}],"conflicts":[{"ours":"mine","theirs":"yours"},{"ours":"a","theirs":"b"}]}"#;
 
-    resume_from_store(&mut app, doc, duplicate, ObsId::new(1).expect("nonzero"));
+    resume_from_store(
+        &mut app,
+        doc,
+        duplicate,
+        ObsId::new(1).expect("nonzero"),
+        String::new(),
+    );
 
     assert_eq!(app.merge, MergeState::Inactive);
     assert!(app.diff.is_none());

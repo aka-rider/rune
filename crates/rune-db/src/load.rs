@@ -236,9 +236,15 @@ pub fn load_from_read(
             let baseline = retry::with_retry(conn, |tx| {
                 observation::saved_obs_for(tx, session_id, doc_id)
             })?;
-            let no_unsaved_edits = baseline
+            let at_baseline = baseline
                 .as_ref()
-                .is_some_and(|b| b.blob_hash.as_str() == recovered_hash);
+                .filter(|b| b.blob_hash.as_str() == recovered_hash);
+            let no_unsaved_edits = match at_baseline {
+                Some(b) => !retry::with_retry(conn, |tx| {
+                    observation::load_kept_buffer_over(tx, session_id, doc_id, &hash, b.id)
+                })?,
+                None => false,
+            };
             if no_unsaved_edits {
                 let ctx = LoadContext {
                     session_id,

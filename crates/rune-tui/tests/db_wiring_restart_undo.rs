@@ -326,3 +326,22 @@ fn a_recovered_files_undo_position_is_durable_so_it_resumes_after_another_restar
     }
     run.assert_nothing_to_undo();
 }
+
+#[test]
+fn undoing_back_to_the_saved_text_after_a_restart_over_a_changed_file_survives_another_restart() {
+    let mut run = Run::first_launch("restart-undo-over-changed", b"base");
+    run.type_at_end("1");
+
+    run.mem
+        .save_atomic(Path::new(DOC), b"changed outside")
+        .expect("outside change");
+    let mut run = run.restart();
+    assert_eq!(run.content(), "base1");
+    run.undo();
+    assert_eq!(run.content(), "base");
+
+    let mut run = run.restart();
+    assert_eq!(run.content(), "base");
+    run.redo();
+    assert_eq!(run.content(), "base1");
+}

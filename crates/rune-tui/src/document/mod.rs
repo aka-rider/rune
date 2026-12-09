@@ -238,6 +238,10 @@ impl Document {
         self.saved_content = content;
     }
 
+    pub(crate) fn adopt_disk_text(&mut self, content: &str) {
+        self.saved_content = Arc::from(content);
+    }
+
     pub fn cursors(&self) -> &CursorSet {
         &self.cursors
     }

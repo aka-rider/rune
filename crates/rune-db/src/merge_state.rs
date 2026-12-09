@@ -45,6 +45,7 @@ impl From<MergeCloseState> for MergeRowState {
 pub struct ResumableMerge {
     pub blocks_json: String,
     pub theirs_obs: ObsId,
+    pub theirs_text: String,
 }
 
 #[derive(Clone, Copy)]
@@ -151,9 +152,12 @@ pub(crate) fn resume_candidate(
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
         if marker_hash == recovered_hash {
+            let theirs = crate::observation::get_observation(tx, theirs_obs)?;
+            let theirs_text = codec::decode(crate::blob::get_blob(tx, theirs.blob_hash.as_str())?);
             return Ok(Some(ResumableMerge {
                 blocks_json,
                 theirs_obs,
+                theirs_text,
             }));
         }
         set_state(tx, row_id, MergeRowState::Abandoned)?;

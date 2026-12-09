@@ -206,11 +206,11 @@ fn flag_only_completion_reprobe_is_not_diverged() {
     assert!(session.key(take_ours()).is_none());
     assert!(session.key(take_ours()).is_none());
     assert_eq!(session.app().merge, MergeState::Inactive);
+    assert!(session.deliver_db_all().is_none());
     assert_eq!(
         session.app().doc(doc_id).unwrap().last_sync,
         Some(SyncKind::BufferAhead)
     );
-    assert!(session.deliver_db_all().is_none());
 
     reprobe(&mut session, draft_id, doc_id);
     assert_eq!(
@@ -362,4 +362,95 @@ fn escape_out_then_save_is_refused_into_the_guard() {
         THEIRS,
         "the refused save must leave the external bytes untouched — never conflict markers"
     );
+}
+
+#[test]
+fn a_clean_merge_that_lands_exactly_the_disk_text_leaves_the_document_clean() {
+    let mut session = Session::open("/doc.md", "hello");
+    let doc_id = session.app().active;
+    let draft_id = untitled_draft(session.app(), doc_id);
+    external_write(session.app().vfs.as_ref(), b"hello world");
+    reprobe(&mut session, draft_id, doc_id);
+
+    assert!(session.key(ctrl('m')).is_none());
+    assert!(session.deliver_db_all().is_none());
+
+    let doc = session.app().doc(doc_id).unwrap();
+    assert_eq!(doc.buffer().content(), "hello world");
+    assert!(!doc.is_dirty());
+}
+
+#[test]
+fn a_clean_merge_that_keeps_local_edits_beside_the_disk_changes_stays_dirty() {
+    let mut session = Session::open("/doc.md", "one\ntwo\nthree\nfour\nfive\n");
+    let doc_id = session.app().active;
+    let draft_id = untitled_draft(session.app(), doc_id);
+    assert!(session.key(ch('X')).is_none());
+    assert!(session.deliver_db_all().is_none());
+    external_write(
+        session.app().vfs.as_ref(),
+        b"one\ntwo\nthree\nfour\nfive disk\n",
+    );
+    reprobe(&mut session, draft_id, doc_id);
+
+    assert!(session.key(ctrl('m')).is_none());
+    assert!(session.deliver_db_all().is_none());
+
+    let doc = session.app().doc(doc_id).unwrap();
+    assert_eq!(
+        doc.buffer().content(),
+        "Xone\ntwo\nthree\nfour\nfive disk\n"
+    );
+    assert!(doc.is_dirty());
+}
+
+fn resolve_both_with(session: &mut Session, verb: rune_tui::keymap::KeyInput) {
+    assert!(session.key(ctrl('m')).is_none());
+    assert!(session.deliver_db().is_none());
+    assert!(session.key(verb).is_none());
+    assert!(session.key(verb).is_none());
+    assert_eq!(session.app().merge, MergeState::Inactive);
+    assert!(session.deliver_db_all().is_none());
+}
+
+#[test]
+fn a_merge_that_takes_the_disk_side_everywhere_leaves_the_document_clean() {
+    let (mut session, doc_id, _draft) = open_two_conflict_diverged();
+
+    resolve_both_with(&mut session, take_theirs());
+
+    let doc = session.app().doc(doc_id).unwrap();
+    assert_eq!(doc.buffer().content().as_bytes(), THEIRS);
+    assert!(!doc.is_dirty());
+}
+
+#[test]
+fn a_merge_completed_after_the_disk_changed_again_shows_the_disk_as_divergent() {
+    let (mut session, doc_id, _draft) = open_two_conflict_diverged();
+    assert!(session.key(ctrl('m')).is_none());
+    assert!(session.deliver_db().is_none());
+    assert!(matches!(session.app().merge, MergeState::Active { .. }));
+
+    external_write(session.app().vfs.as_ref(), b"interloper wrote this\n");
+    assert!(session.key(take_ours()).is_none());
+    assert!(session.key(take_theirs()).is_none());
+    assert_eq!(session.app().merge, MergeState::Inactive);
+    assert!(session.deliver_db_all().is_none());
+
+    let last_sync = session.app().doc(doc_id).unwrap().last_sync;
+    assert!(
+        last_sync.is_some_and(SyncKind::is_disk_divergent),
+        "the newer disk text must stay visible after the merge, got {last_sync:?}"
+    );
+}
+
+#[test]
+fn a_merge_that_keeps_the_editor_side_stays_dirty_against_the_changed_disk() {
+    let (mut session, doc_id, _draft) = open_two_conflict_diverged();
+
+    resolve_both_with(&mut session, take_ours());
+
+    let doc = session.app().doc(doc_id).unwrap();
+    assert_ne!(doc.buffer().content().as_bytes(), THEIRS);
+    assert!(doc.is_dirty());
 }

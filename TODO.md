@@ -423,3 +423,7 @@ warning, though its row may still reappear.
 `CmdKind::OpenExternal` runs on the pool and settle does not wait for it, so a failed `open` of a link clicked
 just before quit posts its warning after the loop has stopped reading. It changes no user data, which is why
 it is not waited on today. Fix: route it through `must_finish_before_exit` and add it to `Waiting`.
+
+## rune-db `succession_tests.rs` is over the 500-line limit
+
+`crates/rune-db/src/succession_tests.rs` is 515 lines: the `World` fixture (lines 1-140) and 17 tests of adopting a dead session's lineage. Split candidate: move the outside-change tests (`an_outside_change_*`, `a_reload_of_an_unchanged_file_*`, `a_buffer_undone_to_the_baseline_*`, `a_disk_text_shown_before_*`) into `crates/rune-db/src/succession_outside_tests.rs`, with `World` moved to a shared `succession_world.rs` fixture module that both files import.

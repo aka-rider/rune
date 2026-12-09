@@ -182,6 +182,10 @@ fn disk_conflict_guard_discard_adopts_the_latest_disk_bytes_in_one_step() {
         pos_before_discard + 1,
         "Discard installs the fresh bytes as exactly one journal step"
     );
+    assert!(
+        !session.app().doc(doc_id).unwrap().is_dirty(),
+        "a discarded document equals the disk it adopted"
+    );
     assert_eq!(session.app().merge, MergeState::Inactive);
 
     assert!(session.key(sup('z')).is_none());

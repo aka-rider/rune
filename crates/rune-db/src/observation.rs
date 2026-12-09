@@ -405,6 +405,29 @@ pub fn saved_obs_for(
     get_observation(tx, obs_id).map(Some)
 }
 
+/// Whether `session_id` already put `hash`'s disk text in front of the user
+/// through a load that kept the buffer instead of adopting it: a bare
+/// `load` sighting, newer than the saved baseline `after`.
+pub(crate) fn load_kept_buffer_over(
+    tx: &Transaction<'_>,
+    session_id: SessionId,
+    doc_id: DocId,
+    hash: &str,
+    after: ObsId,
+) -> Result<bool, Error> {
+    let load = ObsOrigin::Load.as_str();
+    tx.query_row(
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM observations \
+             WHERE doc_id=?1 AND session_id=?2 AND origin='{load}' AND seq IS NULL \
+               AND blob_hash=?3 AND id > ?4)"
+        ),
+        params![doc_id, session_id, hash, after],
+        |r| r.get(0),
+    )
+    .map_err(Error::from)
+}
+
 #[cfg(test)]
 #[path = "observation_tests.rs"]
 mod tests;

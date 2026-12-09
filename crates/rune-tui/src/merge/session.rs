@@ -102,6 +102,7 @@ pub struct MergeSession {
     pub cur: usize,
     pub saved_display_name: Option<String>,
     pub theirs_obs: ObsId,
+    pub theirs_text: String,
     pub install_pos: usize,
 }
 
@@ -172,6 +173,7 @@ mod tests {
             cur: 0,
             saved_display_name: None,
             theirs_obs: ObsId::new(1).expect("nonzero"),
+            theirs_text: String::new(),
             install_pos: 0,
         };
         assert_eq!(session.unresolved_count(), 1);
@@ -187,6 +189,7 @@ mod tests {
             cur: 0,
             saved_display_name: None,
             theirs_obs: ObsId::new(1).expect("nonzero"),
+            theirs_text: String::new(),
             install_pos: 0,
         };
         session.resolve(1, Resolution::TookTheirs);
@@ -211,6 +214,7 @@ mod tests {
             cur: 0,
             saved_display_name: None,
             theirs_obs: ObsId::new(1).expect("nonzero"),
+            theirs_text: String::new(),
             install_pos: 0,
         };
         assert_eq!(session.next_unresolved(1), Some(1));
@@ -227,6 +231,7 @@ mod tests {
             cur: 0,
             saved_display_name: None,
             theirs_obs: ObsId::new(1).expect("nonzero"),
+            theirs_text: String::new(),
             install_pos: 0,
         };
         assert_eq!(session.next_unresolved(1), None);

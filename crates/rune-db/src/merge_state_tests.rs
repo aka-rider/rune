@@ -207,6 +207,7 @@ fn resume_candidate_matches_on_the_recorded_marker_hash_and_stays_active() {
         Some(ResumableMerge {
             blocks_json: "[7]".to_string(),
             theirs_obs: theirs,
+            theirs_text: "theirs bytes".to_string(),
         })
     );
     assert_eq!(

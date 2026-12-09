@@ -472,3 +472,41 @@ fn a_lost_history_stays_lost_only_once_across_a_restart() {
     assert_eq!(restarted.history_losses, Vec::new());
     assert_eq!(done_seqs(&restarted), vec![third]);
 }
+
+#[test]
+fn a_buffer_undone_to_the_baseline_stays_when_the_disk_text_was_already_shown_over_it() {
+    let mut w = World::new("one");
+    let a = w.session();
+    let doc = w.load(a, &alive).doc_id;
+    w.type_at_start(a, doc, "x");
+    w.external_rewrite("rewritten elsewhere");
+    let b = w.session();
+    assert_eq!(w.load(b, &always_dead).recovered.content, "xone");
+    w.undo_to(b, doc, Seq(0));
+
+    let c = w.session();
+    let result = w.load(c, &always_dead);
+
+    assert_eq!(result.recovered.content, "one");
+    assert!(!result.disk_moved_under_clean_buffer);
+    assert_eq!(result.sync.kind, SyncKind::DiskAhead);
+}
+
+#[test]
+fn a_disk_text_shown_before_the_last_save_does_not_keep_a_buffer_at_that_save() {
+    let mut w = World::new("one");
+    let a = w.session();
+    let doc = w.load(a, &alive).doc_id;
+    w.type_at_start(a, doc, "x");
+    w.external_rewrite("rewritten elsewhere");
+    let b = w.session();
+    w.load(b, &always_dead);
+    w.save(b, doc, "xone");
+    w.external_rewrite("rewritten elsewhere");
+
+    let c = w.session();
+    let result = w.load(c, &always_dead);
+
+    assert_eq!(result.recovered.content, "rewritten elsewhere");
+    assert!(result.disk_moved_under_clean_buffer);
+}

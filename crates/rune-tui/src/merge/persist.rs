@@ -101,6 +101,7 @@ pub(crate) fn resume_from_store(
     doc: DocumentId,
     blocks_json: &str,
     theirs_obs: ObsId,
+    theirs_text: String,
 ) {
     const UNREADABLE: &str = "merge not resumed — stored merge state could not be read";
     if let MergeState::Active {
@@ -139,7 +140,7 @@ pub(crate) fn resume_from_store(
     }
 
     let content = document.buffer().content().to_string();
-    let Some(theirs_text) = reconstruct_theirs(&content, &pairs) else {
+    let Some(pane_theirs_text) = reconstruct_theirs(&content, &pairs) else {
         messages::error(app, UNREADABLE);
         return;
     };
@@ -152,7 +153,7 @@ pub(crate) fn resume_from_store(
         .position(|p| !p.block.resolution.is_resolved())
         .unwrap_or(0);
     let target = pairs.get(cur).map_or(0, |p| p.block.range.start);
-    crate::diff_view::install_text(app, doc, theirs_text, "disk".to_string());
+    crate::diff_view::install_text(app, doc, pane_theirs_text, "disk".to_string());
     app.merge = MergeState::Active {
         doc,
         session: MergeSession {
@@ -160,6 +161,7 @@ pub(crate) fn resume_from_store(
             cur,
             saved_display_name,
             theirs_obs,
+            theirs_text,
             install_pos,
         },
     };

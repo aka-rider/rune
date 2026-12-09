@@ -130,6 +130,7 @@ pub(crate) fn handle_merge_prep_ack(
     let adopted = enqueue_resolve_adopt(app, doc, theirs_obs);
 
     if pairs.is_empty() {
+        adopt_disk_text(app, doc, &theirs_text);
         if adopted {
             advance_expect_obs(app, doc, theirs_obs);
         }
@@ -175,6 +176,7 @@ pub(crate) fn handle_merge_prep_ack(
             cur,
             saved_display_name,
             theirs_obs,
+            theirs_text,
             install_pos,
         },
     };
@@ -268,12 +270,19 @@ fn discard_install(app: &mut App, doc: DocumentId, theirs_text: &str, theirs_obs
         messages::error(app, "merge failed — the document could not be updated");
         return;
     }
+    adopt_disk_text(app, doc, theirs_text);
     if enqueue_resolve_adopt(app, doc, theirs_obs) {
         advance_expect_obs(app, doc, theirs_obs);
     }
     super::set_last_sync(app, doc, SyncKind::Clean);
     app.merge = MergeState::Inactive;
     messages::info(app, "disk changes adopted");
+}
+
+pub(super) fn adopt_disk_text(app: &mut App, doc: DocumentId, theirs_text: &str) {
+    if let Some(document) = app.doc_mut(doc) {
+        document.adopt_disk_text(theirs_text);
+    }
 }
 
 fn install_whole_range(app: &mut App, doc: DocumentId, text: &str, cursor_at: usize) -> bool {

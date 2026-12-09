@@ -1,0 +1,6 @@
+content 
+clip hello world
+diverge-disk
+restart
+key char:z ---u
+restart

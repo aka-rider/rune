@@ -289,6 +289,7 @@ fn activate_merge(app: &mut App) {
             cur: 0,
             saved_display_name: None,
             theirs_obs: rune_db::ObsId::new(1).expect("nonzero"),
+            theirs_text: String::new(),
             install_pos: 0,
         },
     };

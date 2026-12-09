@@ -191,6 +191,46 @@ fn merge_resumes_after_restart() {
     shutdown(session_b);
 }
 
+fn finish_a_resumed_merge(
+    first: rune_tui::keymap::KeyInput,
+    second: rune_tui::keymap::KeyInput,
+) -> (String, bool) {
+    let db_path = temp_db_path("complete");
+    let mem = Arc::new(Mem::new());
+    publish(mem.as_ref(), Path::new("/doc.md"), ANCESTOR);
+    let (mut session_a, _doc_a) = enter_two_conflict_merge_at(&db_path, &mem);
+    assert!(session_a.key(first).is_none());
+    assert!(session_a.deliver_db_all().is_none());
+    shutdown(session_a);
+
+    let mut session_b = restart_session(&db_path, &mem);
+    let doc_b = session_b.app().active;
+    assert!(session_b.key(second).is_none());
+    assert!(session_b.deliver_db_all().is_none());
+    assert_eq!(session_b.app().merge, MergeState::Inactive);
+
+    let doc = session_b.app().doc(doc_b).unwrap();
+    let outcome = (doc.buffer().content().to_string(), doc.is_dirty());
+    shutdown(session_b);
+    outcome
+}
+
+#[test]
+fn a_resumed_merge_resolved_to_the_disk_side_everywhere_leaves_the_document_clean() {
+    let (content, dirty) = finish_a_resumed_merge(take_theirs(), take_theirs());
+
+    assert_eq!(content.as_bytes(), THEIRS);
+    assert!(!dirty);
+}
+
+#[test]
+fn a_resumed_merge_that_keeps_the_editor_side_somewhere_leaves_the_document_dirty() {
+    let (content, dirty) = finish_a_resumed_merge(take_theirs(), take_ours());
+
+    assert_eq!(content, "one disk\ntwo\nthree\nfour\nfiveZ\n");
+    assert!(dirty);
+}
+
 #[test]
 fn journaled_edit_past_the_install_abandons_the_merge_on_restart() {
     let db_path = temp_db_path("abandon");

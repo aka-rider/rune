@@ -105,8 +105,9 @@ pub(crate) fn exit_in_place(app: &mut App) {
         if let Some(d) = app.doc_mut(doc) {
             d.display_name = session.saved_display_name;
         }
-        set_last_sync(app, doc, SyncKind::BufferAhead);
         landing::advance_expect_obs(app, doc, session.theirs_obs);
+        landing::adopt_disk_text(app, doc, &session.theirs_text);
+        crate::db_enqueue::probe(app, doc);
         persist::enqueue_merge_close(app, doc, rune_db::MergeCloseState::Completed);
         let save_key = crate::global::label_for(crate::global::GlobalCommand::Save);
         messages::info(app, format!("merge complete — {save_key} to save"));
@@ -299,6 +300,7 @@ mod tests {
                 cur: 0,
                 saved_display_name: Some("saved-name".to_string()),
                 theirs_obs: rune_db::ObsId::new(7).expect("nonzero"),
+                theirs_text: String::new(),
                 install_pos: 0,
             },
         }

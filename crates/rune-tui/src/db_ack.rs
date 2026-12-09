@@ -147,7 +147,13 @@ pub fn adopt_load(
     doc.nlink = Some(load_result.nlink);
     warn_hard_links(app, load_result.nlink);
     if adopted && let Some(resume) = load_result.resumable_merge {
-        crate::merge::resume_from_store(app, id, &resume.blocks_json, resume.theirs_obs);
+        crate::merge::resume_from_store(
+            app,
+            id,
+            &resume.blocks_json,
+            resume.theirs_obs,
+            resume.theirs_text,
+        );
     }
 }
 
