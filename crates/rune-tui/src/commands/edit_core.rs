@@ -38,13 +38,70 @@ pub(crate) fn apply_edit_batch_with_cursors_on(
     kind: EditKind,
     cursors_after: impl FnOnce(&Buffer, &[AppliedEdit], &[CursorId]) -> Vec<Cursor>,
 ) -> bool {
+    apply_edit_batch_with_cursors_in(
+        app,
+        id,
+        infos,
+        cursors_before,
+        kind,
+        DesiredCols::Measure,
+        cursors_after,
+    )
+}
+
+/// [`apply_edit_batch_with_cursors_on`] for a caller that wants its cursors'
+/// `desired_col` to survive the edit as placed, because the wanted column is
+/// part of the command (deleting a line keeps the column the caret asked
+/// for even when the landing line is shorter).
+pub(crate) fn apply_edit_batch_keeping_desired_cols(
+    app: &mut App,
+    id: DocumentId,
+    infos: Vec<(Edit, CursorId)>,
+    cursors_before: &CursorSet,
+    kind: EditKind,
+    cursors_after: impl FnOnce(&Buffer, &[AppliedEdit], &[CursorId]) -> Vec<Cursor>,
+) -> bool {
+    apply_edit_batch_with_cursors_in(
+        app,
+        id,
+        infos,
+        cursors_before,
+        kind,
+        DesiredCols::AsPlaced,
+        cursors_after,
+    )
+}
+
+/// Whether an edit batch re-measures each landed caret's `desired_col` from
+/// where it now sits, or leaves the column its command placed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DesiredCols {
+    Measure,
+    AsPlaced,
+}
+
+/// How a batch is journaled and how its landed carets are finished.
+struct Commit {
+    kind: EditKind,
+    desired: DesiredCols,
+}
+
+fn apply_edit_batch_with_cursors_in(
+    app: &mut App,
+    id: DocumentId,
+    infos: Vec<(Edit, CursorId)>,
+    cursors_before: &CursorSet,
+    kind: EditKind,
+    desired: DesiredCols,
+    cursors_after: impl FnOnce(&Buffer, &[AppliedEdit], &[CursorId]) -> Vec<Cursor>,
+) -> bool {
     apply_owned_and_followers(
         app,
         id,
         infos,
         Vec::new(),
         cursors_before,
-        kind,
+        Commit { kind, desired },
         |new_buf, applied, owners| {
             let ids: Vec<CursorId> = owners.iter().flatten().copied().collect();
             cursors_after(new_buf, applied, &ids)
@@ -58,7 +115,7 @@ fn apply_owned_and_followers(
     mut owned: Vec<(Edit, CursorId)>,
     followers: Vec<Edit>,
     cursors_before: &CursorSet,
-    kind: EditKind,
+    commit: Commit,
     cursors_after: impl FnOnce(&Buffer, &[AppliedEdit], &[Option<CursorId>]) -> Vec<Cursor>,
 ) -> bool {
     let Some(doc) = app.doc(id) else { return false };
@@ -99,6 +156,9 @@ fn apply_owned_and_followers(
                 return false;
             };
             doc.install(new_buf, CursorSet::new_from(&new_cursors));
+            if commit.desired == DesiredCols::Measure {
+                doc.measure_desired_cols();
+            }
             let cursors_after = doc.cursors().all().to_vec();
             let caret = doc.cursors().primary().position.get();
             let step = doc
@@ -107,7 +167,7 @@ fn apply_owned_and_followers(
                     edits: applied,
                     cursors_before: cursors_before.all().to_vec(),
                     cursors_after,
-                    kind,
+                    kind: commit.kind,
                     seals_before: false,
                 })
                 .clone();
@@ -225,7 +285,10 @@ pub(crate) fn commit_edits_with_followers(
         owned,
         followers,
         cursors_before,
-        kind,
+        Commit {
+            kind,
+            desired: DesiredCols::Measure,
+        },
         |_, applied, owners| {
             applied
                 .iter()

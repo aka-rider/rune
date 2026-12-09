@@ -8,7 +8,9 @@ use rune_md::element::doc::ViewSnapshots;
 use rune_md::snapshot::CaretRows;
 
 use crate::app::App;
-use crate::commands::edit_core::{apply_edit_batch_with_cursors, apply_edit_batch_with_cursors_on};
+use crate::commands::edit_core::{
+    apply_edit_batch_keeping_desired_cols, apply_edit_batch_with_cursors,
+};
 use crate::commands::line_blocks::touching_line_blocks;
 use crate::commands::nav::update_horizontal;
 use crate::document::DocumentId;
@@ -206,7 +208,7 @@ pub fn delete_line(app: &mut App, id: DocumentId) {
         messages::error(app, "delete line failed: a line fell outside the buffer");
         return;
     };
-    apply_edit_batch_with_cursors_on(
+    apply_edit_batch_keeping_desired_cols(
         app,
         id,
         edits,

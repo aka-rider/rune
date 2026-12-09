@@ -335,7 +335,7 @@ fn a_mid_run_apply_failure_stops_the_journal_at_the_step_actually_reached() {
     let mut app = app_with("abZ9");
     let id = app.active;
 
-    let cursors = CursorSet::new(4).all().to_vec();
+    let caret_at = |offset: usize| CursorSet::new(offset).all().to_vec();
     let insert = |start: usize, end: usize, text: &str| Step {
         edits: vec![AppliedEdit {
             start,
@@ -343,14 +343,16 @@ fn a_mid_run_apply_failure_stops_the_journal_at_the_step_actually_reached() {
             deleted: String::new(),
             insert: text.to_string(),
         }],
-        cursors_before: cursors.clone(),
-        cursors_after: cursors.clone(),
+        cursors_before: caret_at(start),
+        cursors_after: caret_at(end),
         kind: EditKind::Insert,
         seals_before: false,
     };
     {
         let doc = app.doc_mut(id).unwrap();
-        doc.journal.push(insert(100, 100, "Q"));
+        let mut unreachable_edit = insert(100, 100, "Q");
+        unreachable_edit.cursors_after = caret_at(2);
+        doc.journal.push(unreachable_edit);
         doc.journal.push(insert(2, 3, "Z"));
         doc.journal.push(insert(3, 4, "9"));
     }

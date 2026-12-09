@@ -257,15 +257,6 @@ load, any other list means the wrong document's rows.
 `make lint` passes. Fix: drop `homepage` from that manifest, or keep it and drop `repository`, after checking
 that the release tooling (`cargo-dist`, the Homebrew formula) does not read the one that goes.
 
-## Up or Down after typing jumps to column 0
-
-Every edit batch that `commit_edits_with_followers` (`crates/rune-tui/src/commands/edit_core.rs`) applies places
-each landed caret with `desired_col: VisualCol(0)`, and no later step recomputes it. Vertical motion reads
-`desired_col` to pick the target column, so typing `X` at the end of a 12-column line and pressing Up lands the
-caret at column 0 of the line above, not at its end. Found while writing `typing_after_a_vertical_move_is_one_group`
-in `crates/rune-tui/tests/undo_groups.rs`. Fix: set `desired_col` from the landed caret's visual column (the same
-wrap-aware conversion `nav.rs` uses) when the batch places the caret.
-
 ## A failed undo-history replay turns into "no history" without a reason
 
 `crates/rune-db/src/history.rs` calls `reapply_verified(...).ok()?` at two places, near lines 241 and 255. A

@@ -93,6 +93,20 @@ impl Document {
         self.doc.snapshot(&self.buffer)
     }
 
+    /// Re-measures every cursor's `desired_col` as its actual visual column
+    /// in the view the buffer now reads as. An edit puts carets at fresh
+    /// offsets, so any column remembered from before it no longer describes
+    /// where they are, and the next Up or Down must start from there.
+    pub fn measure_desired_cols(&mut self) {
+        let view = self.view();
+        let caret_rows = CaretRows::new(&view, &self.buffer);
+        let measured = self.cursors.map(|c| Cursor {
+            desired_col: caret_rows.place(c.position.get()).col,
+            ..c
+        });
+        self.seat_cursors(measured);
+    }
+
     pub fn wrap_mode(&self) -> WrapMode {
         if self.is_read_only() {
             WrapMode::Soft

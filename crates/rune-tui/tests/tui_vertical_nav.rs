@@ -163,3 +163,53 @@ fn up_from_below_a_wrapped_table_lands_on_the_last_row_of_its_last_line() {
         caret(&app)
     );
 }
+
+fn type_str(app: &mut App, text: &str) {
+    for c in text.chars() {
+        press(app, KeyCode::Char(c), Mods::NONE);
+    }
+}
+
+#[test]
+fn down_right_after_typing_keeps_the_column_the_typing_ended_at() {
+    let content = "ab\nlonger line\n";
+    let mut app = app_at(content, 2, 80);
+
+    type_str(&mut app, "XYZ");
+    press(&mut app, KeyCode::Down, Mods::NONE);
+
+    assert_eq!(caret(&app), "abXYZ\n".len() + 5);
+}
+
+#[test]
+fn down_right_after_typing_with_two_carets_keeps_each_ones_column() {
+    let content = "ab\nlonger line\ncd\nlonger line\n";
+    let second = content.find("cd").unwrap() + 2;
+    let mut app = app_at(content, 0, 80);
+    app.active_doc_mut()
+        .move_cursors_closing_undo_group(CursorSet::new_from_positions(&[2, second]));
+    app.sync_view();
+
+    type_str(&mut app, "XYZ");
+    press(&mut app, KeyCode::Down, Mods::NONE);
+
+    let typed = "abXYZ\nlonger line\ncdXYZ\nlonger line\n";
+    assert_eq!(
+        positions(&app),
+        vec![
+            typed.find("longer line").unwrap() + 5,
+            typed.rfind("longer line").unwrap() + 5
+        ]
+    );
+}
+
+#[test]
+fn up_right_after_typing_on_a_wrapped_row_keeps_the_column_on_the_row_above() {
+    let second_row = WRAPPED_FIRST_LINE.find("gamma").unwrap();
+    let mut app = app_at(WRAPPED_FIRST_LINE, second_row, NARROW);
+
+    type_str(&mut app, "XY");
+    press(&mut app, KeyCode::Up, Mods::NONE);
+
+    assert_eq!(caret(&app), 2);
+}
