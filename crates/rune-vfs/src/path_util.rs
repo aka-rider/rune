@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::mem::MemFile;
+use crate::mem::{Node, lock_node};
 use crate::{FileKind, Link, MAX_SYMLINK_HOPS};
 
 /// See `Mem::resolve`. Anchors `path` at a synthetic root and collapses
@@ -35,7 +35,7 @@ pub(crate) fn lexically_normalize(path: &Path) -> PathBuf {
 }
 
 /// `Mem` has no directory nodes (`MemState.files` is a flat
-/// `HashMap<PathBuf, MemFile>`), so a directory exists at `path` iff some
+/// `HashMap<PathBuf, Node>`), so a directory exists at `path` iff some
 /// stored key sits strictly below it — i.e. `key` starts with `path` plus at
 /// least one more component.
 pub(crate) fn sits_strictly_below(key: &Path, path: &Path) -> bool {
@@ -58,13 +58,16 @@ pub(crate) fn link_destination(link: &Path, target: &Path) -> PathBuf {
 /// symlink with its destination, until no link remains or the hop budget runs
 /// out. A path that touched no link is returned untouched, so a `Mem` keyed by
 /// exact spelling keeps answering the way it always did.
-pub(crate) fn follow_links(files: &HashMap<PathBuf, MemFile>, path: &Path) -> io::Result<PathBuf> {
+pub(crate) fn follow_links(files: &HashMap<PathBuf, Node>, path: &Path) -> io::Result<PathBuf> {
     let mut walked = PathBuf::new();
     let mut hops = 0usize;
     let mut followed = false;
     for component in path.components() {
         walked.push(component);
-        while let Some(target) = files.get(&walked).and_then(|f| f.link_target.clone()) {
+        while let Some(target) = files
+            .get(&walked)
+            .and_then(|f| lock_node(f).link_target.clone())
+        {
             hops += 1;
             if hops > MAX_SYMLINK_HOPS {
                 // `io::ErrorKind::FilesystemLoop` cannot be named on stable
@@ -82,15 +85,17 @@ pub(crate) fn follow_links(files: &HashMap<PathBuf, MemFile>, path: &Path) -> io
 /// directory (some stored key sits below `path`) outranks a stored file of the
 /// same name, so an inconsistent-but-representable `Mem` state answers the same
 /// way whichever key the map iterates first.
-pub(crate) fn kind_at(files: &HashMap<PathBuf, MemFile>, path: &Path) -> Option<FileKind> {
+pub(crate) fn kind_at(files: &HashMap<PathBuf, Node>, path: &Path) -> Option<FileKind> {
     if files.keys().any(|key| sits_strictly_below(key, path)) {
         return Some(FileKind::Dir);
     }
-    files.get(path).map(|f| f.kind)
+    files.get(path).map(|f| lock_node(f).kind)
 }
 
-pub(crate) fn classify(files: &HashMap<PathBuf, MemFile>, path: &Path) -> (FileKind, Link) {
-    let is_link = files.get(path).is_some_and(|f| f.link_target.is_some());
+pub(crate) fn classify(files: &HashMap<PathBuf, Node>, path: &Path) -> (FileKind, Link) {
+    let is_link = files
+        .get(path)
+        .is_some_and(|f| lock_node(f).link_target.is_some());
     if !is_link {
         return (kind_at(files, path).unwrap_or(FileKind::File), Link::No);
     }

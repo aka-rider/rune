@@ -1,6 +1,6 @@
 //! In-memory `Vfs` for tests.
 //!
-//! A `Mutex`-backed `HashMap<PathBuf, MemFile>` with synthetic inodes (so
+//! A `Mutex`-backed `HashMap<PathBuf, Node>` with synthetic inodes (so
 //! `Vfs::exchange`/`rename_excl` can be verified to move identity the same
 //! way `Disk`'s `renamex_np` does) and an optional one-shot `fail_next`
 //! injection scoped to a specific `OpKind`.
@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, UNIX_EPOCH};
 
 use crate::path_util::{classify, follow_links, kind_at, lexically_normalize, not_found};
@@ -24,10 +24,6 @@ pub(crate) struct MemFile {
     inode: u64,
     device: u64,
     mod_tick: u64,
-    /// Hard-link count `Vfs::stat` reports. Defaults to 1 (Mem's own files
-    /// are never actually hard-linked); settable via `Mem::set_nlink` so the
-    /// hardlink-fork warning path (consumed by `rune-db` observation/load)
-    /// has a test double capable of exercising `nlink > 1` (WP1.S6).
     nlink: u64,
     /// The `FileKind` `Vfs::stat` reports. Defaults to `File`; settable via
     /// `Mem::set_kind` so tests can model a FIFO/socket/device node
@@ -38,8 +34,24 @@ pub(crate) struct MemFile {
     pub(crate) link_target: Option<PathBuf>,
 }
 
+pub(crate) type Node = Arc<Mutex<MemFile>>;
+
+pub(crate) fn lock_node(node: &Node) -> MutexGuard<'_, MemFile> {
+    node.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn unlink(files: &mut HashMap<PathBuf, Node>, path: &Path) -> bool {
+    let Some(node) = files.remove(path) else {
+        return false;
+    };
+    let mut file = lock_node(&node);
+    file.nlink = file.nlink.saturating_sub(1);
+    true
+}
+
 struct MemState {
-    files: HashMap<PathBuf, MemFile>,
+    files: HashMap<PathBuf, Node>,
     next_inode: u64,
     tick: u64,
 }
@@ -85,7 +97,7 @@ impl Vfs for Mem {
         state
             .files
             .get(path)
-            .map(|f| f.data.clone())
+            .map(|f| lock_node(f).data.clone())
             .ok_or_else(|| not_found(path, "read"))
     }
 
@@ -111,7 +123,7 @@ impl Vfs for Mem {
         state.next_inode += 1;
         state.files.insert(
             temp.clone(),
-            MemFile {
+            Arc::new(Mutex::new(MemFile {
                 data: bytes.to_vec(),
                 inode,
                 device: 1,
@@ -119,7 +131,7 @@ impl Vfs for Mem {
                 nlink: 1,
                 kind: FileKind::File,
                 link_target: None,
-            },
+            })),
         );
         drop(state);
         Ok(temp)
@@ -144,17 +156,17 @@ impl Vfs for Mem {
         // Every `remove` from here on is paired with an `insert` before the
         // function returns on every path (the swap, or a restore on the
         // second key's miss) — an un-reinserted removal is unrepresentable.
-        let Some(mut fa) = state.files.remove(a) else {
+        let Some(fa) = state.files.remove(a) else {
             return Err(not_found(a, "exchange"));
         };
-        let Some(mut fb) = state.files.remove(b) else {
+        let Some(fb) = state.files.remove(b) else {
             state.files.insert(a.to_path_buf(), fa);
             return Err(not_found(b, "exchange"));
         };
         state.tick += 1;
         let mod_tick = state.tick;
-        fa.mod_tick = mod_tick;
-        fb.mod_tick = mod_tick;
+        lock_node(&fa).mod_tick = mod_tick;
+        lock_node(&fb).mod_tick = mod_tick;
         state.files.insert(a.to_path_buf(), fb);
         state.files.insert(b.to_path_buf(), fa);
         drop(state);
@@ -202,7 +214,7 @@ impl Vfs for Mem {
         #[cfg(any(test, feature = "fault-injection"))]
         self.take_failure(OpKind::Remove)?;
         let mut state = self.lock_state();
-        if state.files.remove(path).is_none() {
+        if !unlink(&mut state.files, path) {
             return Err(not_found(path, "remove"));
         }
         drop(state);
@@ -213,7 +225,7 @@ impl Vfs for Mem {
         #[cfg(any(test, feature = "fault-injection"))]
         self.take_failure(OpKind::Trash)?;
         let mut state = self.lock_state();
-        if state.files.remove(path).is_none() {
+        if !unlink(&mut state.files, path) {
             return Err(not_found(path, "trash"));
         }
         drop(state);
@@ -226,7 +238,8 @@ impl Vfs for Mem {
         let result = {
             let state = self.lock_state();
             let resolved = follow_links(&state.files, path)?;
-            state.files.get(&resolved).map(|f| {
+            state.files.get(&resolved).map(|node| {
+                let f = lock_node(node);
                 Ok(Stat {
                     size: f.data.len() as u64,
                     mtime: UNIX_EPOCH + Duration::from_millis(f.mod_tick),
@@ -234,10 +247,6 @@ impl Vfs for Mem {
                         inode: Some(f.inode),
                         device: Some(f.device),
                     },
-                    // Mem has no real hard-link mechanism; the count is just
-                    // whatever `Mem::set_nlink` last set for this path
-                    // (defaulting to 1), so a test can drive the hardlink-fork
-                    // warning path (WP1.S6).
                     nlink: Some(f.nlink),
                     kind: f.kind,
                 })
@@ -306,7 +315,7 @@ impl Vfs for Mem {
         if let Some(target) = state
             .files
             .get(&normalized)
-            .and_then(|f| f.link_target.clone())
+            .and_then(|f| lock_node(f).link_target.clone())
         {
             return Ok(target);
         }
@@ -329,7 +338,7 @@ impl Vfs for Mem {
     }
 
     /// `Mem` has no directory nodes (`MemState.files` is a flat
-    /// `HashMap<PathBuf, MemFile>`), so children are derived from key
+    /// `HashMap<PathBuf, Node>`), so children are derived from key
     /// shape: for every key under `path`, the component immediately below
     /// `path` becomes an entry. A key exactly one component deeper is a
     /// file; anything deeper contributes its first component as a

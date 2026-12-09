@@ -126,3 +126,44 @@ fn fail_next_trash_makes_the_next_trash_fail() {
     // The failed attempt never touched state: the file is still there.
     assert!(vfs.read(Path::new("/a/b.md")).is_ok());
 }
+
+#[test]
+fn a_write_through_one_hard_link_reads_back_through_the_other() {
+    let vfs = Mem::new();
+    vfs.save_atomic(Path::new("/a.md"), b"before").unwrap();
+    vfs.hard_link(Path::new("/a.md"), Path::new("/b.md"))
+        .unwrap();
+
+    vfs.set_content_keep_identity(Path::new("/a.md"), b"after".to_vec())
+        .unwrap();
+
+    assert_eq!(vfs.read(Path::new("/b.md")).unwrap(), b"after");
+}
+
+#[test]
+fn removing_one_hard_link_keeps_the_other_and_decrements_nlink() {
+    let vfs = Mem::new();
+    vfs.save_atomic(Path::new("/a.md"), b"content").unwrap();
+    vfs.hard_link(Path::new("/a.md"), Path::new("/b.md"))
+        .unwrap();
+    assert_eq!(vfs.stat(Path::new("/b.md")).unwrap().nlink, Some(2));
+
+    vfs.remove(Path::new("/a.md")).unwrap();
+
+    assert_eq!(vfs.read(Path::new("/b.md")).unwrap(), b"content");
+    assert_eq!(vfs.stat(Path::new("/b.md")).unwrap().nlink, Some(1));
+}
+
+#[test]
+fn renaming_one_hard_link_leaves_the_other_reading_the_same_file() {
+    let vfs = Mem::new();
+    vfs.save_atomic(Path::new("/a.md"), b"content").unwrap();
+    vfs.hard_link(Path::new("/a.md"), Path::new("/b.md"))
+        .unwrap();
+
+    vfs.rename_excl(Path::new("/a.md"), Path::new("/c.md"))
+        .unwrap();
+
+    assert_eq!(vfs.read(Path::new("/b.md")).unwrap(), b"content");
+    assert_eq!(vfs.stat(Path::new("/b.md")).unwrap().nlink, Some(2));
+}

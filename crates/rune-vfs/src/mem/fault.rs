@@ -1,12 +1,12 @@
 use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::FileKind;
 use crate::path_util::{lexically_normalize, not_found};
 
-use super::{Mem, MemFile};
+use super::{Mem, MemFile, lock_node};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OpKind {
@@ -144,10 +144,10 @@ impl Mem {
     /// shape.
     #[cfg(any(test, feature = "fault-injection"))]
     pub fn set_content_keep_identity(&self, path: &Path, bytes: Vec<u8>) -> io::Result<()> {
-        let mut state = self.lock_state();
-        match state.files.get_mut(path) {
+        let state = self.lock_state();
+        match state.files.get(path) {
             Some(f) => {
-                f.data = bytes;
+                lock_node(f).data = bytes;
                 Ok(())
             }
             None => Err(not_found(path, "set_content_keep_identity")),
@@ -203,7 +203,8 @@ impl Mem {
         let mod_tick = state.tick;
         let inode = state.next_inode;
         state.next_inode += 1;
-        if let Some(f) = state.files.get_mut(path) {
+        if let Some(node) = state.files.get(path) {
+            let mut f = lock_node(node);
             f.data = bytes;
             f.inode = inode;
             f.mod_tick = mod_tick;
@@ -249,10 +250,10 @@ impl Mem {
     /// gets `NotFound`, matching every other Mem primitive's shape.
     #[cfg(any(test, feature = "fault-injection"))]
     pub fn set_nlink(&self, path: &Path, nlink: u64) -> io::Result<()> {
-        let mut state = self.lock_state();
-        match state.files.get_mut(path) {
+        let state = self.lock_state();
+        match state.files.get(path) {
             Some(f) => {
-                f.nlink = nlink;
+                lock_node(f).nlink = nlink;
                 Ok(())
             }
             None => Err(not_found(path, "set_nlink")),
@@ -266,10 +267,10 @@ impl Mem {
     /// other `Mem` primitive's shape.
     #[cfg(any(test, feature = "fault-injection"))]
     pub fn set_kind(&self, path: &Path, kind: FileKind) -> io::Result<()> {
-        let mut state = self.lock_state();
-        match state.files.get_mut(path) {
+        let state = self.lock_state();
+        match state.files.get(path) {
             Some(f) => {
-                f.kind = kind;
+                lock_node(f).kind = kind;
                 Ok(())
             }
             None => Err(not_found(path, "set_kind")),
@@ -305,20 +306,11 @@ impl Mem {
                 format!("hard_link {}", link.display()),
             ));
         }
-        let Some(source) = state.files.get_mut(&existing) else {
+        let Some(node) = state.files.get(&existing).cloned() else {
             return Err(not_found(&existing, "hard_link"));
         };
-        source.nlink += 1;
-        let twin = MemFile {
-            data: source.data.clone(),
-            inode: source.inode,
-            device: source.device,
-            mod_tick: source.mod_tick,
-            nlink: source.nlink,
-            kind: source.kind,
-            link_target: source.link_target.clone(),
-        };
-        state.files.insert(link, twin);
+        lock_node(&node).nlink += 1;
+        state.files.insert(link, node);
         Ok(())
     }
 
@@ -342,7 +334,7 @@ impl Mem {
         state.next_inode += 1;
         state.files.insert(
             link,
-            MemFile {
+            Arc::new(Mutex::new(MemFile {
                 data: Vec::new(),
                 inode,
                 device: 1,
@@ -350,7 +342,7 @@ impl Mem {
                 nlink: 1,
                 kind: FileKind::Other,
                 link_target: Some(target.to_path_buf()),
-            },
+            })),
         );
         Ok(())
     }
