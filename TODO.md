@@ -58,46 +58,36 @@ finished never reaches `ProjectQuery`. Fix candidate: an `Action` that delivers 
 like `ConfirmTimeout`. The invariants `FIND-REPLACE-NO-DISK` and `FIND-WALK-DRAINS` only look at the
 seed document's file, not at the seeded sibling files.
 
-## `syntax_to_wrap` mixes column units on rendered table lines
+## The caret is not drawn on a rendered image's rows
 
-On a rendered (not revealed) table line the syntax-to-buffer map is the identity, so a syntax column
-is a raw source byte column. `wrap_table_line` in `crates/rune-syntax/src/wrap/table.rs` gives the
-extra visual rows of a Wrapped or Pivoted table line `start_col` values that sum rendered text bytes
-(box-drawing characters, padding). `syntax_to_wrap` in `crates/rune-syntax/src/wrap/query.rs` then
-compares the source column against those bounds, so a source column lands in an arbitrary visual row
-of the line, and `wrap_to_syntax` can return a column past the source line end. This is how Down
-became a no-op at the end of a wide table's last row. Vertical motion now avoids measuring a caret on
-a rendered table row, but any other caller of `syntax_to_wrap` on such a line inherits the mismatch.
+When the caret sits on the anchor line of a rendered image (`![alt](path)` with the image shown), the
+editor draws no caret cell on the image's rows. Vertical motion still moves through the line, because
+`CaretRows` in `crates/rune-md/src/snapshot/caret_rows.rs` places the caret on the anchor's wrap row,
+but the user cannot see where the caret is until it leaves the image. Fix candidate: draw the caret on
+the anchor row's first cell, or reveal the image's source line while the caret is on it, the way a
+table reveals.
 
-Candidate fix: segment 0 owns the whole source column range of the line (row 1 already claims all
-source bytes through `claim_whole`). Extra rows claim a zero-width source extent. Then `syntax_to_wrap`
-maps every source column to segment 0, and `wrap_to_syntax` from an extra row maps to a defined source
-column.
+## Add cursor above/below does nothing, silently, at the document's edges
 
-## CUR-BOUNDS: a cursor outlives a paste that replaces the document (found by `make test-fuzz`)
+`add_cursor` in `crates/rune-tui/src/commands/multi.rs` returns without feedback when the extreme
+cursor is already on the first line (above) or the last line (below). The keystroke is swallowed.
+Fix: post the same "Start of document" / "End of document" message vertical motion posts
+(`editor_exec::document_edge_message`).
 
-`human_session` fails `CUR-BOUNDS` with `cursor id=1 position=68 anchor=0 content.len()=11
-content="hello world"`: after the paste the buffer holds 11 bytes, but the primary cursor still has its
-position at byte 68. Proptest regression `cc
-29aeab10d520cc3e42c5f597e0e6e449b4dab888e52af4afc2479f42d29057ef`. Reproduces deterministically,
-also on a checkout with the wide-table Down fix (`RUNE_FUZZ_REPLAY=<script> cargo test -p rune-fuzz
---test replay`). The script, verbatim (the seed is a mixed CJK and emoji line, a shift+Down
-selection, ctrl+P, three newlines typed, then cmd+V with the clipboard set to "hello world"):
+## Flaky test: `runtime::exit_settle::tests::input_while_quitting_is_answered_with_what_is_pending`
 
-```
-content \u{4f60}\u{597d}\u{4e16}\u{754c} \u{1f642} mixed CJK and emoji content \u{65e5}\u{672c}\u{8a9e}\u{306e}\u{30c6}\u{30b9}\u{30c8}\n
-key down s---
-key char:p --c-
-type \n\n\n
-type 
-key char:v ---u
-clip hello world
-type 
-```
+Failed once in a full `cargo test -p rune-tui -p rune-md -p rune-syntax` run while other cargo builds
+loaded the machine, and passed five times in isolation. The second frame showed "quitting — closing
+the recovery store…" instead of the repeated "waiting for 1 recovery write" status: the store write
+finished before the key was answered. Make the test hold the recovery write until the key's frame is
+captured, instead of racing the store thread.
 
-Suspected cause: a selection whose head sits at the end of the old content survives the paste that
-replaces the whole document in a new draft, so the cursor is never clamped to the new content. Not
-root-caused.
+## Flaky test: `runtime::highlight_cmd::tests::a_single_expensive_region_still_parses_among_many_cheap_ones`
+
+Failed once in a full `cargo test -p rune-tui` run while other cargo builds loaded the machine: the
+expensive region did not get its parse result ("must get a real budget, not the crowd's share"). The
+pass and parse budgets are wall-clock, so a loaded machine runs them out. Make the budget clock
+injectable and drive it from the test, so the test does not depend on how fast the machine parses.
 
 ## SAVE-CLEAN-MATCHES-DISK fired once (found by `make test-fuzz`)
 
@@ -233,9 +223,16 @@ Apple-branded hardware, which is why `make cross-compile-from-linux-to-macos` st
 
 ## Forge CI: monitoring from the console
 
-The forgejo console utility is not installed yet. Once it is, record in `CLAUDE.md` the exact commands to
-list runs, follow a run's log, and re-run a job (`tea actions runs list|logs -f` or `fj actions ...`; both
-are unverified against this Forgejo version), and check that they work with this instance.
+No branch can reach forge CI yet, so `make test` and the fuzzer have not run on the forge for any change.
+
+- The repository has no `forge` remote: `git remote -v` lists only `origin` (GitHub), and no forge URL appears
+  in git config, the Makefile, `.forgejo/` or the environment.
+- The console utility is `fj` (forgejo-cli) at `/run/current-system/sw/bin/fj`, but it has no login:
+  `fj auth list` prints "No logins", and `fj whoami` fails with `unexpected status code 410 Gone`.
+- `fj actions` offers `tasks`, `variables`, `secrets` and `dispatch`, with no run list and no log-follow mode.
+
+Fix: add the `forge` remote, log `fj` in, find how to list runs and follow a run's log with this Forgejo
+version, and record the exact commands in `CLAUDE.md`.
 
 ## Forge CI: endgame, feature to forge to trunk on GitHub to release
 
@@ -260,6 +257,47 @@ the lost-load hazard but is not proven to be the cause: the original failure (tw
 build load) did not reproduce on Linux in 500 runs of the test under 16 busy loops, and each ack in the test
 produces no cmd today. If it fails again, keep the assertion output: an empty history means a failed or stale
 load, any other list means the wrong document's rows.
+
+## Cargo manifest warns: `package.homepage` is redundant with `package.repository`
+
+`cargo` prints `cargo::redundant_homepage` on every build and lint run, from `crates/rune-cli/Cargo.toml`
+(`homepage` and `repository` are both `https://github.com/aka-rider/rune`). It is a warning, not an error, so
+`make lint` passes. Fix: drop `homepage` from that manifest, or keep it and drop `repository`, after checking
+that the release tooling (`cargo-dist`, the Homebrew formula) does not read the one that goes.
+
+## Up or Down after typing jumps to column 0
+
+Every edit batch that `commit_edits_with_followers` (`crates/rune-tui/src/commands/edit_core.rs`) applies places
+each landed caret with `desired_col: VisualCol(0)`, and no later step recomputes it. Vertical motion reads
+`desired_col` to pick the target column, so typing `X` at the end of a 12-column line and pressing Up lands the
+caret at column 0 of the line above, not at its end. Found while writing `typing_after_a_vertical_move_is_one_group`
+in `crates/rune-tui/tests/undo_groups.rs`. Fix: set `desired_col` from the landed caret's visual column (the same
+wrap-aware conversion `nav.rs` uses) when the batch places the caret.
+
+## A failed undo-history replay turns into "no history" without a reason
+
+`crates/rune-db/src/history.rs` calls `reapply_verified(...).ok()?` at two places, near lines 241 and 255. A
+replay that fails therefore returns `None`, the same value as a document that has no undo history. The
+error says why the replay failed: a mismatched deleted text, or an edit out of bounds. It is dropped, so
+nothing reports it to the user or to a log, and nothing can tell a corrupt history apart from an empty one.
+Since the in-place apply change, edits that overlap after earlier edits shifted them are refused, so a
+corrupt row now takes this path too.
+
+Fix: return the error to the caller, which reports it with the history-loss warning it already posts for the
+user (`HistoryLoss`), at its severity.
+
+## `make test` and `make test-fuzz` do not run in the devbox
+
+Both targets call `cargo nextest`, and the devbox environment does not install `cargo-nextest`. A local run must
+therefore call `cargo test` directly, for example:
+
+```
+PROPTEST_CASES=512 cargo test -p rune-fuzz --test human_session -- --ignored --exact human_session
+```
+
+That path skips the nextest profiles in `.config/nextest.toml`, including the `ci` profile's timeout. Fix: add
+`cargo-nextest` to `devbox.json`, or have the Makefile fail with a clear message when it is missing.
+
 
 ## The exit report goes only to stderr, and nobody can read it after a hangup
 
@@ -307,3 +345,11 @@ start.
 `CmdKind::OpenExternal` runs on the pool and settle does not wait for it, so a failed `open` of a link clicked
 just before quit posts its warning after the loop has stopped reading. It changes no user data, which is why
 it is not waited on today. Fix: route it through `must_finish_before_exit` and add it to `Waiting`.
+
+## `a_save_thread_that_finishes_after_the_wait_began_still_lands_its_reply` flaked once
+
+In `crates/rune-tui/src/runtime/exit_settle_tests.rs`, the test failed its final assertions once in a full
+`cargo test -p rune-tui` run while other builds loaded the machine, and passed alone, so it depends on
+thread timing. The gate opens on the first frame callback, and the save thread races the settle loop's
+wait. Find which of the last four assertions failed (run it in a loop under `taskset` or a busy loop) and make the order
+of events explicit (a channel handshake, no timing).

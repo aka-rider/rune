@@ -381,6 +381,31 @@ fn set_cursors_merges_cursors_that_snap_onto_one_offset() {
 }
 
 #[test]
+#[should_panic(expected = "set_cursors given a cursor outside the 5-byte buffer")]
+fn set_cursors_refuses_a_cursor_past_the_end_of_the_buffer() {
+    let mut doc = Document::new(Buffer::new("hello"));
+
+    doc.set_cursors(CursorSet::new(6));
+}
+
+#[test]
+#[should_panic(expected = "set_cursors given a cursor outside")]
+fn set_cursors_refuses_a_cursor_inside_a_multibyte_character() {
+    let mut doc = Document::new(Buffer::new("a\u{4f60}b"));
+
+    doc.set_cursors(CursorSet::new(2));
+}
+
+#[test]
+fn set_cursors_accepts_a_cursor_at_the_very_end_of_the_buffer() {
+    let mut doc = Document::new(Buffer::new("hello"));
+
+    doc.set_cursors(CursorSet::new(5));
+
+    assert_eq!(doc.cursors().primary().position, BufferOffset(5));
+}
+
+#[test]
 fn set_cursors_keeps_a_selection_that_starts_inside_a_crlf_pair_around_the_pair() {
     let mut doc = Document::new(Buffer::new("a\r\nbc"));
 

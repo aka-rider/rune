@@ -16,6 +16,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+use rune_core::assert_invariant;
 use rune_core::buffer::{Buffer, clamp_to_char_boundary};
 use rune_core::coords::{BufferOffset, VisualCol};
 use rune_core::cursor::{Cursor, CursorSet};
@@ -256,6 +257,19 @@ impl Document {
 
     pub fn set_cursors(&mut self, cursors: CursorSet) {
         let buffer = &self.buffer;
+        assert_invariant!(
+            cursors.all().iter().all(|c| {
+                let content = buffer.content();
+                [c.position.get(), c.anchor.get()]
+                    .into_iter()
+                    .all(|at| content.is_char_boundary(at))
+            }),
+            || format!(
+                "set_cursors given a cursor outside the {}-byte buffer or inside a character: {:?}",
+                buffer.len(),
+                cursors.all()
+            )
+        );
         self.cursors = cursors.map(|c| buffer.outside_crlf_pair(c));
     }
 
