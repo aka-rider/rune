@@ -111,6 +111,16 @@ pub fn keep_or_say(fallback: Option<&ExitFallback>, lines: &[String]) -> Option<
         .map(|e| format!("the exit report could not be kept for the next launch: {e}"))
 }
 
+pub fn keep_or_stderr(fallback: Option<&ExitFallback>, text: &str) -> io::Result<()> {
+    match fallback.map(|fallback| fallback.keep(&[text.to_string()])) {
+        Some(Ok(())) => Ok(()),
+        Some(Err(why)) => crate::runtime::stderr_report(&format!(
+            "{text} (it could not be kept for the next launch: {why})"
+        )),
+        None => crate::runtime::stderr_report(text),
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {

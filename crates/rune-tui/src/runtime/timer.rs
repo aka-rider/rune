@@ -1,12 +1,12 @@
 use std::collections::HashMap;
-use std::sync::mpsc::Sender;
+
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::document::DocumentId;
 
-use super::Msg;
+use super::{LoopTx, Msg};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TimerKey {
@@ -32,7 +32,7 @@ impl From<TimerMsgKey> for TimerKey {
 
 struct TimerState {
     pending: HashMap<TimerKey, (Instant, Msg)>,
-    tx: Option<Sender<Msg>>,
+    tx: Option<LoopTx>,
     thread_spawned: bool,
 }
 
@@ -53,7 +53,7 @@ impl TimerService {
         })
     }
 
-    pub fn attach(self: &Arc<Self>, tx: Sender<Msg>) {
+    pub fn attach(self: &Arc<Self>, tx: LoopTx) {
         let mut state = self
             .state
             .lock()
@@ -129,7 +129,7 @@ impl TimerService {
                 if let Some(tx) = state.tx.clone() {
                     drop(state);
                     for msg in due {
-                        let _ = tx.send(msg);
+                        tx.send(msg);
                     }
                 }
                 continue;
@@ -160,7 +160,6 @@ impl TimerService {
 mod tests {
     use super::*;
     use std::num::NonZeroU64;
-    use std::sync::mpsc;
     use std::time::Duration;
 
     fn doc_id(n: u64) -> DocumentId {
@@ -183,7 +182,7 @@ mod tests {
     #[test]
     fn fires_exactly_once_after_its_deadline() {
         let timer = TimerService::new();
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = crate::runtime::loop_channel(None);
         timer.attach(tx);
         timer.arm(
             TimerKey::Snapshot(doc_id(1)),
@@ -213,7 +212,7 @@ mod tests {
     #[test]
     fn rearming_the_same_key_replaces_its_deadline() {
         let timer = TimerService::new();
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = crate::runtime::loop_channel(None);
         timer.attach(tx);
 
         timer.arm(
@@ -252,7 +251,7 @@ mod tests {
     #[test]
     fn distinct_keys_fire_independently() {
         let timer = TimerService::new();
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = crate::runtime::loop_channel(None);
         timer.attach(tx);
 
         timer.arm(

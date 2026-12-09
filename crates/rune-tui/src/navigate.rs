@@ -34,9 +34,12 @@ pub fn follow(app: &mut App, effects: &mut Effects) {
     );
 
     match destination {
-        Destination::Url(url) => effects
-            .cmds
-            .push(crate::opener::open_cmd(url, app.exit_fallback.clone())),
+        Destination::Url(url) => effects.cmds.push(crate::opener::open_cmd(
+            url,
+            app.exit_fallback
+                .as_ref()
+                .map(|fallback| fallback.dir().to_path_buf()),
+        )),
         Destination::Location { path, anchor } => {
             follow_location(app, &path, anchor, effects);
         }

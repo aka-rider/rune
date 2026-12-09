@@ -1,9 +1,9 @@
 use std::cell::Cell;
-use std::sync::mpsc;
+
 use std::thread;
 
 use super::pool::run_and_reply;
-use super::{Cmd, Msg};
+use super::{Cmd, LoopTx, Msg};
 
 #[derive(Default)]
 pub struct PublishThreads {
@@ -11,12 +11,12 @@ pub struct PublishThreads {
 }
 
 impl PublishThreads {
-    pub(crate) fn spawn(&self, cmd: Cmd, tx: mpsc::Sender<Msg>) {
+    pub(crate) fn spawn(&self, cmd: Cmd, tx: LoopTx) {
         let kind = cmd.kind();
         self.running.set(self.running.get() + 1);
         thread::spawn(move || {
             run_and_reply(cmd, &tx);
-            let _ = tx.send(Msg::PublishThreadExited { kind });
+            tx.send(Msg::PublishThreadExited { kind });
         });
     }
 
@@ -39,7 +39,7 @@ mod tests {
 
     #[test]
     fn a_thread_counts_as_running_until_its_exit_message_is_seen() {
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = crate::runtime::loop_channel(None);
         let threads = PublishThreads::default();
         threads.spawn(
             Cmd::save(|| {

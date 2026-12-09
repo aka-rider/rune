@@ -241,13 +241,15 @@ mod preview_cmd;
 pub use preview_cmd::{MAX_PREVIEW_BYTES, read_preview_cmd};
 
 mod bootstrap;
+mod loop_channel;
+pub use loop_channel::{Delivery, LoopRx, LoopTx, loop_channel};
 mod exit_settle;
 pub use exit_settle::{settle_exit, shutdown_store, stderr_report};
 mod publish_threads;
 pub use publish_threads::PublishThreads;
 mod hangup;
 pub use hangup::forward_hangups;
-pub(crate) mod pool;
+mod pool;
 
 mod transmit_queue;
 pub use transmit_queue::{Pumped, TransmitQueue};

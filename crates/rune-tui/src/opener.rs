@@ -1,8 +1,7 @@
-use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command as ProcessCommand, Stdio};
 
-use crate::exit_fallback::{ExitFallback, FILE_PREFIX};
+use crate::exit_fallback::FILE_PREFIX;
 use crate::runtime::{Cmd, Msg};
 
 // The opener runs under a shell that outlives rune: when the opener fails
@@ -21,31 +20,9 @@ fi
 exit "$status"
 "#;
 
-pub fn open_cmd(url: String, fallback: Option<ExitFallback>) -> Cmd {
-    open_cmd_with(opener(), url, fallback)
-}
-
-fn open_cmd_with(program: &'static str, url: String, fallback: Option<ExitFallback>) -> Cmd {
+pub fn open_cmd(url: String, report_dir: Option<PathBuf>) -> Cmd {
     let owner = std::process::id();
-    let report_dir = fallback.as_ref().map(|f| f.dir().to_path_buf());
-    Cmd::open_external(move || run_opener(program, &url, report_dir.as_deref(), owner))
-        .on_lost_reply(move |lost| {
-            if let Msg::Posted { text, .. } = lost
-                && let Err(_no_sink_left) = keep_or_stderr(fallback.as_ref(), &text)
-            {
-                // the state directory and stderr both refused: the process has no sink left
-            }
-        })
-}
-
-fn keep_or_stderr(fallback: Option<&ExitFallback>, text: &str) -> io::Result<()> {
-    match fallback.map(|fallback| fallback.keep(&[text.to_string()])) {
-        Some(Ok(())) => Ok(()),
-        Some(Err(why)) => crate::runtime::stderr_report(&format!(
-            "{text} (it could not be kept for the next launch: {why})"
-        )),
-        None => crate::runtime::stderr_report(text),
-    }
+    Cmd::open_external(move || run_opener(opener(), &url, report_dir.as_deref(), owner))
 }
 
 #[cfg(target_os = "macos")]
@@ -207,16 +184,14 @@ mod tests {
     }
 
     #[test]
-    fn an_opener_warning_nobody_can_receive_is_kept_for_the_next_launch() {
+    fn an_opener_failure_that_arrives_after_the_loop_closed_is_kept_for_the_next_launch() {
         let dir = StateDir::new();
         let fallback = ExitFallback::new(Arc::new(Disk), dir.0.clone());
-        let (tx, rx) = std::sync::mpsc::channel::<Msg>();
-        drop(rx);
+        let (tx, rx) = crate::runtime::loop_channel(Some(fallback));
+        assert!(rx.close().is_empty());
+        let warning = run_opener("false", URL, None, live_owner());
 
-        crate::runtime::pool::run_and_reply(
-            open_cmd_with("false", URL.to_string(), Some(fallback)),
-            &tx,
-        );
+        tx.send(warning.expect("a failing opener warns"));
 
         let lines = shown_by_next_launch(&dir);
         assert!(

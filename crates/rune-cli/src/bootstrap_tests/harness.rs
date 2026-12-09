@@ -237,8 +237,8 @@ impl Launch {
             self.app().should_quit && self.app().guard.is_none(),
             "a hangup must end the session without asking anything"
         );
-        let (tx, rx) = std::sync::mpsc::channel();
         let app = self.app();
+        let (tx, rx) = rune_tui::runtime::loop_channel(app.exit_fallback.clone());
         app.db
             .as_ref()
             .expect("the store is open")

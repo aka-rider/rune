@@ -1,15 +1,14 @@
 use std::collections::VecDeque;
-use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 
 use rune_db::{DbEvent, ObsId, OnEvent, Store};
 
 use crate::document::DocumentId;
-use crate::runtime::Msg;
+use crate::runtime::{LoopTx, Msg};
 
 enum Sink {
     Buffering(VecDeque<DbEvent>),
-    Live(Sender<Msg>),
+    Live(LoopTx),
 }
 
 pub struct DbBridge {
@@ -45,20 +44,12 @@ impl DbBridge {
                 self.arrived.notify_all();
             }
             Sink::Live(tx) => {
-                if let Err(mpsc::SendError(Msg::Db(undelivered))) = tx.send(Msg::Db(evt)) {
+                if let Err(lost) = tx.try_send(Msg::Db(evt))
+                    && let Msg::Db(undelivered) = *lost
+                {
                     *sink = Sink::Buffering(VecDeque::from([undelivered]));
                 }
             }
-        }
-    }
-
-    pub fn detach(&self) {
-        let mut sink = self
-            .sink
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if matches!(*sink, Sink::Live(_)) {
-            *sink = Sink::Buffering(VecDeque::new());
         }
     }
 
@@ -126,7 +117,7 @@ impl DbBridge {
         }
     }
 
-    pub fn attach(&self, tx: Sender<Msg>) {
+    pub fn attach(&self, tx: LoopTx) {
         let mut sink = self
             .sink
             .lock()
@@ -330,7 +321,6 @@ mod db_app;
 #[cfg(test)]
 #[allow(clippy::panic)]
 mod tests {
-    use std::sync::mpsc;
 
     use rune_db::{DbEvent, OpOutcome};
 
@@ -347,7 +337,7 @@ mod tests {
     #[test]
     fn a_failure_landing_after_the_loop_ended_is_kept_for_the_exit_report() {
         let bridge = DbBridge::bootstrap();
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = crate::runtime::loop_channel(None);
         bridge.attach(tx);
         let on_event = bridge.on_event();
         drop(rx);
@@ -369,31 +359,28 @@ mod tests {
     }
 
     #[test]
-    fn a_detached_bridge_keeps_later_failures_and_the_loop_still_holds_earlier_ones() {
+    fn a_failure_sent_after_the_loop_closed_is_kept_for_the_exit_report() {
         let bridge = DbBridge::bootstrap();
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = crate::runtime::loop_channel(None);
         bridge.attach(tx);
         let on_event = bridge.on_event();
         on_event(failure("before"));
 
-        bridge.detach();
+        let queued = rx.close();
         on_event(failure("after"));
 
-        let queued: Vec<String> = rx
-            .try_iter()
-            .map(|msg| match msg {
-                Msg::Db(DbEvent::Err { error, .. }) => error.message,
-                other => panic!("unexpected {other:?}"),
-            })
-            .collect();
-        assert_eq!(queued, ["before"]);
+        assert_eq!(
+            queued.len(),
+            1,
+            "the earlier failure was handed back by the close"
+        );
         assert_eq!(bridge.take_undelivered_errors(), ["after"]);
     }
 
     #[test]
     fn events_reach_a_live_loop_and_leave_nothing_behind() {
         let bridge = DbBridge::bootstrap();
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = crate::runtime::loop_channel(None);
         let on_event = bridge.on_event();
         on_event(failure("before attach"));
         bridge.attach(tx);

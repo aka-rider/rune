@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, mpsc};
+use std::sync::Arc;
 
 use rune_core::buffer::Buffer;
 use rune_db::Store;
@@ -245,7 +245,7 @@ fn quit_like_the_run_loop(app: &mut App, bridge: &DbBridge) -> Vec<String> {
     let posts_on_screen = rune_tui::messages::posts(app);
     let mut effects = Effects::default();
     app::update(app, Msg::Quit, &mut effects);
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = rune_tui::runtime::loop_channel(app.exit_fallback.clone());
     bridge.attach(tx.clone());
     rune_tui::runtime::settle_exit(
         app,

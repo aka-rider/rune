@@ -1,9 +1,8 @@
 use std::io;
-use std::sync::mpsc;
 
 use super::pool::Pool;
 use super::transmit_queue::TransmitQueue;
-use super::{Cmd, Msg, PublishThreads, spawn_cmd};
+use super::{Cmd, LoopTx, PublishThreads, spawn_cmd};
 use crate::term::{Guard, Screen};
 
 pub enum Outbound {
@@ -81,7 +80,7 @@ impl<S: Screen> Sink<S> {
 pub(crate) fn discharge<S: Screen>(
     effects: &mut Effects,
     sink: &mut Sink<S>,
-    tx: &mpsc::Sender<Msg>,
+    tx: &LoopTx,
     publish_threads: &PublishThreads,
 ) -> io::Result<()> {
     for cmd in effects.cmds.drain(..) {
@@ -104,7 +103,6 @@ pub(crate) fn discharge<S: Screen>(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc;
 
     use super::{Effects, RedrawLatch, Sink, discharge};
     use crate::runtime::pool::Pool;
@@ -134,7 +132,7 @@ mod tests {
 
     #[test]
     fn a_failed_terminal_write_still_spawns_the_commands_of_the_same_message() {
-        let (tx, _rx) = mpsc::channel();
+        let (tx, _rx) = crate::runtime::loop_channel(None);
         let mut sink = Sink {
             guard: DeadScreen,
             transmits: TransmitQueue::default(),

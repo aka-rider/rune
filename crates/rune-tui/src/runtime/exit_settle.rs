@@ -1,10 +1,9 @@
 use std::io::{self, Write};
-use std::sync::mpsc::{Receiver, Sender};
 
 use crate::app::App;
 use crate::document::DocumentId;
 
-use super::{Effects, Msg, PublishThreads};
+use super::{Effects, LoopRx, LoopTx, Msg, PublishThreads};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Waiting {
@@ -72,8 +71,8 @@ enum Wake {
 
 pub fn settle_exit(
     app: &mut App,
-    rx: Receiver<Msg>,
-    tx: &Sender<Msg>,
+    rx: LoopRx,
+    tx: &LoopTx,
     publishers: &PublishThreads,
     posts_on_screen: u64,
     render: &mut dyn FnMut(&mut App),
@@ -116,17 +115,13 @@ pub fn settle_exit(
     }
     report_unfinished(app);
     report_lagging_journals(app);
-    if let Some(db) = app.db.as_ref() {
-        db.bridge.detach();
-    }
-    while let Ok(msg) = rx.try_recv() {
+    for msg in rx.close() {
         react(app, msg, tx, publishers);
     }
     let mut errors: Vec<String> = crate::messages::problems_since(app, posts_on_screen)
         .into_iter()
         .map(String::from)
         .collect();
-    drop(rx);
     if app.db.is_some() {
         crate::messages::info(app, "quitting \u{2014} closing the recovery store\u{2026}");
         render(app);
@@ -204,7 +199,7 @@ fn lag_of(app: &App, id: DocumentId) -> (String, String) {
     (doc.file_name().to_string(), reason)
 }
 
-fn react(app: &mut App, msg: Msg, tx: &Sender<Msg>, publishers: &PublishThreads) -> Wake {
+fn react(app: &mut App, msg: Msg, tx: &LoopTx, publishers: &PublishThreads) -> Wake {
     publishers.observe(&msg);
     let mut effects = Effects::default();
     let wake = match msg {

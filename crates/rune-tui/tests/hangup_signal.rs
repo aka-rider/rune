@@ -1,13 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::sync::mpsc;
-
 use rune_tui::runtime::{Msg, forward_hangups};
 use signal_hook::consts::{SIGHUP, SIGTERM};
 
 #[test]
 fn a_terminal_hangup_or_a_kill_request_becomes_a_quit_message() {
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = rune_tui::runtime::loop_channel(None);
     forward_hangups(tx).expect("install the signal watcher");
 
     for signal in [SIGHUP, SIGTERM] {

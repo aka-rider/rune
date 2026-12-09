@@ -2,7 +2,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc;
 
 use rune_core::buffer::Buffer;
 use rune_vfs::{Mem, Vfs, VfsTestExt};
@@ -13,7 +13,9 @@ use crate::document::{DocumentId, SavePhase};
 use crate::keymap::{KeyCode, KeyInput, Mods};
 use crate::runtime::effects::RedrawLatch;
 use crate::runtime::pool::Pool;
-use crate::runtime::{Cmd, CmdKind, Effects, Msg, PublishThreads, Sink, TransmitQueue};
+use crate::runtime::{
+    Cmd, CmdKind, Delivery, Effects, LoopRx, LoopTx, Msg, PublishThreads, Sink, TransmitQueue,
+};
 use crate::save::{SaveMode, SaveOrigin, SaveStart};
 use crate::term::DeadScreen;
 use crate::workspace;
@@ -91,7 +93,7 @@ impl Session {
 
     fn quit(
         &mut self,
-        channel: (Sender<Msg>, Receiver<Msg>),
+        channel: (LoopTx, LoopRx),
         saves: &PublishThreads,
         render: &mut dyn FnMut(&mut App),
     ) -> Vec<String> {
@@ -115,9 +117,13 @@ fn bare_app() -> App {
 }
 
 fn quit_with_parked(app: &mut App, parked: Vec<Msg>) -> Vec<String> {
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = crate::runtime::loop_channel(None);
     for msg in parked {
-        tx.send(msg).expect("park the message in the channel");
+        assert_eq!(
+            tx.send(msg),
+            Delivery::Queued,
+            "park the message in the channel"
+        );
     }
     let posts = crate::messages::posts(app);
     settle_exit(app, rx, &tx, &PublishThreads::default(), posts, &mut |_| {})
@@ -144,7 +150,7 @@ fn a_save_in_flight_at_quit_is_completed_before_exit() {
     session.type_x();
     session.start_save();
 
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = crate::runtime::loop_channel(None);
     session.bridge.attach(tx.clone());
     let errors = session.quit((tx, rx), &PublishThreads::default(), &mut |_| {});
 
@@ -168,7 +174,7 @@ fn a_save_thread_that_finishes_after_the_wait_began_still_lands_its_reply() {
         gated.recv().ok()?;
         publish.run()
     });
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = crate::runtime::loop_channel(None);
     session.bridge.attach(tx.clone());
     let saves = PublishThreads::default();
     saves.spawn(held, tx.clone());
@@ -195,7 +201,7 @@ fn a_save_thread_that_finishes_after_the_wait_began_still_lands_its_reply() {
 #[test]
 fn quit_waits_for_a_publish_thread_that_has_nothing_left_to_publish() {
     let mut app = bare_app();
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = crate::runtime::loop_channel(None);
     let (gate, gated) = mpsc::channel::<()>();
     let saves = PublishThreads::default();
     saves.spawn(
@@ -231,7 +237,7 @@ fn quit_waits_for_a_publish_thread_that_has_nothing_left_to_publish() {
 fn input_while_quitting_is_answered_with_what_is_pending() {
     let mut session = session_on_hello();
     session.type_x();
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = crate::runtime::loop_channel(None);
     let bridge = Arc::clone(&session.bridge);
     let mut frames: Vec<(String, usize)> = Vec::new();
 
@@ -239,12 +245,13 @@ fn input_while_quitting_is_answered_with_what_is_pending() {
         let newest = crate::messages::newest(app).expect("a status is showing");
         frames.push((newest.text.clone(), newest.count.get()));
         match frames.len() {
-            1 => tx
-                .send(Msg::Key(KeyInput {
+            1 => assert_eq!(
+                tx.send(Msg::Key(KeyInput {
                     code: KeyCode::Char('c'),
                     mods: Mods::NONE,
-                }))
-                .expect("deliver the key"),
+                })),
+                Delivery::Queued
+            ),
             2 => bridge.attach(tx.clone()),
             _ => {}
         }
@@ -346,7 +353,7 @@ fn a_dead_terminal_does_not_stop_the_batch_it_cut_short_from_settling_quit() {
     session.type_x();
     session.start_save();
     let publish = session.prepare_ack_publish();
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = crate::runtime::loop_channel(None);
     session.bridge.attach(tx.clone());
     let saves = PublishThreads::default();
     saves.spawn(publish, tx.clone());
@@ -390,7 +397,7 @@ fn a_dead_terminal_does_not_stop_the_batch_it_cut_short_from_settling_quit() {
 #[test]
 fn quit_does_not_wait_for_an_external_open_that_never_finishes() {
     let mut app = bare_app();
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = crate::runtime::loop_channel(None);
     let (gate, gated) = mpsc::channel::<()>();
     let opens = PublishThreads::default();
     let pool = Pool::new(1, tx.clone());

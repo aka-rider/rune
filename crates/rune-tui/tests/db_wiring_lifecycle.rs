@@ -12,13 +12,12 @@ mod db_wiring_common;
 
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::mpsc;
 
 use rune_db::{DbEvent, OpOutcome, Store};
 use rune_fuzz::Session;
 use rune_tui::app::{self, App};
 use rune_tui::db::{Db, DbBridge};
-use rune_tui::runtime::{Effects, Msg};
+use rune_tui::runtime::Effects;
 use rune_tui::workspace;
 use rune_vfs::{Mem, Vfs};
 
@@ -175,7 +174,7 @@ fn two_file_launch_delivers_both_load_acks_once_attach_drains_the_bootstrap_buff
     });
 
     // The handover itself: `runtime::run`'s one call site.
-    let (tx, rx) = mpsc::channel::<Msg>();
+    let (tx, rx) = rune_tui::runtime::loop_channel(None);
     bridge.attach(tx);
 
     let mut effects = Effects::default();

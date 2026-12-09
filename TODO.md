@@ -115,10 +115,3 @@ Today a human merges to `main` on the forge and `cut-release.yml` runs on GitHub
 
 
 
-## A reply sent between the exit drain and the channel drop is lost
-
-`settle_exit` detaches the store bridge, drains the channel, then drops the receiver. Store events sent after the
-detach are buffered for the exit report, so the store loses nothing. Any other thread that sends in the gap between
-the last `try_recv` and `drop(rx)` still has its message dropped with the channel: only link-opener replies have a
-lost-reply handler. Fix: give every `Cmd` kind a lost-reply sink, or close the channel under a lock the senders share
-so a send either lands before the drain or fails.

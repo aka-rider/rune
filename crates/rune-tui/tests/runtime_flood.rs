@@ -3,12 +3,11 @@
 mod tui_edit_common;
 
 use std::collections::HashMap;
-use std::sync::mpsc;
 use std::thread;
 
 use rune_tui::app;
 use rune_tui::messages::Severity;
-use rune_tui::runtime::{Effects, MAX_TURN_BATCH, Msg, drain_batch};
+use rune_tui::runtime::{Delivery, Effects, MAX_TURN_BATCH, Msg, drain_batch};
 use rune_tui::testgrid;
 
 use tui_edit_common::app_for;
@@ -29,18 +28,21 @@ fn parse_tag(text: &str) -> (usize, usize) {
 
 #[test]
 fn a_flood_from_every_producer_drains_in_full_and_in_per_producer_order() {
-    let (tx, rx) = mpsc::channel::<Msg>();
+    let (tx, rx) = rune_tui::runtime::loop_channel(None);
 
     let producers: Vec<_> = (0..PRODUCERS)
         .map(|p| {
             let tx = tx.clone();
             thread::spawn(move || {
                 for i in 0..PER_PRODUCER {
-                    tx.send(Msg::Posted {
-                        severity: Severity::Info,
-                        text: tag(p, i),
-                    })
-                    .expect("the receiver outlives every producer in this test");
+                    assert_eq!(
+                        tx.send(Msg::Posted {
+                            severity: Severity::Info,
+                            text: tag(p, i),
+                        }),
+                        Delivery::Queued,
+                        "the receiver outlives every producer in this test"
+                    );
                 }
             })
         })
@@ -126,18 +128,21 @@ fn a_flood_from_every_producer_drains_in_full_and_in_per_producer_order() {
 
 #[test]
 fn no_single_turn_ever_applies_more_than_the_batch_cap() {
-    let (tx, rx) = mpsc::channel::<Msg>();
+    let (tx, rx) = rune_tui::runtime::loop_channel(None);
 
     let producers: Vec<_> = (0..PRODUCERS)
         .map(|p| {
             let tx = tx.clone();
             thread::spawn(move || {
                 for i in 0..PER_PRODUCER {
-                    tx.send(Msg::Posted {
-                        severity: Severity::Info,
-                        text: tag(p, i),
-                    })
-                    .expect("the receiver outlives every producer in this test");
+                    assert_eq!(
+                        tx.send(Msg::Posted {
+                            severity: Severity::Info,
+                            text: tag(p, i),
+                        }),
+                        Delivery::Queued,
+                        "the receiver outlives every producer in this test"
+                    );
                 }
             })
         })

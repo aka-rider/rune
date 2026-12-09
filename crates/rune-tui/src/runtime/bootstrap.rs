@@ -1,5 +1,4 @@
 use std::io;
-use std::sync::mpsc;
 
 use rune_core::buffer::Buffer;
 use rune_core::cursor::CursorSet;
@@ -12,19 +11,19 @@ use crate::app::App;
 use crate::document::DocumentId;
 use crate::term::{Guard, Screen};
 
-use super::{Cmd, Effects, Msg, PublishThreads};
+use super::{Cmd, Effects, LoopRx, LoopTx, Msg, PublishThreads, loop_channel};
 
 const LARGE_DOC_BOOTSTRAP_BYTES: usize = 1_048_576;
 
 pub(crate) struct Bootstrap {
     pub sink: Sink,
-    pub tx: mpsc::Sender<Msg>,
-    pub rx: mpsc::Receiver<Msg>,
+    pub tx: LoopTx,
+    pub rx: LoopRx,
     pub publish_threads: PublishThreads,
 }
 
 pub(crate) fn bootstrap(app: &mut App) -> io::Result<Bootstrap> {
-    let (tx, rx) = mpsc::channel::<Msg>();
+    let (tx, rx) = loop_channel(app.exit_fallback.clone());
 
     let mut sink = Sink {
         guard: Guard::new()?,

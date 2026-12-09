@@ -79,7 +79,7 @@ fn trash_in_flight() -> InFlightFileOp {
 
 impl InFlightFileOp {
     fn quit(&mut self, on_first_frame: impl FnOnce(&Mem)) -> Vec<String> {
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = crate::runtime::loop_channel(None);
         let saves = PublishThreads::default();
         let pool = Pool::new(1, tx.clone());
         let held = self.held.take().expect("quit once");

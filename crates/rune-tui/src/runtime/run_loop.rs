@@ -1,5 +1,5 @@
 use std::io;
-use std::sync::mpsc;
+
 use std::thread;
 
 use crate::app::{self, App};
@@ -10,7 +10,9 @@ use super::bootstrap;
 use super::exit_settle;
 use super::pool::{Pool, run_and_reply};
 use super::transmit_queue;
-use super::{Cmd, CmdKind, Effects, Msg, PublishThreads, Pumped, Sink, discharge};
+use super::{
+    Cmd, CmdKind, Delivery, Effects, LoopRx, LoopTx, Msg, PublishThreads, Pumped, Sink, discharge,
+};
 
 pub fn run(app: &mut App) -> io::Result<()> {
     let bootstrap::Bootstrap {
@@ -24,7 +26,7 @@ pub fn run(app: &mut App) -> io::Result<()> {
     };
 
     if sink.transmits.is_pending() {
-        let _ = tx.send(Msg::PumpGraphics);
+        tx.send(Msg::PumpGraphics);
     }
 
     let mut fatal: io::Result<()> = Ok(());
@@ -89,7 +91,7 @@ fn with_report_failure(failure: io::Error, reported: io::Result<()>) -> io::Erro
 
 pub const MAX_TURN_BATCH: usize = 256;
 
-pub fn drain_batch(rx: &mpsc::Receiver<Msg>) -> Option<Vec<Msg>> {
+pub fn drain_batch(rx: &LoopRx) -> Option<Vec<Msg>> {
     let first = rx.recv().ok()?;
     let mut batch = vec![first];
     while batch.len() < MAX_TURN_BATCH {
@@ -110,7 +112,7 @@ pub(super) fn turn<S: Screen>(
     app: &mut App,
     batch: Vec<Msg>,
     sink: &mut Sink<S>,
-    tx: &mpsc::Sender<Msg>,
+    tx: &LoopTx,
     publish_threads: &PublishThreads,
 ) -> io::Result<Turn> {
     let mut first_failure = Ok(());
@@ -128,7 +130,7 @@ pub(super) fn turn<S: Screen>(
         transmit_queue::DRAIN_BUDGET_BYTES,
         |bytes| sink.guard.write_raw(bytes),
         || {
-            let _ = tx.send(Msg::PumpGraphics);
+            tx.send(Msg::PumpGraphics);
         },
     )?;
     if pumped == Pumped::StillOwing {
@@ -145,7 +147,7 @@ pub(super) fn apply<S: Screen>(
     app: &mut App,
     msg: Msg,
     sink: &mut Sink<S>,
-    tx: &mpsc::Sender<Msg>,
+    tx: &LoopTx,
     publish_threads: &PublishThreads,
 ) -> io::Result<()> {
     publish_threads.observe(&msg);
@@ -159,12 +161,7 @@ pub(super) fn apply<S: Screen>(
     discharged
 }
 
-pub(super) fn spawn_cmd(
-    cmd: Cmd,
-    tx: mpsc::Sender<Msg>,
-    publish_threads: &PublishThreads,
-    pool: &Pool,
-) {
+pub(super) fn spawn_cmd(cmd: Cmd, tx: LoopTx, publish_threads: &PublishThreads, pool: &Pool) {
     if cmd.kind().must_finish_before_exit() {
         publish_threads.spawn(cmd, tx);
     } else if cmd.kind() == CmdKind::OpenExternal {
@@ -174,23 +171,23 @@ pub(super) fn spawn_cmd(
     }
 }
 
-pub(super) fn spawn_input_reader(events: termina::EventReader, tx: mpsc::Sender<Msg>) {
+pub(super) fn spawn_input_reader(events: termina::EventReader, tx: LoopTx) {
     thread::spawn(move || {
         loop {
             match events.read(|_| true) {
                 Ok(event) => {
                     if let Some(msg) = translate_event(event)
-                        && tx.send(msg).is_err()
+                        && tx.send(msg) == Delivery::LoopClosed
                     {
                         return;
                     }
                 }
                 Err(e) => {
-                    let _ = tx.send(Msg::Posted {
+                    tx.send(Msg::Posted {
                         severity: crate::messages::Severity::Error,
                         text: format!("input stream ended: {e}"),
                     });
-                    let _ = tx.send(Msg::Quit);
+                    tx.send(Msg::Quit);
                     return;
                 }
             }
