@@ -64,12 +64,19 @@ fn refuse_while_merging(app: &mut App, id: DocumentId) -> Result<(), SaveStart> 
 }
 
 fn refuse_while_awaiting_row(app: &mut App, id: DocumentId) -> Result<(), SaveStart> {
-    if !app.doc(id).is_some_and(|doc| doc.awaiting_row.is_some()) {
+    let Some(doc) = app.doc(id).filter(|doc| doc.awaiting_row.is_some()) else {
         return Ok(());
-    }
+    };
+    let edits = if doc.replica.is_bound() || doc.replica.is_binding() {
+        "your edits are kept in recovery"
+    } else {
+        "recovery is not recording this tab, so keep it open until it saves"
+    };
     messages::warn(
         app,
-        "can't save yet \u{2014} another tab is still saving or merging this file; your edits are kept in recovery",
+        format!(
+            "can't save yet \u{2014} another tab is still saving or merging this file; {edits}"
+        ),
     );
     Err(SaveStart::Refused)
 }

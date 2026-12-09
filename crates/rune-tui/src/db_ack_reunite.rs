@@ -5,15 +5,6 @@ use crate::document::{Document, DocumentId, RowWait};
 use crate::messages;
 use rune_db::LoadResult;
 
-/// An external rename O -> N with a tab still open at O makes opening N
-/// mint a duplicate: the fresh document is bound to N, while the store
-/// finds the same file by inode and reports `renamed_from = O`. The tab at
-/// O carries the user's undo history, so it follows its file to N and the
-/// just-minted duplicate retires — unless either side holds anything
-/// unsettled, in which case both tabs stay. The fresh tab journals into a
-/// temporary draft row of its own at once; the tab at O moves to a draft
-/// row of its own once no save or merge holds it, and only then does the
-/// fresh tab re-baseline onto the file's row, carrying its text across.
 pub(super) fn reunite_external_rename(
     app: &mut App,
     id: DocumentId,

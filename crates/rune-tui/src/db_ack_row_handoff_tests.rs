@@ -232,7 +232,8 @@ fn saving_the_waiting_tab_is_refused_with_a_reason_until_the_holder_settles() {
     assert_eq!(start, crate::save::SaveStart::Refused);
     assert!(
         crate::messages::newest_text(&app)
-            .is_some_and(|text| text.contains("another tab is still saving or merging")),
+            .is_some_and(|text| text.contains("another tab is still saving or merging")
+                && text.contains("kept in recovery")),
         "the refusal says why, got {:?}",
         crate::messages::newest_text(&app)
     );
@@ -276,4 +277,28 @@ fn the_handed_over_tab_keeps_its_text_and_leaves_no_draft_behind() {
         "the file's row carries the handed-over text, recovered: {:?}",
         recovered.new_md
     );
+}
+
+#[test]
+fn a_waiting_tab_the_store_cannot_record_does_not_claim_its_edits_are_in_recovery() {
+    let (mut app, a, vfs) = app_bound_at_old_md("the user's words");
+    dirty(&mut app, a);
+    begin_save(&mut app, a);
+    vfs.rename_excl(Path::new("/old.md"), Path::new("/new.md"))
+        .expect("external rename");
+    let b = crate::workspace::open_path(&mut app, Path::new("/new.md")).expect("new.md opens");
+    app.db.as_mut().expect("store").degraded = true;
+    pump_next_load_ack(&mut app);
+
+    crate::save::trigger_save(
+        &mut app,
+        b,
+        crate::save::SaveMode::Normal,
+        crate::save::SaveOrigin::Interactive,
+        &mut crate::runtime::Effects::default(),
+    );
+
+    let said = crate::messages::newest_text(&app).unwrap_or_default();
+    assert!(said.contains("another tab is still saving"), "{said}");
+    assert!(!said.contains("kept in recovery"), "{said}");
 }
