@@ -314,14 +314,16 @@ fn render_frame_cost_under_budget_with_a_common_word_selected_on_a_5k_line_code_
     settle_highlights(&mut app);
 
     // `settle_highlights` leaves the caret at end-of-buffer: page back to
-    // the top, walk down onto the first `let` line and across to the word,
-    // then select it — all through the real update seam.
+    // the top, drop the column typing at the end left the caret wanting,
+    // walk down onto the first `let` line and across to the word, then
+    // select it — all through the real update seam.
     let mut pages = 0usize;
     while app.active_doc().cursors().primary().position.get() > 0 {
         press(&mut app, KeyCode::PageUp);
         pages += 1;
         assert!(pages <= 500, "the caret never paged back to the top");
     }
+    press(&mut app, KeyCode::Home);
     for _ in 0..3 {
         press(&mut app, KeyCode::Down);
     }
