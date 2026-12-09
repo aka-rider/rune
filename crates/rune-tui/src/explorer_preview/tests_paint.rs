@@ -2,6 +2,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ratatui::layout::Rect;
 use rune_core::buffer::Buffer as CoreBuffer;
 use rune_vfs::{Mem, Vfs, VfsTestExt};
 
@@ -238,4 +239,137 @@ fn the_chrome_names_the_preview_and_withholds_the_caret_readout() {
         "and returns the caret readout"
     );
     assert!(restored.footer.contains("Ln "), "{:?}", restored.footer);
+}
+
+fn tabs_pane(app: &App) -> Rect {
+    crate::layout::geometry(app.frame_area(), app).tabs_inner
+}
+
+/// Opens named documents until the tab list holds `total` tabs.
+fn open_tabs_until(app: &mut App, total: usize) {
+    for n in 0..total - app.documents.order().len() {
+        let id = app.open_document(CoreBuffer::new("body"));
+        app.doc_mut(id).unwrap().display_name = Some(format!("tab-{n}.md"));
+    }
+    app.sync_view();
+}
+
+/// Opens enough documents that the tab list is longer than the Tabs pane.
+fn overfill_tabs(app: &mut App) -> Rect {
+    let rows = usize::from(tabs_pane(app).height);
+    assert!(rows >= 2, "test setup: the Tabs pane has room for rows");
+    open_tabs_until(app, rows + 3);
+    tabs_pane(app)
+}
+
+fn pane_rows(app: &App, pane: Rect) -> Vec<String> {
+    let grid = crate::testgrid::grid(app, app.frame_width(), app.frame_height());
+    (pane.y..pane.y + pane.height)
+        .map(|y| grid[y as usize].clone())
+        .collect()
+}
+
+#[test]
+fn a_tab_list_that_fills_the_pane_still_lists_the_preview_on_the_last_row() {
+    let (mut app, _open) = app_showing_preview(PREVIEW_BODY, OPEN_BODY);
+    let pane = overfill_tabs(&mut app);
+
+    let rows = pane_rows(&app, pane);
+
+    assert!(
+        rows.last().unwrap().contains("preview.md"),
+        "the preview takes the pane's last row: {rows:#?}"
+    );
+    assert_eq!(
+        rows.iter().filter(|row| row.contains("preview.md")).count(),
+        1,
+        "and appears once: {rows:#?}"
+    );
+    assert!(
+        rows[..rows.len() - 1].iter().all(|row| row.contains(".md")),
+        "every other row is still a tab: {rows:#?}"
+    );
+}
+
+#[test]
+fn arrowing_to_the_last_tab_keeps_it_painted_above_the_preview_row() {
+    let (mut app, _open) = app_showing_preview(PREVIEW_BODY, OPEN_BODY);
+    let pane = overfill_tabs(&mut app);
+    let mut effects = Effects::default();
+    app.set_focus_pane(Pane::Tabs, &mut effects);
+    let last = app.documents.order().len() - 1;
+
+    for _ in 0..=last {
+        let outcome = crate::opentabs::handle_key(
+            &mut app,
+            KeyInput {
+                code: KeyCode::Down,
+                mods: Mods::NONE,
+            },
+            &mut effects,
+        );
+        assert_eq!(outcome, crate::keymap::KeyOutcome::Consumed);
+    }
+
+    assert_eq!(app.tabs.nav.cursor, last);
+    let rows = pane_rows(&app, pane);
+    let tail = &rows[rows.len() - 2..];
+    assert!(
+        tail[0].contains(&format!("tab-{}.md", last - 1)),
+        "the cursor tab is the last tab row: {rows:#?}"
+    );
+    assert!(
+        tail[0].contains('\u{203a}'),
+        "the cursor marks it: {rows:#?}"
+    );
+    assert!(tail[1].contains("preview.md"), "{rows:#?}");
+}
+
+#[test]
+fn clicking_the_preview_row_of_a_full_tab_list_opens_the_preview() {
+    let (mut app, _open) = app_showing_preview(PREVIEW_BODY, OPEN_BODY);
+    app.frame = Some(crate::app::FrameSize::new(80, 14));
+    let pane = tabs_pane(&app);
+    assert!(
+        pane.height < 10,
+        "test setup: a full pane stays within the tab limit"
+    );
+    open_tabs_until(&mut app, usize::from(pane.height));
+    let previewed = app.explorer.preview.as_ref().unwrap().id;
+    let mut effects = Effects::default();
+
+    crate::app::update(
+        &mut app,
+        Msg::Mouse(MouseInput {
+            kind: MouseKind::Down(MouseButton::Left),
+            column: pane.x + 1,
+            row: pane.y + pane.height - 1,
+            shift: false,
+            alt: false,
+            ctrl: false,
+        }),
+        &mut effects,
+    );
+
+    assert_eq!(app.active, previewed);
+}
+
+#[test]
+fn a_preview_appearing_over_a_cursor_on_the_last_tab_row_keeps_that_tab_painted() {
+    let (mut app, _open) = app_showing_preview(PREVIEW_BODY, OPEN_BODY);
+    let pane = overfill_tabs(&mut app);
+    discard(&mut app);
+    let bottom = usize::from(pane.height) - 1;
+    app.tabs.nav.cursor = bottom;
+    assert_eq!(app.tabs.nav.top, 0, "test setup: the window is unscrolled");
+
+    let mut effects = Effects::default();
+    install(&mut app, Document::new(CoreBuffer::new("x")), &mut effects);
+
+    let rows = pane_rows(&app, pane);
+    let cursor_tab = format!("tab-{}.md", bottom - 1);
+    assert!(
+        rows.iter().any(|row| row.contains(&cursor_tab)),
+        "the cursor tab stays on screen beside the new preview row: {rows:#?}"
+    );
 }

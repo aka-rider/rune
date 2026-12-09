@@ -120,7 +120,12 @@ fn install(app: &mut App, mut doc: Document, effects: &mut Effects) {
     let (width, height) = app.editor_viewport_size();
     doc.viewport.set_size(width, height);
     let id = app.mint_doc_id();
+    let appears = app.explorer.preview.is_none();
     app.explorer.preview = Some(Preview { id, doc });
+    if appears {
+        // The preview row takes a row from the tab window, which may leave the cursor tab below it.
+        crate::opentabs::ensure_visible(app);
+    }
     crate::highlight::schedule_highlight(app, id, effects);
 }
 

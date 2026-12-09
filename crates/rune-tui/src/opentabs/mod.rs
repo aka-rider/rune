@@ -99,7 +99,7 @@ fn move_selection(app: &mut App, delta: isize) {
     select_index(app, app.tabs.nav.cursor);
 }
 
-fn ensure_visible(app: &mut App) {
+pub(crate) fn ensure_visible(app: &mut App) {
     let len = app.documents.order().len();
     let height = visible_rows(app);
     let margin = (height / 4).min(4);
@@ -108,16 +108,16 @@ fn ensure_visible(app: &mut App) {
 
 fn visible_rows(app: &App) -> usize {
     let area = app.frame_area();
-    entry_rows(crate::layout::geometry(area, app).tabs_inner).max(1)
+    entry_rows(app, crate::layout::geometry(area, app).tabs_inner).max(1)
 }
 
-pub(crate) fn entry_rows(rect: Rect) -> usize {
-    rect.height as usize
+pub(crate) fn entry_rows(app: &App, rect: Rect) -> usize {
+    (rect.height as usize).saturating_sub(usize::from(reserves_preview_row(app, rect)))
 }
 
 pub(crate) fn painted_tabs(app: &App, rect: Rect) -> Vec<(usize, DocumentId, &Document)> {
     let order = app.documents.order();
-    let window = app.tabs.nav.window(order.len(), entry_rows(rect));
+    let window = app.tabs.nav.window(order.len(), entry_rows(app, rect));
     let start = window.start;
     order
         .get(window)
@@ -128,9 +128,14 @@ pub(crate) fn painted_tabs(app: &App, rect: Rect) -> Vec<(usize, DocumentId, &Do
         .collect()
 }
 
+// The preview row is carved out of the pane before the tab window is cut, so a
+// full tab list cannot crowd it out. A one-row pane keeps that row for the tabs.
+fn reserves_preview_row(app: &App, rect: Rect) -> bool {
+    app.showing_preview() && rect.height >= 2
+}
+
 pub(crate) fn preview_row(app: &App, rect: Rect) -> Option<usize> {
-    let painted = painted_tabs(app, rect).len();
-    (app.showing_preview() && painted < entry_rows(rect)).then_some(painted)
+    reserves_preview_row(app, rect).then(|| painted_tabs(app, rect).len())
 }
 
 pub(crate) fn entry_at(app: &App, rect: Rect, row: u16) -> Option<usize> {

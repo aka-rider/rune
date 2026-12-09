@@ -24,7 +24,9 @@ pub(crate) fn mouse(app: &mut App, input: MouseInput, effects: &mut Effects) {
 fn scroll(app: &mut App, delta: isize) {
     let rect = pane_rect(app);
     let len = app.documents.order().len();
-    app.tabs.nav.scroll_by(delta, len, super::entry_rows(rect));
+    app.tabs
+        .nav
+        .scroll_by(delta, len, super::entry_rows(app, rect));
 }
 
 fn promote_preview(app: &mut App, effects: &mut Effects) {
