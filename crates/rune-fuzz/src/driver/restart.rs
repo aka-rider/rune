@@ -27,6 +27,7 @@ struct OpenDoc {
 
 struct Relaunched {
     exit_errors: Vec<String>,
+    opened_degraded: bool,
 }
 
 pub(super) fn restart(state: &mut State, prev: &mut Snapshot, outcome: &mut Outcome) {
@@ -68,7 +69,6 @@ pub(super) fn restart(state: &mut State, prev: &mut Snapshot, outcome: &mut Outc
     let before: Vec<DocFacts> = open_docs(state).into_iter().map(|doc| doc.facts).collect();
     let files = reopenable_files(&before);
 
-    let banner_before = state.app.db_banner.is_some();
     let relaunched = match guard::catching_panic(|| relaunch(state, &db_path, &reopen_path, &files))
     {
         Ok(Ok(relaunched)) => relaunched,
@@ -91,7 +91,7 @@ pub(super) fn restart(state: &mut State, prev: &mut Snapshot, outcome: &mut Outc
     let after: Vec<DocFacts> = recovered.iter().map(|doc| doc.facts.clone()).collect();
     let disclosed = Disclosed {
         exit_failed: !relaunched.exit_errors.is_empty(),
-        recovery_degraded: banner_before || state.app.db_banner.is_some(),
+        recovery_degraded: relaunched.opened_degraded,
     };
 
     let violation = invariant::restart_drafts(&before, &after, disclosed)
@@ -185,7 +185,7 @@ fn relaunch(
     mark_every_session_dead(db_path)?;
 
     let vfs: Arc<dyn Vfs + Send + Sync> = Arc::clone(&state.mem) as Arc<dyn Vfs + Send + Sync>;
-    let (mut app, bridge) = launch_bare(&vfs, reopen_path)?;
+    let (mut app, bridge, opened_degraded) = launch_bare(&vfs, reopen_path)?;
     app.clock = Arc::clone(&state.manual_clock) as Arc<dyn rune_tui::pointer::Clock + Send + Sync>;
     let draft_doc = app.active;
     for path in files {
@@ -215,7 +215,10 @@ fn relaunch(
     state.pending_reads.clear();
     state.rediverge = invariant::RedivergenceTracker::default();
     state.divergent_save = invariant::DivergentSaveTracker::default();
-    Ok(Relaunched { exit_errors })
+    Ok(Relaunched {
+        exit_errors,
+        opened_degraded,
+    })
 }
 
 fn quit_like_the_run_loop(app: &mut App, bridge: &DbBridge) -> Vec<String> {
@@ -245,14 +248,14 @@ fn mark_every_session_dead(db_path: &Path) -> Result<(), String> {
 fn launch_bare(
     vfs: &Arc<dyn Vfs + Send + Sync>,
     db_path: &Path,
-) -> Result<(App, Arc<DbBridge>), String> {
+) -> Result<(App, Arc<DbBridge>, bool), String> {
     let bridge = DbBridge::bootstrap();
     let (store, warning) = Store::open(db_path, Arc::clone(vfs), bridge.on_event())
         .map_err(|e| format!("reopen the store: {e}"))?;
     let degraded = store.degraded();
     let db = Db::new(store, Arc::clone(&bridge), degraded);
     let app = boot_app(vfs, Some(db), warning)?;
-    Ok((app, bridge))
+    Ok((app, bridge, degraded))
 }
 
 fn retired_document_id(app: &mut App) -> DocumentId {

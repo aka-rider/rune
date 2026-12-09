@@ -100,6 +100,39 @@ fn a_draft_is_not_excused_when_the_reopen_was_healthy_and_no_banner_was_shown() 
 }
 
 #[test]
+fn a_banner_from_a_mid_session_store_failure_does_not_excuse_a_draft_a_healthy_reopen_loses() {
+    let mut session = rune_fuzz::Session::open_restartable(DOC_PATH, "seed\n").unwrap();
+    for action in new_draft_with("draft words") {
+        assert_eq!(session.act(action), None);
+    }
+    assert_eq!(session.act(Action::DeliverDbAll), None);
+    let row = session
+        .app()
+        .documents
+        .values()
+        .find(|doc| doc.buffer().content() == "draft words")
+        .and_then(|doc| doc.doc_db())
+        .map(|doc_db| doc_db.db_id)
+        .expect("the typed draft has a recovery row");
+    session
+        .app()
+        .db
+        .as_ref()
+        .expect("the session has a store")
+        .store
+        .forget_scratch(rune_db::DocId(row))
+        .unwrap();
+    session.app_mut().db_banner = Some("recovery disabled: disk full".to_string());
+
+    let violation = session
+        .act(Action::Restart)
+        .expect("a healthy reopen that loses a draft is a violation")
+        .clone();
+
+    assert_eq!(violation.id, "RESTART-DRAFTS");
+}
+
+#[test]
 fn a_discarded_draft_stays_gone_across_a_restart() {
     let mut actions = new_draft_with("doomed words");
     actions.push(Action::DeliverDbAll);
