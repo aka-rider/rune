@@ -134,30 +134,6 @@ fn pump_load_ack(app: &mut App, bridge: &rune_tui::db::DbBridge) {
 }
 
 #[test]
-fn two_hardlinked_paths_stay_two_documents_on_purpose() {
-    let mem = Arc::new(Mem::new());
-    mem.save_atomic(Path::new("/one.md"), b"shared bytes")
-        .expect("seed one.md");
-    mem.save_atomic(Path::new("/two.md"), b"shared bytes")
-        .expect("seed two.md");
-    mem.set_nlink(Path::new("/one.md"), 2)
-        .expect("one.md is hard-linked");
-    mem.set_nlink(Path::new("/two.md"), 2)
-        .expect("two.md is hard-linked");
-    let mut app = app_on(&mem, "/one.md");
-
-    let first = workspace::open_path(&mut app, Path::new("/one.md")).expect("one.md is open");
-    let second = workspace::open_path(&mut app, Path::new("/two.md")).expect("two.md opens");
-
-    assert_ne!(
-        first, second,
-        "each name of a hard-linked file is its own document"
-    );
-    assert_eq!(app.doc(first).unwrap().path(), Some(Path::new("/one.md")));
-    assert_eq!(app.doc(second).unwrap().path(), Some(Path::new("/two.md")));
-}
-
-#[test]
 fn a_rename_moves_the_path_so_a_later_file_under_the_old_name_is_a_different_document() {
     let mem = seeded_vfs();
     let mut app = app_with(&mem);

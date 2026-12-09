@@ -37,11 +37,8 @@ pub(crate) struct DocRef {
 /// stat failed or exposed no usable identity (`ino == 0` triggers the
 /// fallback-to-name-keying guard).
 fn stat_id(vfs: &dyn Vfs, path: &Path) -> Option<(i64, i64)> {
-    let stat = vfs.stat(path).ok()?;
-    match (stat.identity.inode, stat.identity.device) {
-        (Some(inode), Some(device)) if inode != 0 => Some((inode as i64, device as i64)),
-        _ => None,
-    }
+    let (inode, device) = vfs.stat(path).ok()?.identity.known()?;
+    Some((inode as i64, device as i64))
 }
 
 /// Resolves the VFS document for a file that exists on disk. Must only be

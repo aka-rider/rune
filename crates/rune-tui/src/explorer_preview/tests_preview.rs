@@ -71,6 +71,27 @@ fn cursoring_onto_an_already_open_document_shows_it_without_closing_it_on_move_a
 }
 
 #[test]
+fn cursoring_onto_a_hard_link_of_an_open_document_shows_that_tab_and_mints_no_preview() {
+    let mem = Arc::new(Mem::new());
+    mem.save_atomic(&PathBuf::from("/root/a.md"), b"content")
+        .unwrap();
+    mem.hard_link(&PathBuf::from("/root/a.md"), &PathBuf::from("/root/b.md"))
+        .unwrap();
+    let mut app = app_with(&mem);
+    let opened = workspace::open_path(&mut app, std::path::Path::new("/root/a.md")).unwrap();
+    app.open_document(rune_core::buffer::Buffer::new("elsewhere"));
+    load_entries(&mut app, &["a.md", "b.md"]);
+    let mut effects = Effects::default();
+
+    app.explorer.nav.move_by(2, app.explorer.entries.len());
+    after_cursor_move(&mut app, &mut effects);
+    run_cmds(&mut app, &mut effects);
+
+    assert_eq!(app.active, opened);
+    assert!(app.explorer.preview.is_none(), "the tab is the preview");
+}
+
+#[test]
 fn a_stale_reply_for_a_path_the_cursor_has_left_is_ignored() {
     let mem = Arc::new(Mem::new());
     for name in ["a.md", "b.md"] {

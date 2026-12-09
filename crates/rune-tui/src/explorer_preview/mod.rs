@@ -31,8 +31,8 @@ pub(crate) fn request_preview(app: &mut App, target: &Path, effects: &mut Effect
     let Some(resolved) = resolved_target(app, target) else {
         return;
     };
-    if let Some(id) = workspace::existing_document_for(app, &resolved) {
-        workspace::switch_to(app, id);
+    if let Some(tab) = workspace::open_tab::find(app, &resolved) {
+        workspace::open_tab::show(app, tab, &resolved);
         return;
     }
     let target = resolved.as_path();
@@ -80,7 +80,9 @@ pub(crate) fn maybe_consume_reply(
         return true;
     }
     app.explorer.preview_awaiting = None;
-    if workspace::existing_document_for_spelling(app, path).is_some() {
+    if resolved_target(app, path)
+        .is_some_and(|resolved| workspace::open_tab::find(app, &resolved).is_some())
+    {
         return true;
     }
     match result {

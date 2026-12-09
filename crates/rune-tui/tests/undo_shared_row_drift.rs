@@ -87,10 +87,9 @@ fn file_store_app(mem: &Arc<Mem>, db_path: &Path, content: &str) -> (App, Arc<Db
 /// The two-tabs-one-row shape `g7_shared_file_baseline.rs`'s own
 /// `bind_second_tab` establishes — copied here (bare `App`, not
 /// `rune_fuzz::Session`) since this repro needs a real file-backed store
-/// a restart can prove what it actually reconstructs. No user-reachable
-/// open path reaches this precondition (`bind_second_tab`'s own doc
-/// comment): every real second open of an already-open path deduplicates
-/// to a reactivation of the existing tab.
+/// a restart can prove what it actually reconstructs. A second open of an already-open file (same path or a hard link)
+/// reactivates the existing tab, so this state now arises only when an
+/// external rename leaves a dirty tab at the old path and both tabs are kept.
 fn bind_second_tab(app: &mut App, db_id: i64, path: &Path, content: &str) -> DocumentId {
     let resolved = rune_tui::resolved::ResolvedPath::resolve(app.vfs.as_ref(), path)
         .expect("the seeded path resolves");

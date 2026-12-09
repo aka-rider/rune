@@ -153,26 +153,21 @@ tab can still undo to a step the writer would have deleted, and each `BindingTok
 positions to durable seqs through `DocUndoState`. A fix needs both: cap `Journal` at the same 1000 steps and
 shift `DocUndoState` when the oldest steps fall off, then trim in the writer's append transaction.
 
-## Persistent undo: two tabs on hard links of one file share one undo position
+## Persistent undo: two tabs bound to one recovery row share one undo position
 
-Two hard links of a file resolve to one inode, hence one recovery-store document row, and the writer
-keeps a single `current_seq` per (session, row). The second tab is no longer seeded with the first
-tab's stored lineage (it says so), but both tabs still move the same `current_seq` when they undo or
-redo.
+Opening a hard link of an open file now switches to the open tab, so hard links no longer put two tabs on
+one recovery-store row. One route remains: an external rename leaves a dirty tab at the old path, the user
+opens the new name, and `reunite_external_rename` keeps both tabs ("it is open in another tab with
+unsettled changes, so both tabs were kept"). Both tabs then bind to one row, and the writer keeps a single
+`current_seq` per (session, row), so an undo or redo in either tab moves the other's durable position.
+`undo_shared_row_drift.rs` pins that A's undo keeps B's earlier edit.
 
 "Key the undo position by binding token" does not fix it: recovery reads one content per row, so a
-per-token position still has to pick which tab's stream the row recovers to. Two concrete policies, both
-checked against the code and neither landed:
-
-- Re-bridge on every undo or redo while `App::documents_bound_to(db_id)` has 2+ tabs: the row then holds
-  exactly what the acting tab shows (`db_enqueue::rebase` already does this when a position cannot be
-  resolved). It contradicts `undo_shared_row_drift.rs`, which pins that A's undo keeps B's earlier edit
-  (`βα`), and it drops B's unsaved text from recovery.
-- Keep position moves and accept the union: A undo then redo recovers `αβω` while A shows `αω`.
-
-The user must pick the policy first. The sound alternative is to give a hard link that is already open
-its own row (`document::open_path_by_inode` treats the second path as a rename of the first today, which
-moves the row's path to the link just opened).
+per-token position still has to pick which tab's stream the row recovers to. Two policies were checked
+and neither landed: re-bridge on every undo or redo while `App::documents_bound_to(db_id)` has 2+ tabs (the
+row then holds exactly what the acting tab shows, but B's unsaved text drops out of recovery), or keep
+position moves and accept the union. Decide whether the kept-both-tabs case should instead give the new
+tab its own row.
 
 ## The Tabs pane can still hide the preview row in two layouts
 

@@ -294,6 +294,34 @@ impl Mem {
         guard.insert(lexically_normalize(path));
     }
 
+    #[cfg(any(test, feature = "fault-injection"))]
+    pub fn hard_link(&self, existing: &Path, link: &Path) -> io::Result<()> {
+        let existing = lexically_normalize(existing);
+        let link = lexically_normalize(link);
+        let mut state = self.lock_state();
+        if state.files.contains_key(&link) {
+            return Err(crate::wrap_io(
+                io::Error::new(io::ErrorKind::AlreadyExists, "path already exists"),
+                format!("hard_link {}", link.display()),
+            ));
+        }
+        let Some(source) = state.files.get_mut(&existing) else {
+            return Err(not_found(&existing, "hard_link"));
+        };
+        source.nlink += 1;
+        let twin = MemFile {
+            data: source.data.clone(),
+            inode: source.inode,
+            device: source.device,
+            mod_tick: source.mod_tick,
+            nlink: source.nlink,
+            kind: source.kind,
+            link_target: source.link_target.clone(),
+        };
+        state.files.insert(link, twin);
+        Ok(())
+    }
+
     /// Seeds a symlink at `link` naming `target`, which need not exist —
     /// a dangling link is exactly what `Link::Broken` must be driven by.
     /// `target` may be relative, in which case it resolves against `link`'s

@@ -60,9 +60,9 @@ fn resolve_and_read(app: &mut App, path: &Path) -> ReadOutcome {
         return ReadOutcome::Failed;
     };
 
-    if let Some(id) = existing_document_for(app, &resolved) {
-        switch_to(app, id);
-        return ReadOutcome::Reactivated(id);
+    if let Some(tab) = open_tab::find(app, &resolved) {
+        open_tab::show(app, tab, &resolved);
+        return ReadOutcome::Reactivated(tab.id);
     }
 
     match rune_vfs::get(app.vfs.as_ref(), &resolved, rune_vfs::MAX_DOCUMENT_BYTES) {
@@ -87,11 +87,12 @@ pub fn open_path_async(
         return;
     };
 
-    if let Some(id) = existing_document_for(app, &resolved) {
+    if let Some(tab) = open_tab::find(app, &resolved) {
         if app.blur_title(effects) == FocusChange::Refused {
             return;
         }
-        switch_to(app, id);
+        open_tab::show(app, tab, &resolved);
+        let id = tab.id;
         app.set_focus_pane(Pane::Editor, effects).ignore_refused();
         if let Some(anchor) = anchor {
             crate::navigate::land_anchor(app, id, &anchor);
@@ -129,8 +130,9 @@ pub(crate) fn handle_file_opened(
         return;
     };
 
-    let id = if let Some(id) = existing_document_for(app, &resolved) {
-        id
+    let existing = open_tab::find(app, &resolved);
+    let id = if let Some(tab) = existing {
+        tab.id
     } else {
         let bytes = match result {
             Ok(bytes) => bytes,
@@ -145,7 +147,10 @@ pub(crate) fn handle_file_opened(
         add_tab(app, &resolved, bytes)
     };
     if !title_kept {
-        switch_to(app, id);
+        match existing {
+            Some(tab) => open_tab::show(app, tab, &resolved),
+            None => switch_to(app, id),
+        }
         app.set_focus_pane(Pane::Editor, effects).ignore_refused();
     }
     if let Some(anchor) = anchor {
@@ -303,6 +308,7 @@ pub fn toggle_help(app: &mut App, effects: &mut Effects) {
 }
 
 pub(crate) mod close;
+pub(crate) mod open_tab;
 pub use close::{
     CloseOutcome, close_now, new_untitled_document, next_untitled_name, request_close,
 };

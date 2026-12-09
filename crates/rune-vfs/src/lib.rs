@@ -118,6 +118,15 @@ pub struct Identity {
     pub device: Option<u64>,
 }
 
+impl Identity {
+    pub fn known(&self) -> Option<(u64, u64)> {
+        match (self.inode, self.device) {
+            (Some(inode), Some(device)) if inode != 0 => Some((inode, device)),
+            _ => None,
+        }
+    }
+}
+
 /// File metadata returned by `Vfs::stat`.
 ///
 /// `PartialEq`/`Eq` exist for the rename-replace **consent** check: the

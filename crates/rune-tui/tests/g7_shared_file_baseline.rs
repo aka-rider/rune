@@ -37,10 +37,10 @@ use merge_common::{
 /// comment) — a real second binding would go through the exact same call,
 /// just from `db_ack::handle_load_ack`'s production path instead of this
 /// test's direct construction. It stays a direct construction because every
-/// user-reachable open of an already-open path (`workspace::open_path` and
-/// everything funnelling through it) deduplicates to a reactivation of the
-/// existing tab, so the two-tabs-one-db_id precondition is unreachable
-/// through the driver's real open path.
+/// open of an already-open file (`workspace::open_path` and everything
+/// funnelling through it, same path or hard link) reactivates the existing
+/// tab; two tabs on one db_id arise only when an external rename leaves a
+/// dirty tab at the old path and both tabs are kept.
 fn bind_second_tab(
     app: &mut App,
     db_id: i64,
