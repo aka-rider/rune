@@ -196,3 +196,27 @@ fn a_store_failure_that_lands_after_the_exit_report_is_written_is_shown_once_by_
         "a shown report is deleted: {again:?}"
     );
 }
+
+#[test]
+fn a_hangup_after_the_store_died_keeps_what_was_lost_for_the_next_launch() {
+    let home = ScratchHome::new("hangup-dead-store");
+    let mut run = Launch::bare(&home.0);
+    run.type_text("first");
+    run.kill_store();
+    run.type_text(" second");
+
+    let errors = run.hangup_reporting_store_errors();
+    run.relaunch_after_hangup();
+
+    let lost: Vec<&String> = errors
+        .iter()
+        .filter(|error| !error.contains("exit report"))
+        .collect();
+    assert!(!lost.is_empty(), "test setup: the quit reports a loss: {errors:?}");
+    let shown = run.error_messages();
+    assert!(
+        lost.iter()
+            .all(|line| shown.contains(&format!("last exit: {line}"))),
+        "the next launch shows what the dead store could not keep: {shown:?}"
+    );
+}

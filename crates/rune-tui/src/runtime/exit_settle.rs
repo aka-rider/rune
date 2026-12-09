@@ -113,11 +113,11 @@ pub fn settle_exit(
         };
         wake = react(app, msg, tx, publishers);
     }
-    report_unfinished(app);
-    report_lagging_journals(app);
     for msg in rx.close() {
         react(app, msg, tx, publishers);
     }
+    report_unfinished(app);
+    report_lagging_journals(app);
     let mut errors: Vec<String> = crate::messages::problems_since(app, posts_on_screen)
         .into_iter()
         .map(String::from)
@@ -126,15 +126,12 @@ pub fn settle_exit(
         crate::messages::info(app, "quitting \u{2014} closing the recovery store\u{2026}");
         render(app);
     }
-    let mut after_write: Vec<String> = crate::exit_report::persist(app, &errors)
-        .into_iter()
-        .collect();
-    after_write.extend(shutdown_store(app));
-    after_write.extend(crate::exit_fallback::keep_or_say(
-        app.exit_fallback.as_ref(),
-        &after_write,
-    ));
-    errors.extend(after_write);
+    let unkept = crate::exit_report::keep(app, &errors);
+    let shutdown = shutdown_store(app);
+    let shutdown_unkept = crate::exit_report::keep(app, &shutdown);
+    errors.extend(unkept);
+    errors.extend(shutdown);
+    errors.extend(shutdown_unkept);
     errors
 }
 

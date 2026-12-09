@@ -1,8 +1,4 @@
-//! A sink for exit lines that no store row can carry: the recovery store is
-//! already closed, or it is dead. Each writer keeps its own file in the state
-//! directory, and the next launch shows every file and deletes only the ones
-//! it showed.
-
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -41,9 +37,10 @@ impl ExitFallback {
     pub fn keep(&self, lines: &[String]) -> io::Result<()> {
         self.vfs.mkdir_all(&self.dir)?;
         let name = format!(
-            "{FILE_PREFIX}{}-{}{FILE_SUFFIX}",
+            "{FILE_PREFIX}{}-{}-{:016x}{FILE_SUFFIX}",
             std::process::id(),
-            NEXT_FILE.fetch_add(1, Ordering::Relaxed)
+            NEXT_FILE.fetch_add(1, Ordering::Relaxed),
+            RandomState::new().build_hasher().finish()
         );
         let target = self.dir.join(name);
         let temp = self
@@ -103,14 +100,6 @@ pub fn show_pending(app: &mut App) {
     }
 }
 
-pub fn keep_or_say(fallback: Option<&ExitFallback>, lines: &[String]) -> Option<String> {
-    let fallback = fallback.filter(|_| !lines.is_empty())?;
-    fallback
-        .keep(lines)
-        .err()
-        .map(|e| format!("the exit report could not be kept for the next launch: {e}"))
-}
-
 pub fn keep_or_stderr(fallback: Option<&ExitFallback>, text: &str) -> io::Result<()> {
     match fallback.map(|fallback| fallback.keep(&[text.to_string()])) {
         Some(Ok(())) => Ok(()),
@@ -125,7 +114,7 @@ pub fn keep_or_stderr(fallback: Option<&ExitFallback>, text: &str) -> io::Result
 #[allow(clippy::expect_used)]
 mod tests {
     use rune_core::buffer::Buffer;
-    use rune_vfs::Mem;
+    use rune_vfs::{Mem, VfsTestExt};
 
     use super::*;
 
@@ -160,6 +149,22 @@ mod tests {
     }
 
     #[test]
+    fn files_left_by_an_earlier_process_with_the_same_pid_do_not_block_keeping() {
+        let vfs = Arc::new(Mem::new());
+        let mut app = app_with_fallback(&vfs);
+        for n in 0..1000 {
+            let stale = format!("{STATE_DIR}/{FILE_PREFIX}{}-{n}{FILE_SUFFIX}", std::process::id());
+            vfs.save_atomic(Path::new(&stale), b"").expect("seed a stale report");
+        }
+        let fallback = app.exit_fallback.as_ref().expect("fallback");
+
+        fallback.keep(&["fresh".to_string()]).expect("keep");
+
+        show_pending(&mut app);
+        assert_eq!(messages::problems(&app), ["last exit: fresh"]);
+    }
+
+    #[test]
     fn a_launch_without_a_state_directory_yet_shows_nothing() {
         let vfs = Arc::new(Mem::new());
         let mut app = app_with_fallback(&vfs);
@@ -167,14 +172,5 @@ mod tests {
         show_pending(&mut app);
 
         assert!(messages::problems(&app).is_empty());
-    }
-
-    #[test]
-    fn no_lines_means_nothing_is_kept() {
-        let vfs = Arc::new(Mem::new());
-        let app = app_with_fallback(&vfs);
-
-        assert_eq!(keep_or_say(app.exit_fallback.as_ref(), &[]), None);
-        assert!(vfs.read_dir(Path::new(STATE_DIR)).is_err());
     }
 }

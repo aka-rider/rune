@@ -19,7 +19,7 @@ pub(crate) mod document_map;
 pub mod document_support;
 mod editor_fast_path;
 pub mod exit_fallback;
-mod exit_report;
+pub mod exit_report;
 pub mod explorer;
 pub(crate) mod explorer_dirload;
 pub mod explorer_keys;

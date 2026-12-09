@@ -1,33 +1,33 @@
-//! The exit report survives the terminal: after a hangup stderr is gone, so the
-//! lines that say what was not saved or recovered ride in the recovery store
-//! and the next launch shows them. Each exit stores its own entry and a launch
-//! deletes only the entries it showed, so no report is lost unseen.
-
 use crate::app::App;
 use crate::messages;
 use crate::runtime::{CmdError, Effects};
 
-/// Queues `lines` in the store ahead of its shutdown. Returns the line to add to
-/// the exit report when the lines cannot be kept for the next launch.
-pub(crate) fn persist(app: &App, lines: &[String]) -> Option<String> {
+pub fn keep(app: &App, lines: &[String]) -> Option<String> {
     if lines.is_empty() {
         return None;
     }
-    let cannot_keep = |why: &dyn std::fmt::Display| {
-        Some(format!(
-            "the exit report could not be kept for the next launch: {why}"
-        ))
+    let refused = store_refusal(app, lines)?;
+    let also = match app.exit_fallback.as_ref().map(|fallback| fallback.keep(lines)) {
+        Some(Ok(())) => return None,
+        Some(Err(e)) => format!("; the state directory refused it too: {e}"),
+        None => String::new(),
     };
+    Some(format!(
+        "the exit report could not be kept for the next launch: {refused}{also}"
+    ))
+}
+
+fn store_refusal(app: &App, lines: &[String]) -> Option<String> {
     let Some(db) = app.db.as_ref() else {
-        return cannot_keep(&"there is no recovery store");
+        return Some("there is no recovery store".to_string());
     };
     if db.degraded {
-        return cannot_keep(&"the recovery store is degraded");
+        return Some("the recovery store is degraded".to_string());
     }
-    db.store
-        .append_exit_report(&lines.join("\n"))
+    db.bridge
+        .call_blocking(|| db.store.append_exit_report(&lines.join("\n")))
         .err()
-        .and_then(|e| cannot_keep(&e))
+        .map(|failure| failure.to_string())
 }
 
 pub(crate) fn load_cmd(app: &App, effects: &mut Effects) {
@@ -113,7 +113,7 @@ mod tests {
     }
 
     #[test]
-    fn a_report_persisted_at_exit_is_posted_once_by_the_next_launch() {
+    fn a_report_kept_at_exit_is_posted_once_by_the_next_launch() {
         let (store, bridge) = open_store();
         let mut app = launch_on(store, &bridge);
         let lines = vec![
@@ -121,8 +121,7 @@ mod tests {
             "b.md: recovery could not record your last change".to_string(),
         ];
 
-        assert_eq!(persist(&app, &lines), None);
-        await_write(&bridge);
+        assert_eq!(keep(&app, &lines), None);
         read_back(&mut app);
 
         assert_eq!(
@@ -143,7 +142,7 @@ mod tests {
         let (store, bridge) = open_store();
         let mut app = launch_on(store, &bridge);
 
-        assert_eq!(persist(&app, &[]), None);
+        assert_eq!(keep(&app, &[]), None);
         read_back(&mut app);
 
         assert!(messages::problems(&app).is_empty());
@@ -164,10 +163,8 @@ mod tests {
         let (store, bridge) = open_store();
         let mut app = launch_on(store, &bridge);
 
-        assert_eq!(persist(&app, &["first".to_string()]), None);
-        assert_eq!(persist(&app, &["second".to_string()]), None);
-        await_write(&bridge);
-        await_write(&bridge);
+        assert_eq!(keep(&app, &["first".to_string()]), None);
+        assert_eq!(keep(&app, &["second".to_string()]), None);
         read_back(&mut app);
 
         assert_eq!(
@@ -180,12 +177,10 @@ mod tests {
     fn a_report_written_while_another_is_being_shown_survives_the_clear() {
         let (store, bridge) = open_store();
         let mut app = launch_on(store, &bridge);
-        assert_eq!(persist(&app, &["old".to_string()]), None);
-        await_write(&bridge);
+        assert_eq!(keep(&app, &["old".to_string()]), None);
         let loaded = load_result(&app);
 
-        assert_eq!(persist(&app, &["newer".to_string()]), None);
-        await_write(&bridge);
+        assert_eq!(keep(&app, &["newer".to_string()]), None);
         handle_loaded(&mut app, loaded);
         await_write(&bridge);
         read_back(&mut app);
@@ -201,12 +196,10 @@ mod tests {
         let (store, bridge) = open_store();
         let mut app = launch_on(store, &bridge);
         let same = vec!["a.md: the save did not finish before quit".to_string()];
-        assert_eq!(persist(&app, &same), None);
-        await_write(&bridge);
+        assert_eq!(keep(&app, &same), None);
         let loaded = load_result(&app);
 
-        assert_eq!(persist(&app, &same), None);
-        await_write(&bridge);
+        assert_eq!(keep(&app, &same), None);
         handle_loaded(&mut app, loaded);
         await_write(&bridge);
         let before = messages::posts(&app);
@@ -223,7 +216,7 @@ mod tests {
     fn no_store_says_the_report_cannot_be_kept() {
         let app = App::new(Buffer::new(""), None, Arc::new(Mem::new()), None);
 
-        let said = persist(&app, &["lost".to_string()]).expect("a line for the exit report");
+        let said = keep(&app, &["lost".to_string()]).expect("a line for the exit report");
 
         assert!(said.contains("no recovery store"), "{said}");
     }
@@ -237,7 +230,7 @@ mod tests {
             Some(Db::new(store, Arc::clone(&bridge), true)),
         );
 
-        let said = persist(&app, &["lost".to_string()]).expect("a line for the exit report");
+        let said = keep(&app, &["lost".to_string()]).expect("a line for the exit report");
 
         assert!(said.contains("degraded"), "{said}");
     }

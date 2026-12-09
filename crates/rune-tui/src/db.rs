@@ -51,6 +51,7 @@ impl DbBridge {
                     && let Msg::Db(undelivered) = *lost
                 {
                     *sink = Sink::Buffering(VecDeque::from([undelivered]));
+                    self.arrived.notify_all();
                 }
             }
         }

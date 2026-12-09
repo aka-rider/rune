@@ -162,10 +162,7 @@ impl DerefMut for AppGuard {
 impl Drop for AppGuard {
     fn drop(&mut self) {
         let mut errors = rune_tui::runtime::shutdown_store(&mut self.0);
-        errors.extend(rune_tui::exit_fallback::keep_or_say(
-            self.0.exit_fallback.as_ref(),
-            &errors,
-        ));
+        errors.extend(rune_tui::exit_report::keep(&self.0, &errors));
         for error in &errors {
             report(error);
         }
