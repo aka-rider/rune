@@ -5,6 +5,7 @@ use rusqlite::Connection;
 
 use crate::Error;
 use crate::conn::{self, RecoveryTarget};
+use crate::draft_ledger::DraftLedger;
 use crate::store::DEGRADED_WARNING;
 
 const RECOVERY_DIR_MODE: u32 = 0o700;
@@ -16,6 +17,7 @@ pub(crate) struct LadderResult {
     /// for a degraded one.
     pub(crate) reader_target: String,
     pub(crate) warning: Option<String>,
+    pub(crate) ledger: Option<DraftLedger>,
 }
 
 pub(crate) fn open_ladder(path: &Path) -> Result<LadderResult, Error> {
@@ -37,6 +39,7 @@ pub(crate) fn open_ladder(path: &Path) -> Result<LadderResult, Error> {
             writer_conn: conn,
             reader_target,
             warning: None,
+            ledger: Some(DraftLedger::beside(path)),
         });
     }
 
@@ -51,6 +54,7 @@ pub(crate) fn open_ladder(path: &Path) -> Result<LadderResult, Error> {
                 writer_conn: conn,
                 reader_target,
                 warning: None,
+                ledger: Some(DraftLedger::beside(path)),
             });
         }
     }
@@ -61,6 +65,7 @@ pub(crate) fn open_ladder(path: &Path) -> Result<LadderResult, Error> {
         writer_conn,
         reader_target: uri,
         warning: Some(DEGRADED_WARNING.to_string()),
+        ledger: None,
     })
 }
 

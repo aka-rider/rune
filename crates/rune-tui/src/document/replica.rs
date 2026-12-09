@@ -1,6 +1,6 @@
 use rune_core::undo::Step;
 
-use crate::db::DocDb;
+use crate::db::{DocDb, DraftRow};
 
 pub(crate) enum PendingStep {
     Edit(Step),
@@ -16,7 +16,7 @@ pub(crate) enum Backing {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ScratchRow {
     Absent,
-    MayRemain,
+    Held(DraftRow),
 }
 
 pub(crate) enum Replica {
@@ -55,16 +55,8 @@ impl Replica {
     fn scratch_row(&self) -> ScratchRow {
         match self {
             Replica::Detached(_, row) => *row,
-            Replica::Binding {
-                backing: Backing::Draft,
-                ..
-            } => ScratchRow::MayRemain,
-            Replica::Binding {
-                backing: Backing::File,
-                ..
-            } => ScratchRow::Absent,
-            Replica::Bound(db) if db.draft_row().is_some() => ScratchRow::MayRemain,
-            Replica::Bound(_) => ScratchRow::Absent,
+            Replica::Binding { .. } => ScratchRow::Absent,
+            Replica::Bound(db) => db.draft_row().map_or(ScratchRow::Absent, ScratchRow::Held),
         }
     }
 
@@ -76,8 +68,11 @@ impl Replica {
         *self = Replica::Detached(Backing::File, self.scratch_row());
     }
 
-    pub(crate) fn draft_row_may_outlive_publish(&self) -> bool {
-        self.scratch_row() == ScratchRow::MayRemain
+    pub(crate) fn outliving_draft_row(&self) -> Option<DraftRow> {
+        match self.scratch_row() {
+            ScratchRow::Held(row) => Some(row),
+            ScratchRow::Absent => None,
+        }
     }
 
     pub(crate) fn file_now_exists(&mut self) {

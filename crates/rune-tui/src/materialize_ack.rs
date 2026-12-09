@@ -19,15 +19,28 @@ pub(crate) use reactions::{handle_materialize_ack, handle_save_done, retire_quit
 pub(crate) const DURABILITY_UNCONFIRMED_WARNING: &str =
     "saved \u{2014} durability unconfirmed; prior content kept at the sibling temp";
 
-const DRAFT_ROW_OUTLIVES_PUBLISH_WARNING: &str = "recovery is off \u{2014} the unsaved draft may reappear as an Untitled draft after restart; close it then";
+pub(crate) fn ledger_draft_row_outliving_publish(app: &mut App, id: DocumentId) {
+    let Some(Err(e)) = record_outliving_draft_row(app, id) else {
+        return;
+    };
+    messages::warn(
+        app,
+        format!(
+            "recovery is off and the draft ledger failed ({e}) \u{2014} the unsaved draft may reappear as an Untitled draft after restart; close it then"
+        ),
+    );
+}
 
-pub(crate) fn warn_if_draft_row_outlives_publish(app: &mut App, id: DocumentId) {
-    let row_outlives = app
-        .doc(id)
-        .is_some_and(|doc| doc.replica.draft_row_may_outlive_publish());
-    if row_outlives {
-        messages::warn(app, DRAFT_ROW_OUTLIVES_PUBLISH_WARNING);
-    }
+fn record_outliving_draft_row(app: &App, id: DocumentId) -> Option<Result<(), rune_db::Error>> {
+    let doc = app.doc(id)?;
+    let row = doc.replica.outliving_draft_row()?;
+    let named = doc.path()?;
+    let db = app.db.as_ref()?;
+    let published = rune_core::codec::encode(&doc.saved_content);
+    Some(
+        db.store
+            .ledger_published_draft(rune_db::DocId(row.db_id()), named, &published),
+    )
 }
 
 pub(crate) fn stray_temp_warning(temp: &Path) -> String {

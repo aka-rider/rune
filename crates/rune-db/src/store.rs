@@ -23,9 +23,8 @@ use std::time::SystemTime;
 use rune_vfs::Vfs;
 
 use crate::conn::{self, RecoveryTarget};
-#[cfg(test)]
-use crate::ids::DocId;
-use crate::ids::SessionId;
+use crate::draft_ledger::DraftLedger;
+use crate::ids::{DocId, SessionId};
 use crate::open_ladder::{LadderResult, open_ladder};
 use crate::writer::{OnEvent, OpKind, WriteOp};
 use crate::{Error, reader, retry, session, writer};
@@ -49,6 +48,8 @@ pub struct Store {
     writer: writer::WriterHandle,
     reader: reader::ReaderHandle,
     warning: Option<String>,
+    ledger: Option<DraftLedger>,
+    open_notices: Vec<String>,
     pub(crate) session_id: SessionId,
     next_op_id: AtomicU64,
     // `Mutex`, not `RefCell`: `Store` has no `Sync`/`Send` requirement of
@@ -125,6 +126,8 @@ impl Store {
             writer,
             reader,
             warning: None,
+            ledger: None,
+            open_notices: Vec::new(),
             session_id,
             next_op_id: AtomicU64::new(1),
             clock: Mutex::new(clock),
@@ -155,6 +158,15 @@ impl Store {
             crate::diag::background_note(&format!("startup blob sweep failed at open: {e}"));
         }
 
+        let open_notices = rung.ledger.as_ref().map_or_else(Vec::new, |ledger| {
+            ledger.settle(
+                &mut writer_conn,
+                fs.as_ref(),
+                liveness_check.as_ref(),
+                session_id,
+            )
+        });
+
         let writer = writer::spawn(writer_conn, fs, on_event);
         let reader = reader::spawn(&rung.reader_target)?;
 
@@ -162,6 +174,8 @@ impl Store {
             writer,
             reader,
             warning: rung.warning.clone(),
+            ledger: rung.ledger,
+            open_notices,
             session_id,
             next_op_id: AtomicU64::new(1),
             clock: Mutex::new(clock),
@@ -176,6 +190,22 @@ impl Store {
     /// confirm gate before every materialize.
     pub fn degraded(&self) -> bool {
         self.warning.is_some()
+    }
+
+    pub fn open_notices(&self) -> &[String] {
+        &self.open_notices
+    }
+
+    pub fn ledger_published_draft(
+        &self,
+        row: DocId,
+        named: &Path,
+        published: &[u8],
+    ) -> Result<(), Error> {
+        match &self.ledger {
+            Some(ledger) => ledger.record(row, named, published),
+            None => Ok(()),
+        }
     }
 
     /// This process's own row in `sessions` — established once at

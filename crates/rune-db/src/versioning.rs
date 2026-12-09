@@ -126,11 +126,12 @@ fn delete_old_version_files(path: &Path, name: &str) {
     // path).
     let _ = std::fs::remove_file(sidecar_path(path, "-wal"));
     let _ = std::fs::remove_file(sidecar_path(path, "-shm"));
+    let _ = std::fs::remove_file(sidecar_path(path, crate::draft_ledger::LEDGER_SUFFIX));
 }
 
 /// SQLite's WAL/SHM sidecar naming: the suffix is appended to the FULL
 /// filename (`rune-v0.db-wal`), never substituted for the `.db` extension.
-fn sidecar_path(path: &Path, suffix: &str) -> PathBuf {
+pub(crate) fn sidecar_path(path: &Path, suffix: &str) -> PathBuf {
     let mut os = path.as_os_str().to_owned();
     os.push(suffix);
     PathBuf::from(os)

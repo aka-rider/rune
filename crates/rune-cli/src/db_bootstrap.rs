@@ -14,6 +14,7 @@ pub(crate) struct DbBootstrap {
     pub(crate) loaded: Option<Box<LoadResult>>,
     pub(crate) draft: Option<ScratchDoc>,
     pub(crate) banner: Option<String>,
+    pub(crate) notices: Vec<String>,
 }
 
 fn db_path_for(home: Option<&Path>) -> Option<PathBuf> {
@@ -77,9 +78,11 @@ pub(crate) fn open_db(
 
 fn degrade(store: Store, msg: impl Into<String>) -> DbBootstrap {
     let msg = msg.into();
+    let notices = store.open_notices().to_vec();
     store.shutdown();
     DbBootstrap {
         banner: Some(format!("recovery disabled: {msg}")),
+        notices,
         ..DbBootstrap::default()
     }
 }

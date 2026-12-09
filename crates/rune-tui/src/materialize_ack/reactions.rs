@@ -170,7 +170,7 @@ pub(crate) fn handle_save_done(
             if let Some(doc) = app.doc_mut(id) {
                 doc.finish_save_ok(version);
             }
-            super::warn_if_draft_row_outlives_publish(app, id);
+            super::ledger_draft_row_outliving_publish(app, id);
             if !detail.durable {
                 messages::warn(app, super::DURABILITY_UNCONFIRMED_WARNING);
             }

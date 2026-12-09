@@ -200,7 +200,7 @@ pub fn handle_rename_done(
     let doc = app.rename.doc();
     apply_outcome(app, result, effects);
     if published && let Some(doc) = doc {
-        crate::materialize_ack::warn_if_draft_row_outlives_publish(app, doc);
+        crate::materialize_ack::ledger_draft_row_outliving_publish(app, doc);
     }
 }
 

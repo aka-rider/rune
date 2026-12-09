@@ -274,6 +274,13 @@ fn apply_db_bootstrap(
         rune_tui::messages::error(app, banner);
     }
     app.db_banner = db_bootstrap.banner;
+    let open_notices = app
+        .db
+        .as_ref()
+        .map_or_default(|db| db.store.open_notices().to_vec());
+    for notice in db_bootstrap.notices.into_iter().chain(open_notices) {
+        rune_tui::messages::warn(app, notice);
+    }
     if let Some(load) = db_bootstrap.loaded {
         let issued_version = app.doc(first_doc_id).map(|doc| doc.buffer().version());
         rune_tui::db_ack::adopt_load(app, first_doc_id, *load, issued_version);

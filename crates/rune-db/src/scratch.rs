@@ -179,6 +179,50 @@ pub fn forget_scratch(
     })
 }
 
+pub(crate) enum PublishedRow {
+    Settled,
+    ClaimedByLiveSession,
+}
+
+pub(crate) struct Published<'a> {
+    pub(crate) row: DocId,
+    pub(crate) hash: &'a str,
+}
+
+pub(crate) fn forget_published(
+    conn: &mut Connection,
+    liveness_check: &dyn Fn(i64, &str) -> bool,
+    own_session: SessionId,
+    published: &Published<'_>,
+) -> Result<PublishedRow, Error> {
+    let doc_id = published.row;
+    retry::with_retry(conn, |tx| {
+        let scratch_row: Option<i64> = tx
+            .query_row(
+                "SELECT 1 FROM documents WHERE id=?1 AND path='' AND inode IS NULL",
+                params![doc_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if scratch_row.is_none() {
+            return Ok(PublishedRow::Settled);
+        }
+        if has_live_claimant(tx, liveness_check, doc_id, Some(own_session))? {
+            return Ok(PublishedRow::ClaimedByLiveSession);
+        }
+        let Some(last_writer) = most_recent_session_for_doc(tx, doc_id)? else {
+            return Ok(PublishedRow::Settled);
+        };
+        let recovered = crate::snapshot::recover_document(tx, last_writer, doc_id)?;
+        let row_hash =
+            crate::observation::hash_bytes(&rune_core::codec::encode(&recovered.content));
+        if row_hash == published.hash {
+            tx.execute("DELETE FROM documents WHERE id=?1", params![doc_id])?;
+        }
+        Ok(PublishedRow::Settled)
+    })
+}
+
 /// Lists genuine untitled scratch rows carrying history (events or
 /// snapshots) from a prior session — unsaved work the user can recover on
 /// the next launch — excluding `exclude_id`. Newest first.

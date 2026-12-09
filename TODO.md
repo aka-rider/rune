@@ -253,24 +253,6 @@ That path skips the nextest profiles in `.config/nextest.toml`, including the `c
 `cargo-nextest` to `devbox.json`, or have the Makefile fail with a clear message when it is missing.
 
 
-## A draft named while the recovery store is dead leaves its scratch row behind
-
-Confirmed through the rune-cli bootstrap harness. When the store writer is dead, three plain paths publish
-the file without being able to forget the draft's scratch row, because the store that holds the row is the thing
-that is down: naming a draft (`commit_plain` then `create_plain` in `rename_create.rs`), a later F2 rename of a
-named draft (`commit_plain` with a `from` path), and a save (`save_directly`, reached when the store is gone
-before or during the save). After the next launch with a healthy store, the same text comes back as an
-`Untitled` draft next to the file. No words are lost, but the duplicate is wrong. Today the user gets a
-warning when any of these publishes succeeds and the document still holds a draft row
-(`warn_if_draft_row_outlives_publish`) saying the draft may reappear.
-
-No clean fix exists inside the store. `intended_path` is set only for a draft created by a launch argument, so
-a draft named with F2 has no path to compare against at the next launch. A real fix needs a record that
-survives a dead store (a ledger file next to the database, holding row id, named path, and content hash). At
-the next open, rune-db would drop a row only after reading the named file back and finding the same bytes.
-A row that went stale after the store died must stay, because its text is not in the file. That is a second
-persistence channel for a duplicate that harms no data, so it is not done.
-
 ## Fuzz: no generated session reopens the recovery store degraded
 
 `RESTART-DRAFTS` and `RESTART-UNDO` excuse a lost draft or a shorter undo history only when the

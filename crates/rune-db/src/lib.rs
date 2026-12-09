@@ -44,6 +44,7 @@ mod diag;
 mod doc_kind;
 mod doc_search_history;
 mod document;
+mod draft_ledger;
 mod error;
 mod exit_reports;
 mod failure;
