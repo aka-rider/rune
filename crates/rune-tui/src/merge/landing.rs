@@ -330,16 +330,10 @@ fn enqueue_resolve_adopt(app: &mut App, doc: DocumentId, theirs_obs: ObsId) -> b
     let Some(db_id) = app.doc_db_id(doc) else {
         return false;
     };
-    let Some(db) = app.db.as_ref() else {
+    let Ok(store) = app.store() else {
         return false;
     };
-    if db.degraded {
-        return false;
-    }
-    match db
-        .store
-        .resolve_adopt(rune_db::DocId(db_id), theirs_obs, None)
-    {
+    match store.resolve_adopt(rune_db::DocId(db_id), theirs_obs, None) {
         Ok(op_id) => {
             app.db_ops.insert(op_id, PendingOp::new(doc));
             true

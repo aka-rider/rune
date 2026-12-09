@@ -222,7 +222,15 @@ fn close_if_pending(app: &mut App, id: DocumentId, succeeded: bool) {
         return;
     }
     let mut effects = Effects::default();
-    let _ = workspace::close_now(app, id, &mut effects);
+    if matches!(
+        workspace::close_now(app, id, &mut effects),
+        workspace::CloseOutcome::Unknown
+    ) {
+        messages::warn(
+            app,
+            "close skipped \u{2014} that document is no longer open",
+        );
+    }
 }
 
 fn quit_if_pending(app: &mut App, id: DocumentId, version: Option<u64>, succeeded: bool) {

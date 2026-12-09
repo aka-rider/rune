@@ -5,7 +5,7 @@ pub fn replace_allowed(app: &App) -> bool {
     let Some(doc_id) = collision_doc(app) else {
         return false;
     };
-    app.db.is_some()
+    app.store().is_ok()
         && app
             .doc(doc_id)
             .is_some_and(crate::document::Document::is_store_bound)
@@ -25,12 +25,15 @@ pub fn replace_confirmed(app: &mut App) {
     let Some(db_id) = app.doc(doc).and_then(|d| d.doc_db()).map(|d| d.db_id) else {
         return;
     };
-    let Some(db) = app.db.as_ref() else { return };
+    let Ok(store) = app.store() else {
+        app.rename = RenameState::Idle;
+        guard::clear_guard(app);
+        messages::error(app, "replace not started \u{2014} recovery is disabled");
+        return_to_title(app, doc);
+        return;
+    };
 
-    match db
-        .store
-        .rename_replace(rune_db::DocId(db_id), &from, &to, seen)
-    {
+    match store.rename_replace(rune_db::DocId(db_id), &from, &to, seen) {
         Ok(op_id) => {
             app.db_ops.insert(op_id, crate::db::PendingOp::new(doc));
             // Move to `Capturing` BEFORE clearing the guard: `clear_guard`

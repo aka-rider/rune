@@ -46,12 +46,11 @@ pub(super) fn materialize_now(
         return refuse_inconsistent(app, id, "it has no baseline observation of the file");
     };
     crate::db_enqueue::catch_up(app, id);
-    let Some(db) = app.db.as_ref() else {
-        return SaveStart::Refused;
+    let Ok(store) = app.store() else {
+        save_directly(app, id, path, version, content, clearance, effects);
+        return SaveStart::InFlight;
     };
-    let result =
-        db.store
-            .materialize_prepare(rune_db::DocId(db_id), target, pending_rebaseline_hash);
+    let result = store.materialize_prepare(rune_db::DocId(db_id), target, pending_rebaseline_hash);
 
     match result {
         Ok(op_id) => {
@@ -120,22 +119,21 @@ pub(crate) fn bind_new_now(
     app: &mut App,
     id: DocumentId,
     path: crate::resolved::ResolvedPath,
+    db_id: i64,
     _clearance: &SaveClearance,
 ) -> Result<Commit, StoreFailed> {
     crate::commands::strip_trailing::leave_reading_then_strip(app, id);
     let Some(doc) = app.doc(id) else {
-        return Ok(Commit::Accepted);
+        messages::warn(app, "can't name \u{2014} that document is no longer open");
+        return Ok(Commit::Refused);
     };
     let version = doc.buffer().version();
-    let Some(db_id) = doc.doc_db().map(|d| d.db_id) else {
-        return Ok(Commit::Accepted);
-    };
     let content: Arc<str> = Arc::from(doc.buffer().content());
     crate::db_enqueue::catch_up(app, id);
-    let Some(db) = app.db.as_ref() else {
-        return Ok(Commit::Accepted);
+    let Ok(store) = app.store() else {
+        return Err(StoreFailed);
     };
-    let result = db.store.materialize_prepare(
+    let result = store.materialize_prepare(
         rune_db::DocId(db_id),
         rune_db::MaterializeTarget::BindNew,
         None,

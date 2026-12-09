@@ -302,3 +302,40 @@ fn store_failure_mid_publish_does_not_abandon() {
         "a physically-successful write must never be reported as a failed save"
     );
 }
+
+#[test]
+fn a_store_that_cannot_record_a_closed_documents_save_says_so() {
+    let mem = seeded_vfs();
+    let (mut app, bridge) = app_with_store(&mem);
+    let id = app.active;
+    type_text(&mut app, "!");
+    let cmd = drive_to_publishing(&mut app, &bridge);
+    let db_id = app.doc(id).unwrap().doc_db().unwrap().db_id;
+    let mut effects = Effects::default();
+    let _ = rune_tui::workspace::close_now(&mut app, id, &mut effects);
+    assert!(!app.documents.contains_key(&id));
+    let store = &app.db.as_ref().unwrap().store;
+    store.kill_writer_for_test().expect("enqueue the kill op");
+    for _ in 0..=4 * rune_db::QUEUE_DEPTH {
+        if matches!(
+            store.probe_blocking_for_test(rune_db::DocId(db_id)),
+            Err(rune_db::Error::WriterGone)
+        ) {
+            break;
+        }
+    }
+
+    send(&mut app, cmd.run().expect("the vfs Cmd replies"));
+
+    assert_eq!(
+        mem.read(std::path::Path::new("/root/a.md")).unwrap(),
+        b"!a content"
+    );
+    assert!(
+        rune_tui::messages::problems(&app)
+            .iter()
+            .any(|text| text.starts_with("recovery disabled")),
+        "{:?}",
+        rune_tui::messages::problems(&app)
+    );
+}

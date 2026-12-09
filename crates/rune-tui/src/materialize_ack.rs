@@ -214,10 +214,17 @@ fn record_orphan_outcome(
     resolved_path: &Path,
     outcome: MaterializeOutcome,
 ) {
-    let Some(db) = app.db.as_ref() else { return };
-    let _ = db
-        .store
-        .materialize_record(rune_db::DocId(db_id), resolved_path, seq, outcome);
+    let Ok(store) = app.store() else { return };
+    if let Err(e) = store.materialize_record(rune_db::DocId(db_id), resolved_path, seq, outcome)
+        && let Reach::Scoped(failure) = degrade_if_store_wide(app, &e)
+    {
+        messages::warn(
+            app,
+            format!(
+                "saved \u{2014} recovery could not record the save of a closed document ({failure}); the next open may see an older baseline"
+            ),
+        );
+    }
 }
 
 pub(crate) fn on_store_failure(app: &mut App, error: &str) {

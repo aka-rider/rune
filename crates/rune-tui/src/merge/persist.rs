@@ -77,11 +77,8 @@ fn enqueue(
     let Some(db_id) = app.doc_db_id(doc) else {
         return;
     };
-    let Some(db) = app.db.as_ref() else { return };
-    if db.degraded {
-        return;
-    }
-    match submit(&db.store, db_id) {
+    let Ok(store) = app.store() else { return };
+    match submit(store, db_id) {
         Ok(op_id) => {
             app.db_ops.insert(op_id, PendingOp::new(doc));
         }

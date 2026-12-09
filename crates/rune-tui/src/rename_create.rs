@@ -26,7 +26,7 @@ enum Via {
 
 fn route(app: &App, id: DocumentId) -> Option<Route> {
     let replica = &app.doc(id)?.replica;
-    Some(match (replica, app.db.is_some()) {
+    Some(match (replica, app.store().is_ok()) {
         (_, false) | (Replica::Detached(..), true) => Route::Now(Via::Plain),
         (Replica::Binding { .. }, true) => Route::AfterBind,
         (Replica::Bound(doc_db), true) => Route::Now(Via::Store {
@@ -43,7 +43,10 @@ pub(crate) fn commit_or_await(
     effects: &mut Effects,
 ) -> Commit {
     match route(app, id) {
-        None => Commit::Accepted,
+        None => {
+            messages::warn(app, "can't name \u{2014} that document is no longer open");
+            Commit::Refused
+        }
         Some(Route::Now(via)) => commit_now(app, id, to, via, effects),
         Some(Route::AfterBind) => {
             let name = crate::rename::display_name(to.as_path());
@@ -114,12 +117,12 @@ fn commit_via_store(
         let Ok(clearance) = gate::clear(app, id, SaveEntry::BindNew) else {
             return Ok(Commit::Refused);
         };
-        return crate::save::bind_new_now(app, id, to, &clearance);
+        return crate::save::bind_new_now(app, id, to, db_id, &clearance);
     };
-    let Some(db) = app.db.as_ref() else {
+    let Ok(store) = app.store() else {
         return Err(StoreFailed);
     };
-    match db.store.rename_file(rune_db::DocId(db_id), &from, &to) {
+    match store.rename_file(rune_db::DocId(db_id), &from, &to) {
         Ok(op_id) => {
             app.db_ops.insert(op_id, crate::db::PendingOp::new(id));
             Ok(committing(app, id, from, to, Ticket::Db(op_id)))

@@ -85,3 +85,12 @@ Today a human merges to `main` on the forge and `cut-release.yml` runs on GitHub
   workflows are cargo-dist generated for GitHub and stay there; only the trigger moves.
 - `nightly.sh mark` pushes a tag with the workflow token, which needs write access to the repository.
   If Forgejo's default token cannot push tags, give the workflow a repository secret with a deploy key.
+
+## Opening a file stats every open tab inside `update`
+
+`find` in `crates/rune-tui/src/workspace/open_tab.rs` decides whether a path is already open. When no tab has the
+same path, it stats the wanted path and then stats the path of every open tab to compare file identities, so it
+catches hard links. These are synchronous disk reads on the update thread, one per tab, on every open. With many
+tabs on a slow or network disk, an open freezes the UI. Fix candidate: keep the path-only check in `update`, and
+compare identities inside the async open's own result, which already reads the file, then switch to the matching
+tab when it arrives.

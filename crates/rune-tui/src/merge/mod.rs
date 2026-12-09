@@ -48,16 +48,12 @@ pub(crate) fn begin(app: &mut App, intent: MergeIntent, _effects: &mut Effects) 
         messages::warn(app, NO_DIVERGENCE_REASON);
         return;
     };
-    let Some(db) = app.db.as_ref() else {
+    let Ok(store) = app.store() else {
         messages::warn(app, NO_DIVERGENCE_REASON);
         return;
     };
-    if db.degraded {
-        messages::warn(app, NO_DIVERGENCE_REASON);
-        return;
-    }
 
-    match db.store.merge_prep(rune_db::DocId(db_id)) {
+    match store.merge_prep(rune_db::DocId(db_id)) {
         Ok(op_id) => {
             let generation = app.next_merge_gen.mint();
             app.merge = MergeState::Pending {
@@ -192,11 +188,8 @@ fn enqueue_resolve_abandon(app: &mut App, doc: crate::document::DocumentId) {
     let Some(db_id) = app.doc_db_id(doc) else {
         return;
     };
-    let Some(db) = app.db.as_ref() else { return };
-    if db.degraded {
-        return;
-    }
-    match db.store.resolve_abandon(rune_db::DocId(db_id)) {
+    let Ok(store) = app.store() else { return };
+    match store.resolve_abandon(rune_db::DocId(db_id)) {
         Ok(op_id) => {
             app.db_ops.insert(op_id, PendingOp::new(doc));
             if let Some(binding) = app.doc_file_binding_mut(doc) {

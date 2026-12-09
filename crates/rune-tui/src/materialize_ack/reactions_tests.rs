@@ -200,3 +200,21 @@ fn committed_save_warns_once_for_a_hardlinked_document_then_stops() {
         "a second save must not repeat the hardlink warning once the fact refreshed"
     );
 }
+
+#[test]
+fn a_deferred_close_of_a_document_that_is_already_gone_says_so() {
+    let vfs: Arc<dyn Vfs + Send + Sync> = Arc::new(Mem::new());
+    let mut app = App::new(Buffer::new(""), None, vfs, None);
+    let gone = app.open_document(Buffer::new("second"));
+    let mut effects = crate::runtime::Effects::default();
+    let outcome = crate::workspace::close_now(&mut app, gone, &mut effects);
+    assert!(matches!(outcome, crate::workspace::CloseOutcome::Closed));
+    app.pending_close_on_save = Some(gone);
+
+    super::resolve_continuations(&mut app, gone, None, true);
+
+    assert_eq!(
+        messages::newest_text(&app),
+        Some("close skipped \u{2014} that document is no longer open")
+    );
+}

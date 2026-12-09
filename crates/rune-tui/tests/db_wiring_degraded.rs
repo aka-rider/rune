@@ -286,3 +286,35 @@ fn save_confirm_timeout_discards_a_stale_generation_and_fires_the_current_one() 
         "the current generation must clear the confirm gate"
     );
 }
+
+#[test]
+fn a_confirmed_save_on_a_degraded_store_goes_straight_to_the_file_not_through_the_store() {
+    let mut session = Session::open("/doc.md", "hi");
+    session
+        .app_mut()
+        .db
+        .as_mut()
+        .expect("app has a store")
+        .degraded = true;
+    assert!(session.key(END).is_none());
+    assert!(session.type_("!").is_none());
+    assert!(session.key(SAVE).is_none());
+    let ops_before = session.app().db_ops.len();
+
+    assert!(session.key(SAVE).is_none());
+
+    assert_eq!(
+        session.app().db_ops.len(),
+        ops_before,
+        "a degraded store must not be asked to prepare the save"
+    );
+    assert!(session.deliver().is_none());
+    assert_eq!(
+        session
+            .app()
+            .vfs
+            .read(Path::new("/doc.md"))
+            .expect("file readable"),
+        b"hi!"
+    );
+}

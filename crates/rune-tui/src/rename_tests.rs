@@ -184,3 +184,27 @@ fn begin_refuses_a_rename_while_a_trash_is_in_flight() {
         Some("can't rename while a trash is in progress")
     );
 }
+
+#[test]
+fn naming_a_document_that_closed_meanwhile_is_refused_with_a_message() {
+    let mem = Arc::new(Mem::new());
+    mem.save_atomic(Path::new("/old.md"), b"hello")
+        .expect("seed old.md");
+    let vfs: Arc<dyn Vfs + Send + Sync> = Arc::clone(&mem) as Arc<dyn Vfs + Send + Sync>;
+    let launch = crate::resolved::ResolvedPath::resolve(vfs.as_ref(), Path::new("/old.md"))
+        .expect("the launch path resolves");
+    let mut app = App::new(Buffer::new("hello"), Some(launch), vfs, None);
+    let id = app.active;
+    let mut effects = Effects::default();
+    let outcome = crate::workspace::close_now(&mut app, id, &mut effects);
+    assert!(matches!(outcome, crate::workspace::CloseOutcome::Closed));
+    assert!(app.doc(id).is_none(), "test setup: the doc closed");
+
+    let commit = crate::rename_create::bind_new(&mut app, id, "named", &mut effects);
+
+    assert_eq!(commit, Commit::Refused);
+    assert_eq!(
+        crate::messages::newest_text(&app),
+        Some("can't name \u{2014} that document is no longer open")
+    );
+}
