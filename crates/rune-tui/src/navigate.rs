@@ -139,22 +139,78 @@ fn describe_target(target: &Target) -> String {
     }
 }
 
-// `url` is passed to `/usr/bin/open` as a separate argv element, never
+// `url` is passed to the opener as a separate argv element, never
 // interpolated into a shell string, so a crafted link can never inject a
 // command. The scheme allowlist that gates what reaches here at all lives in
 // `rune_nav::resolve`, the only producer of `Destination::Url`.
 fn open_external_cmd(url: String) -> Cmd {
-    Cmd::open_external(
-        move || match ProcessCommand::new("/usr/bin/open").arg(&url).status() {
-            Ok(status) if status.success() => None,
-            Ok(status) => Some(Msg::Posted {
-                severity: crate::messages::Severity::Warn,
-                text: format!("open exited with status {status}"),
-            }),
-            Err(e) => Some(Msg::Posted {
-                severity: crate::messages::Severity::Warn,
-                text: format!("could not open {url}: {e}"),
-            }),
-        },
-    )
+    Cmd::open_external(move || run_opener(opener(), &url))
+}
+
+#[cfg(target_os = "macos")]
+fn opener() -> &'static str {
+    "/usr/bin/open"
+}
+
+#[cfg(not(target_os = "macos"))]
+fn opener() -> &'static str {
+    "xdg-open"
+}
+
+fn run_opener(program: &str, url: &str) -> Option<Msg> {
+    let warn = |text: String| {
+        Some(Msg::Posted {
+            severity: crate::messages::Severity::Warn,
+            text,
+        })
+    };
+    match ProcessCommand::new(program).arg(url).status() {
+        Ok(status) if status.success() => None,
+        Ok(status) => warn(format!("{program} exited with status {status}")),
+        Err(e) => warn(format!("could not open {url} with {program}: {e}")),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::panic)]
+mod tests {
+    use super::*;
+    use crate::messages::Severity;
+
+    fn posted(msg: Option<Msg>) -> (Severity, String) {
+        match msg {
+            Some(Msg::Posted { severity, text }) => (severity, text),
+            other => panic!("expected a posted warning, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_opener_that_cannot_be_spawned_tells_the_user() {
+        let (severity, text) = posted(run_opener("rune-no-such-opener", "https://example.com"));
+
+        assert_eq!(severity, Severity::Warn);
+        assert!(
+            text.contains("https://example.com") && text.contains("rune-no-such-opener"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn an_opener_that_fails_tells_the_user() {
+        let (severity, text) = posted(run_opener("false", "https://example.com"));
+
+        assert_eq!(severity, Severity::Warn);
+        assert!(text.contains("exited with status"), "{text}");
+    }
+
+    #[test]
+    fn an_opener_that_succeeds_posts_nothing() {
+        assert!(run_opener("true", "https://example.com").is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_opens_links_with_xdg_open() {
+        assert_eq!(opener(), "xdg-open");
+    }
 }
