@@ -36,8 +36,7 @@ fn closing_a_document_mid_rename_still_reports_the_acks_outcome() {
     assert_eq!(super::begin(&mut app, &mut effects), Commit::Accepted);
     assert!(app.rename.in_flight(), "test setup: a rename is in flight");
 
-    let outcome = crate::workspace::close_now(&mut app, id, &mut effects);
-    assert!(matches!(outcome, crate::workspace::CloseOutcome::Closed));
+    crate::workspace::close_now(&mut app, id, &mut effects);
     assert!(app.doc(id).is_none(), "the doc really closed");
     assert!(
         app.rename.in_flight(),
@@ -196,8 +195,7 @@ fn naming_a_document_that_closed_meanwhile_is_refused_with_a_message() {
     let mut app = App::new(Buffer::new("hello"), Some(launch), vfs, None);
     let id = app.active;
     let mut effects = Effects::default();
-    let outcome = crate::workspace::close_now(&mut app, id, &mut effects);
-    assert!(matches!(outcome, crate::workspace::CloseOutcome::Closed));
+    crate::workspace::close_now(&mut app, id, &mut effects);
     assert!(app.doc(id).is_none(), "test setup: the doc closed");
 
     let commit = crate::rename_create::bind_new(&mut app, id, "named", &mut effects);

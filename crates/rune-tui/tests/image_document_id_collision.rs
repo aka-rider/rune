@@ -64,7 +64,7 @@ fn closing_one_colliding_document_never_deletes_the_others_kitty_id() {
     let img_b_before = app.doc(id_b).unwrap().image().unwrap().id;
 
     let mut effects = Effects::default();
-    let _ = workspace::close_now(&mut app, id_a, &mut effects);
+    workspace::close_now(&mut app, id_a, &mut effects);
 
     assert!(
         app.doc(id_b).is_some(),

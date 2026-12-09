@@ -103,7 +103,7 @@ fn outside_change_while_closed_is_one_undo_step_back_to_the_last_saved_text() {
     let doc_tab = h.session.app().active;
     workspace::open_path(h.session.app_mut(), Path::new("/other.md")).expect("open other");
     h.settle();
-    let _ = workspace::close_now(h.session.app_mut(), doc_tab, &mut Effects::default());
+    workspace::close_now(h.session.app_mut(), doc_tab, &mut Effects::default());
     h.mem
         .save_atomic(Path::new(DOC), b"changed outside")
         .expect("outside change");
@@ -157,7 +157,7 @@ fn typing_while_the_reopen_loads_says_earlier_history_is_unavailable() {
     let doc_tab = h.session.app().active;
     workspace::open_path(h.session.app_mut(), Path::new("/other.md")).expect("open other");
     h.settle();
-    let _ = workspace::close_now(h.session.app_mut(), doc_tab, &mut Effects::default());
+    workspace::close_now(h.session.app_mut(), doc_tab, &mut Effects::default());
 
     workspace::open_path(h.session.app_mut(), Path::new(DOC)).expect("reopen doc");
     assert!(h.session.type_("!").is_none());

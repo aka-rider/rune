@@ -125,8 +125,8 @@ fn closing_the_only_document_registers_the_replacement_untitled_too() {
         .expect("the untitled draft is open alongside the seed");
 
     let mut effects = Effects::default();
-    let _ = workspace::close_now(session.app_mut(), draft, &mut effects);
-    let _ = workspace::close_now(session.app_mut(), seed, &mut effects);
+    workspace::close_now(session.app_mut(), draft, &mut effects);
+    workspace::close_now(session.app_mut(), seed, &mut effects);
     let replacement = session.app().active;
     assert_ne!(replacement, seed);
     pending_scratch_op(session.app(), replacement);
@@ -198,7 +198,7 @@ fn closing_a_bound_draft_enqueues_forget_scratch_and_the_row_is_gone() {
     pump(session.app_mut(), &bridge, append_op);
 
     let mut effects = Effects::default();
-    let _ = workspace::close_now(session.app_mut(), draft, &mut effects);
+    workspace::close_now(session.app_mut(), draft, &mut effects);
     let forget_op = pending_scratch_op(session.app(), draft);
     pump(session.app_mut(), &bridge, forget_op);
 
@@ -241,7 +241,7 @@ fn a_failed_forget_posts_an_error_without_degrading_recovery() {
     pump(session.app_mut(), &bridge, create_op);
 
     let mut effects = Effects::default();
-    let _ = workspace::close_now(session.app_mut(), draft, &mut effects);
+    workspace::close_now(session.app_mut(), draft, &mut effects);
     let forget_op = pending_scratch_op(session.app(), draft);
 
     app::update(
@@ -270,7 +270,7 @@ fn closing_a_binding_draft_enqueues_no_forget() {
     let create_op = pending_scratch_op(session.app(), draft);
 
     let mut effects = Effects::default();
-    let _ = workspace::close_now(session.app_mut(), draft, &mut effects);
+    workspace::close_now(session.app_mut(), draft, &mut effects);
 
     let ops_of_draft: Vec<u64> = session
         .app()
@@ -293,7 +293,7 @@ fn closing_a_file_backed_document_enqueues_no_forget() {
     let _draft = workspace::new_untitled_document(session.app_mut());
 
     let mut effects = Effects::default();
-    let _ = workspace::close_now(session.app_mut(), seed, &mut effects);
+    workspace::close_now(session.app_mut(), seed, &mut effects);
 
     assert!(
         !session

@@ -150,7 +150,7 @@ fn closing_the_right_document_tears_down_the_diff_view() {
     assert!(app.diff.is_some());
 
     let mut effects = Effects::default();
-    let _ = rune_tui::workspace::close_now(&mut app, right, &mut effects);
+    rune_tui::workspace::close_now(&mut app, right, &mut effects);
 
     assert!(
         app.diff.is_none(),

@@ -201,7 +201,7 @@ fn close_mid_save_leaves_no_state() {
         };
 
         let mut effects = Effects::default();
-        let _ = rune_tui::workspace::close_now(&mut app, id, &mut effects);
+        rune_tui::workspace::close_now(&mut app, id, &mut effects);
         assert!(!app.documents.contains_key(&id), "case {phase}");
         // Every stale reply for the closed document's attempt must be a
         // silent no-op — never a panic, never a reaction.
@@ -312,7 +312,7 @@ fn a_store_that_cannot_record_a_closed_documents_save_says_so() {
     let cmd = drive_to_publishing(&mut app, &bridge);
     let db_id = app.doc(id).unwrap().doc_db().unwrap().db_id;
     let mut effects = Effects::default();
-    let _ = rune_tui::workspace::close_now(&mut app, id, &mut effects);
+    rune_tui::workspace::close_now(&mut app, id, &mut effects);
     assert!(!app.documents.contains_key(&id));
     let store = &app.db.as_ref().unwrap().store;
     store.kill_writer_for_test().expect("enqueue the kill op");

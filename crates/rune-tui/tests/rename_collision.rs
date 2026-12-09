@@ -240,7 +240,7 @@ fn closing_the_renaming_document_clears_the_machine_and_the_prompt() {
         RenameState::Collision { .. }
     ));
 
-    let _ = workspace::close_now(session.app_mut(), victim, &mut Effects::default());
+    workspace::close_now(session.app_mut(), victim, &mut Effects::default());
 
     assert_eq!(session.app().rename, RenameState::Idle);
     assert!(session.app().guard.is_none());

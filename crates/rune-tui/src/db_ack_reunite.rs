@@ -52,7 +52,7 @@ pub(super) fn reunite_external_rename(
         return Reunion::KeptBoth { prior };
     }
     app.rebind_document_path(prior, new_path.clone());
-    let _ = crate::workspace::close_now(app, id, effects);
+    crate::workspace::close_now(app, id, effects);
     crate::workspace::switch_to(app, prior);
     if !crate::db_enqueue::load_document_best_effort(app, prior, &new_path) {
         detach_file_binding(app, prior);

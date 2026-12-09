@@ -54,6 +54,20 @@ pub fn clear_guard(app: &mut App) {
     }
 }
 
+pub(crate) fn forget_document(app: &mut App, doc: DocumentId) {
+    let names_doc = matches!(
+        &app.guard,
+        Some(GuardPrompt {
+            doc: d,
+            kind: GuardKind::DirtyClose | GuardKind::DiskConflict,
+        }) if *d == doc
+    );
+    if names_doc {
+        clear_guard(app);
+        messages::info(app, "prompt dismissed \u{2014} the document closed");
+    }
+}
+
 pub(crate) fn retract_disk_conflict_on_convergence(
     app: &mut App,
     doc: DocumentId,
@@ -228,7 +242,7 @@ fn handle_dirty_close_key(app: &mut App, doc: DocumentId, key: KeyInput, effects
         }
     } else if DIRTY_CLOSE_DISCARD.answers(key) {
         clear_guard(app);
-        let _ = crate::workspace::close_now(app, doc, effects);
+        crate::workspace::close_now(app, doc, effects);
     }
 }
 

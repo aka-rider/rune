@@ -154,3 +154,36 @@ fn a_deferred_close_keeps_a_doc_edited_before_the_save_settles() {
         Some("close cancelled \u{2014} the document changed while saving")
     );
 }
+
+#[test]
+fn a_close_prompt_raised_again_while_the_confirmed_save_lands_is_dismissed_with_the_document() {
+    let mut session = Session::open("/doc.md", "hello");
+    let id = session.app().active;
+    assert!(session.type_("X").is_none());
+    assert!(session.deliver_db_all().is_none());
+    assert!(session.key(CLOSE).is_none());
+    assert!(
+        session
+            .key(KeyInput {
+                code: KeyCode::Char('s'),
+                mods: Mods::NONE,
+            })
+            .is_none()
+    );
+    assert_eq!(session.app().pending_close_on_save, Some(id));
+    assert!(session.key(CLOSE).is_none());
+    assert!(matches!(
+        session.app().guard,
+        Some(ref p) if p.doc == id && matches!(p.kind, GuardKind::DirtyClose)
+    ));
+
+    assert!(session.deliver_db_all().is_none());
+    assert!(session.deliver().is_none());
+    assert!(session.deliver_db_all().is_none());
+
+    assert!(session.app().doc(id).is_none(), "the confirmed close ran");
+    assert!(
+        session.app().guard.is_none(),
+        "a prompt naming a closed document must not outlive it"
+    );
+}

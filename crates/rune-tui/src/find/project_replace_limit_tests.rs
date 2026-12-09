@@ -34,10 +34,7 @@ fn the_tab_limit_stops_the_walk_and_a_second_press_finishes_it() {
     assert!(fx.app.find().expect("open").focused());
 
     for id in extra.iter().take(2) {
-        assert!(matches!(
-            workspace::close_now(&mut fx.app, *id, &mut fx.effects),
-            workspace::CloseOutcome::Closed
-        ));
+        workspace::close_now(&mut fx.app, *id, &mut fx.effects);
     }
     deliver_query(&mut fx.app, &mut fx.effects);
     assert_eq!(

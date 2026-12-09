@@ -111,7 +111,7 @@ impl Harness {
         let doc_tab = self.session.app().active;
         workspace::open_path(self.session.app_mut(), Path::new("/other.md")).expect("open other");
         self.settle();
-        let _ = workspace::close_now(self.session.app_mut(), doc_tab, &mut Effects::default());
+        workspace::close_now(self.session.app_mut(), doc_tab, &mut Effects::default());
         workspace::open_path(self.session.app_mut(), Path::new(DOC)).expect("reopen doc");
         self.settle();
     }

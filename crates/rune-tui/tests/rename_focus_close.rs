@@ -53,7 +53,7 @@ fn closing_a_tab_reseeds_the_title_from_the_new_active_document() {
     let second = session.app().active;
     assert_ne!(first, second, "test setup: two distinct documents");
 
-    let _ = workspace::close_now(session.app_mut(), second, &mut Effects::default());
+    workspace::close_now(session.app_mut(), second, &mut Effects::default());
 
     assert_eq!(session.app().active, first);
     assert_eq!(
@@ -89,7 +89,7 @@ fn closing_a_background_tab_while_renaming_leaves_the_typed_name_alone() {
 
     // An async close for some OTHER document lands with no blur in front of
     // it (mirrors `materialize_ack::close_if_pending`'s own shape).
-    let _ = workspace::close_now(session.app_mut(), background, &mut Effects::default());
+    workspace::close_now(session.app_mut(), background, &mut Effects::default());
 
     assert_eq!(
         session.app().focus(),
@@ -203,7 +203,7 @@ fn an_async_close_while_renaming_never_retargets_the_rename_at_the_neighbour() {
     set_name(&mut session, "zzz");
 
     // The async close lands with no blur in front of it.
-    let _ = workspace::close_now(session.app_mut(), victim, &mut Effects::default());
+    workspace::close_now(session.app_mut(), victim, &mut Effects::default());
 
     // Whatever the field still holds, releasing focus must not rename the
     // surviving neighbour to it.

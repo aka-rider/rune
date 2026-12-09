@@ -114,7 +114,7 @@ fn a_holder_that_closes_while_the_new_tab_waits_leaves_the_row_to_it() {
     begin_save(&mut app, a);
     let b = open_after_external_rename(&mut app, vfs.as_ref());
 
-    let _ = crate::workspace::close_now(&mut app, a, &mut crate::runtime::Effects::default());
+    crate::workspace::close_now(&mut app, a, &mut crate::runtime::Effects::default());
     settle(&mut app);
 
     assert_eq!(app.doc_db_id(b), file_row);

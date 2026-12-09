@@ -309,9 +309,7 @@ pub fn toggle_help(app: &mut App, effects: &mut Effects) {
 
 pub(crate) mod close;
 pub(crate) mod open_tab;
-pub use close::{
-    CloseOutcome, close_now, new_untitled_document, next_untitled_name, request_close,
-};
+pub use close::{close_now, new_untitled_document, next_untitled_name, request_close};
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

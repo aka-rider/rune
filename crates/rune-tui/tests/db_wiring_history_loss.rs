@@ -167,7 +167,7 @@ fn an_outside_change_that_drops_the_redo_tail_says_so() {
     let doc_tab = h.session.app().active;
     workspace::open_path(h.session.app_mut(), Path::new("/other.md")).expect("open other");
     h.settle();
-    let _ = workspace::close_now(h.session.app_mut(), doc_tab, &mut Effects::default());
+    workspace::close_now(h.session.app_mut(), doc_tab, &mut Effects::default());
     h.mem
         .save_atomic(Path::new(DOC), b"changed outside")
         .expect("outside change");
@@ -191,7 +191,7 @@ fn an_outside_change_with_nothing_to_redo_raises_no_redo_notice() {
     let doc_tab = h.session.app().active;
     workspace::open_path(h.session.app_mut(), Path::new("/other.md")).expect("open other");
     h.settle();
-    let _ = workspace::close_now(h.session.app_mut(), doc_tab, &mut Effects::default());
+    workspace::close_now(h.session.app_mut(), doc_tab, &mut Effects::default());
     h.mem
         .save_atomic(Path::new(DOC), b"changed outside")
         .expect("outside change");

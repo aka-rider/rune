@@ -77,7 +77,7 @@ fn undo_to_the_start_of_a_reopened_tab_recovers_the_reopened_content() {
 
     workspace::open_path(session.app_mut(), Path::new("/other.md")).expect("open other");
     assert!(session.deliver_db_all().is_none());
-    let _ = workspace::close_now(session.app_mut(), first_tab, &mut Effects::default());
+    workspace::close_now(session.app_mut(), first_tab, &mut Effects::default());
     workspace::open_path(session.app_mut(), doc_path).expect("reopen doc");
     assert!(session.deliver_db_all().is_none());
     assert_eq!(session.snapshot().content, "hello world");

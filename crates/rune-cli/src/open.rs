@@ -116,12 +116,7 @@ fn open_first_image(
         // closed here is never an image document, so `close_now`'s
         // image-delete branch is a no-op on this path either
         // way.
-        match workspace::close_now(&mut app, blank, &mut rune_tui::runtime::Effects::default()) {
-            workspace::CloseOutcome::Closed => {}
-            workspace::CloseOutcome::Unknown => {
-                eprintln!("rune: internal error: failed to close the placeholder draft");
-            }
-        }
+        workspace::close_now(&mut app, blank, &mut rune_tui::runtime::Effects::default());
     }
     (
         app,

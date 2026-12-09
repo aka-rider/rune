@@ -75,7 +75,7 @@ fn a_closed_documents_pending_load_is_retired_by_its_reply() {
     // `close_now` only reassigns `active` away from `id` when `id` is
     // currently active, which is not what this test is exercising.
     session.app_mut().active = initial_id;
-    let _ = workspace::close_now(session.app_mut(), opened_id, &mut Effects::default());
+    workspace::close_now(session.app_mut(), opened_id, &mut Effects::default());
 
     assert_eq!(
         session.app().db_ops.len(),

@@ -183,7 +183,7 @@ fn closing_a_file_whose_rename_awaits_its_load_renames_nothing() {
     let doc = session.app().active;
     commit_name(&mut session, "b");
 
-    let _ = workspace::close_now(session.app_mut(), doc, &mut Effects::default());
+    workspace::close_now(session.app_mut(), doc, &mut Effects::default());
     assert_eq!(session.app().rename, RenameState::Idle);
 
     assert!(session.deliver_db_all().is_none());

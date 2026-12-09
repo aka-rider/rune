@@ -199,7 +199,7 @@ pub(crate) fn handle_trash_done(
                         ),
                     );
                 } else {
-                    let _ = workspace::close_now(app, id, effects);
+                    workspace::close_now(app, id, effects);
                 }
             }
             if crate::explorer_preview::shown_path(app) == Some(path) {

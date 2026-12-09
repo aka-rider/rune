@@ -178,10 +178,7 @@ fn closing_a_document_frees_its_path_so_reopening_it_mints_a_fresh_document() {
     let tabs_with_it_open = app.documents.len();
 
     let mut effects = Effects::default();
-    assert!(matches!(
-        workspace::close_now(&mut app, opened, &mut effects),
-        workspace::CloseOutcome::Closed
-    ));
+    workspace::close_now(&mut app, opened, &mut effects);
 
     assert!(app.doc(opened).is_none(), "the tab is gone");
 

@@ -91,7 +91,7 @@ fn closing_one_awaited_document_mid_flight_still_lets_the_quit_resolve() {
     assert_eq!(app.quit.fan_out().map(|i| i.pending.len()), Some(2));
 
     let mut effects = Effects::default();
-    let _ = rune_tui::workspace::close_now(&mut app, id_b, &mut effects);
+    rune_tui::workspace::close_now(&mut app, id_b, &mut effects);
     assert!(
         !app.should_quit,
         "closing one awaited document must not itself complete the quit \

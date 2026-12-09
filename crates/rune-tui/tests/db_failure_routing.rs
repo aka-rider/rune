@@ -130,7 +130,7 @@ fn an_error_for_an_op_whose_document_closed_does_not_disable_recovery() {
     assert_eq!(session.app().active, draft);
     let ops = typed_ops(&mut session, draft, 2);
     let mut effects = Effects::default();
-    let _ = workspace::close_now(session.app_mut(), draft, &mut effects);
+    workspace::close_now(session.app_mut(), draft, &mut effects);
 
     fail(
         session.app_mut(),
@@ -161,7 +161,7 @@ fn closing_a_draft_while_recovery_is_disabled_says_the_draft_was_kept() {
     );
     assert!(degraded(session.app()));
 
-    let _ = workspace::close_now(session.app_mut(), draft, &mut effects);
+    workspace::close_now(session.app_mut(), draft, &mut effects);
 
     assert!(
         messages::newest_text(session.app())
@@ -178,7 +178,7 @@ fn closing_a_draft_with_no_store_says_nothing() {
     let mark = messages::posts(&app);
     let mut effects = Effects::default();
 
-    let _ = workspace::close_now(&mut app, draft, &mut effects);
+    workspace::close_now(&mut app, draft, &mut effects);
 
     assert_eq!(messages::posts(&app), mark);
 }

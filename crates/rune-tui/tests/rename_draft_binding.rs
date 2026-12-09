@@ -149,7 +149,7 @@ fn closing_a_draft_whose_name_awaits_binding_creates_nothing() {
     let target = create_target(&session);
     name_draft(&mut session, "fresh");
 
-    let _ = workspace::close_now(session.app_mut(), draft, &mut Effects::default());
+    workspace::close_now(session.app_mut(), draft, &mut Effects::default());
     assert_eq!(session.app().rename, RenameState::Idle);
 
     assert!(session.deliver_db_all().is_none());

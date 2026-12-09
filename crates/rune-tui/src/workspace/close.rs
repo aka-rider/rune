@@ -3,12 +3,6 @@ use crate::document::{Document, DocumentId};
 use crate::guard::{self, GuardKind, GuardPrompt};
 use crate::runtime::Effects;
 
-#[must_use]
-pub enum CloseOutcome {
-    Closed,
-    Unknown,
-}
-
 pub fn request_close(app: &mut App, id: DocumentId, effects: &mut Effects) {
     if app.doc(id).is_none() {
         return;
@@ -34,7 +28,7 @@ pub fn request_close(app: &mut App, id: DocumentId, effects: &mut Effects) {
         app.pending_close_on_save = Some(id);
         crate::messages::info(app, "save in progress \u{2014} closing once it completes");
     } else {
-        let _ = close_now(app, id, effects);
+        close_now(app, id, effects);
     }
 }
 
@@ -68,9 +62,11 @@ fn next_untitled_number_excluding(app: &App, exclude: Option<DocumentId>) -> usi
         + 1
 }
 
-pub fn close_now(app: &mut App, id: DocumentId, effects: &mut Effects) -> CloseOutcome {
-    if !app.documents.contains_key(&id) {
-        return CloseOutcome::Unknown;
+pub fn close_now(app: &mut App, id: DocumentId, effects: &mut Effects) {
+    let open = app.documents.contains_key(&id);
+    rune_core::assert_invariant!(open, || "close_now was handed a document that is not open");
+    if !open {
+        return;
     }
     if app.merge.doc() == Some(id) {
         crate::merge::auto_exit(app);
@@ -117,6 +113,7 @@ pub fn close_now(app: &mut App, id: DocumentId, effects: &mut Effects) -> CloseO
     }
     crate::materialize_ack::retire_quit_wait(app, id);
     crate::rename::forget_document(app, id);
+    guard::forget_document(app, id);
 
     if app
         .find()
@@ -137,7 +134,6 @@ pub fn close_now(app: &mut App, id: DocumentId, effects: &mut Effects) -> CloseO
         .iter()
         .position(|&t| t == app.active)
         .unwrap_or(0);
-    CloseOutcome::Closed
 }
 
 pub(crate) fn neighbor_of(app: &App, id: DocumentId) -> Option<DocumentId> {
@@ -180,7 +176,7 @@ mod tests {
         let expected_id = app.doc(image_id).unwrap().image().unwrap().id;
 
         let mut effects = Effects::default();
-        let _ = close_now(&mut app, image_id, &mut effects);
+        close_now(&mut app, image_id, &mut effects);
 
         assert_eq!(effects.raw_bytes().len(), 1);
         assert_eq!(
@@ -201,7 +197,7 @@ mod tests {
             crate::workspace::open_path(&mut app, Path::new("/vault/x.png")).expect("open");
 
         let mut effects = Effects::default();
-        let _ = close_now(&mut app, image_id, &mut effects);
+        close_now(&mut app, image_id, &mut effects);
 
         assert!(effects.raw_bytes().is_empty());
     }
@@ -215,7 +211,7 @@ mod tests {
         let extra = app.open_document(Buffer::new("second"));
 
         let mut effects = Effects::default();
-        let _ = close_now(&mut app, extra, &mut effects);
+        close_now(&mut app, extra, &mut effects);
 
         assert!(effects.raw_bytes().is_empty());
     }
@@ -229,9 +225,8 @@ mod tests {
         app.doc_mut(only).unwrap().display_name = Some("Untitled 1".to_string());
 
         let mut effects = Effects::default();
-        let outcome = close_now(&mut app, only, &mut effects);
+        close_now(&mut app, only, &mut effects);
 
-        assert!(matches!(outcome, CloseOutcome::Closed));
         assert_eq!(app.documents.len(), 1);
         assert!(!app.documents.contains_key(&only));
         assert_eq!(app.active_doc().display_name.as_deref(), Some("Untitled 1"));
