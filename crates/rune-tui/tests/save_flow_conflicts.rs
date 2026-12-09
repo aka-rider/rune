@@ -11,21 +11,19 @@ use std::sync::Arc;
 
 use rune_core::buffer::Buffer;
 use rune_core::undo::EditKind;
-use rune_tui::app::App;
+use rune_tui::app::{App, update};
 use rune_tui::commands::edit;
+use rune_tui::keymap::{KeyCode, KeyInput, Mods};
+use rune_tui::runtime::{Effects, Msg};
 use rune_vfs::{DirEntry, Mem, Stat, Vfs, VfsTestExt};
 use save_flow_common::{press_save, settle_cmds};
 
-/// The direct-vfs fallback (no store binding) has no CAS baseline of its
-/// own, so `rune_vfs::put`'s `Force { expect: None }` conservatively flags
-/// whatever content it displaces as `Raced` — here, simply this document's
-/// own prior on-disk bytes, the ordinary shape of ANY edit-then-save. With
-/// no recovery store to hand those displaced bytes to, the fallback must
-/// preserve them itself (a durable sibling file next to `path`) and tell
-/// the user, rather than the old behavior of silently discarding them once
-/// the save collapsed `Committed`/`Raced` into the same bare success.
+/// A direct-vfs save the user forces over a file that changed on disk
+/// displaces bytes the document never held. With no recovery store to hand
+/// them to, the fallback preserves them itself (a durable sibling file next
+/// to `path`) and tells the user.
 #[test]
-fn a_direct_save_that_displaces_existing_disk_content_preserves_it_and_warns() {
+fn a_forced_direct_save_that_displaces_changed_disk_content_preserves_it_and_warns() {
     let vfs = Arc::new(Mem::new());
     let path = PathBuf::from("/doc.md");
     vfs.save_atomic(&path, b"already on disk")
@@ -45,9 +43,10 @@ fn a_direct_save_that_displaces_existing_disk_content_preserves_it_and_warns() {
     let id = app.active;
     edit::insert_text(&mut app, id, "!", EditKind::Insert);
     assert!(app.is_dirty(), "the fixture must actually be dirty");
+    vfs.save_atomic(&path, b"changed elsewhere")
+        .expect("external edit");
 
-    let effects = press_save(&mut app);
-    settle_cmds(&mut app, effects);
+    force_the_save(&mut app);
 
     assert!(!app.is_dirty(), "the save must still succeed");
     assert_eq!(vfs.read(&path).unwrap(), b"!already on disk");
@@ -73,9 +72,28 @@ fn a_direct_save_that_displaces_existing_disk_content_preserves_it_and_warns() {
     );
     assert_eq!(
         vfs.read(&siblings[0]).unwrap(),
-        b"already on disk",
+        b"changed elsewhere",
         "the sibling must hold exactly what the save displaced"
     );
+}
+
+fn force_the_save(app: &mut App) {
+    let effects = press_save(app);
+    settle_cmds(app, effects);
+    assert!(
+        rune_tui::messages::log_text(app).contains("changed on disk"),
+        "the plain save must refuse the externally changed file"
+    );
+    let mut effects = Effects::default();
+    update(
+        app,
+        Msg::Key(KeyInput {
+            code: KeyCode::Char('s'),
+            mods: Mods::NONE,
+        }),
+        &mut effects,
+    );
+    settle_cmds(app, effects);
 }
 
 /// A `Vfs` that fails `write_durable` for any path naming a conflict
@@ -133,7 +151,7 @@ impl Vfs for FailConflictSiblingWritesVfs {
 /// own edit is safe on disk) while clearly warning that the displaced
 /// content could NOT be preserved — never silently losing that fact.
 #[test]
-fn a_direct_save_whose_conflict_sibling_write_fails_still_saves_but_warns() {
+fn a_forced_direct_save_whose_conflict_sibling_write_fails_still_saves_but_warns() {
     let vfs = Arc::new(FailConflictSiblingWritesVfs { inner: Mem::new() });
     let path = PathBuf::from("/doc.md");
     vfs.save_atomic(&path, b"already on disk")
@@ -152,9 +170,10 @@ fn a_direct_save_whose_conflict_sibling_write_fails_still_saves_but_warns() {
     );
     let id = app.active;
     edit::insert_text(&mut app, id, "!", EditKind::Insert);
+    vfs.save_atomic(&path, b"changed elsewhere")
+        .expect("external edit");
 
-    let effects = press_save(&mut app);
-    settle_cmds(&mut app, effects);
+    force_the_save(&mut app);
 
     assert!(
         !app.is_dirty(),

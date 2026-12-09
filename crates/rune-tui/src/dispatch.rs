@@ -117,6 +117,11 @@ pub(crate) fn update_inner(app: &mut App, msg: Msg, effects: &mut Effects) {
             preview_generation,
             effects,
         ),
+        Msg::DiskTextRead {
+            doc,
+            version,
+            result,
+        } => crate::merge::handle_disk_text_read(app, doc, version, result),
         Msg::Highlighted {
             doc,
             version,

@@ -93,7 +93,11 @@ pub(crate) fn guard_spans(app: &App, prompt: &GuardPrompt) -> Vec<Span<'static>>
                 format!("{name} changed on disk \u{2014} "),
                 app.theme.chrome.footer_hint,
             ));
-            guard::DISK_CONFLICT_OPTIONS
+            if crate::merge::recovery_for(app, prompt.doc).is_some() {
+                guard::DISK_CONFLICT_OPTIONS
+            } else {
+                guard::DISK_CONFLICT_STORELESS_OPTIONS
+            }
         }
         GuardKind::Trash { path, subject } => {
             let name = crate::trash::display_name(path);

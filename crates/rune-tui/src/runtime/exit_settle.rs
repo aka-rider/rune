@@ -303,6 +303,7 @@ fn react(app: &mut App, msg: Msg, tx: &LoopTx, publishers: &PublishThreads) -> W
         | Msg::SnapshotDue { .. }
         | Msg::DirLoaded { .. }
         | Msg::FileOpened { .. }
+        | Msg::DiskTextRead { .. }
         | Msg::Highlighted { .. }
         | Msg::BootstrapViewReady { .. }
         | Msg::ImageDecoded { .. }

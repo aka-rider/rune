@@ -79,7 +79,18 @@ pub(crate) fn trigger_save(
     let has_binding = app.db.is_some() && doc.is_store_bound();
     if !has_binding {
         let content: Arc<str> = Arc::from(doc.buffer().content());
-        materialize::save_directly(app, id, path, version, content, &clearance, effects);
+        materialize::save_directly(
+            app,
+            id,
+            materialize::Capture {
+                path,
+                version,
+                content,
+                mode,
+            },
+            &clearance,
+            effects,
+        );
         return SaveStart::InFlight;
     }
 
@@ -126,49 +137,106 @@ fn reading_refusal(app: &App, id: DocumentId) -> Option<String> {
     }
 }
 
-fn save_cmd(
+struct DirectSave {
     id: DocumentId,
     ticket: crate::document::SaveTicket,
-    vfs: std::sync::Arc<dyn Vfs + Send + Sync>,
-    path: std::path::PathBuf,
+    vfs: Arc<dyn Vfs + Send + Sync>,
+    path: PathBuf,
     bytes: Vec<u8>,
     version: u64,
-) -> Cmd {
-    Cmd::save(move || {
-        let (result, durable, stray_temp, race) = match rune_vfs::put(
-            vfs.as_ref(),
-            &path,
-            &bytes,
-            PutCondition::Force { expect: None },
-        ) {
-            Ok(PutOutcome::Committed {
+    on_disk: Arc<str>,
+    mode: SaveMode,
+}
+
+enum Published {
+    Committed {
+        durable: bool,
+        stray_temp: Option<PathBuf>,
+    },
+    Raced {
+        durable: bool,
+        stray_temp: Option<PathBuf>,
+        displaced: rune_vfs::Sighting,
+    },
+    Conflict {
+        stray_temp: Option<PathBuf>,
+    },
+}
+
+impl Published {
+    fn of(outcome: PutOutcome) -> std::io::Result<Published> {
+        match outcome {
+            PutOutcome::Committed {
                 durable,
                 stray_temp,
                 ..
-            }) => (Ok(()), durable, stray_temp, None),
-            Ok(PutOutcome::Raced {
+            } => Ok(Published::Committed {
+                durable,
+                stray_temp,
+            }),
+            PutOutcome::Raced {
                 durable,
                 stray_temp,
                 displaced,
                 ..
+            } => Ok(Published::Raced {
+                durable,
+                stray_temp,
+                displaced,
+            }),
+            PutOutcome::Conflict { stray_temp, .. } => Ok(Published::Conflict { stray_temp }),
+            PutOutcome::Missing => Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "the file disappeared while saving",
+            )),
+        }
+    }
+}
+
+impl DirectSave {
+    fn publish(&self) -> std::io::Result<Published> {
+        let baseline = rune_vfs::etag_of(rune_core::codec::encode(&self.on_disk).as_ref());
+        let condition = match self.mode {
+            SaveMode::Normal => PutCondition::IfMatch(baseline),
+            SaveMode::Force => PutCondition::Force {
+                expect: Some(baseline),
+            },
+        };
+        let vfs = self.vfs.as_ref();
+        let outcome = match rune_vfs::put(vfs, &self.path, &self.bytes, condition)? {
+            PutOutcome::Missing => {
+                rune_vfs::put(vfs, &self.path, &self.bytes, PutCondition::IfAbsent)?
+            }
+            outcome => outcome,
+        };
+        Published::of(outcome)
+    }
+}
+
+fn save_cmd(save: DirectSave) -> Cmd {
+    Cmd::save(move || {
+        let (result, durable, stray_temp, race) = match save.publish() {
+            Ok(Published::Committed {
+                durable,
+                stray_temp,
+            }) => (Ok(()), durable, stray_temp, None),
+            Ok(Published::Raced {
+                durable,
+                stray_temp,
+                displaced,
             }) => {
-                let race = preserve_displaced(vfs.as_ref(), &path, &displaced.bytes);
+                let race = preserve_displaced(save.vfs.as_ref(), &save.path, &displaced.bytes);
                 (Ok(()), durable, stray_temp, Some(race))
             }
-            Ok(_) => (
-                Err(CmdError::Refused(
-                    "save failed: unconditional publish refused".to_string(),
-                )),
-                true,
-                None,
-                None,
-            ),
+            Ok(Published::Conflict { stray_temp }) => {
+                (Err(CmdError::DiskChanged), true, stray_temp, None)
+            }
             Err(e) => (Err(CmdError::Io(e)), true, None, None),
         };
         Some(Msg::SaveDone {
-            id,
-            ticket,
-            version,
+            id: save.id,
+            ticket: save.ticket,
+            version: save.version,
             result,
             detail: crate::runtime::SaveOutcomeDetail {
                 durable,
@@ -179,11 +247,9 @@ fn save_cmd(
     })
 }
 
-// A `Force { expect: None }` publish carries no informed baseline, so
-// `rune_vfs::put` conservatively flags any pre-existing, differing content
-// it displaced as `Raced` rather than silently discarding it. This
-// direct-vfs fallback has no recovery store to hand those bytes to, so it
-// durably preserves them itself in a fresh, never-clobbered sibling file
+// A forced publish flags content that differs from the document's last known
+// disk text as `Raced`. This direct-vfs fallback has no recovery store to
+// hand those displaced bytes to, so it durably preserves them itself in a fresh, never-clobbered sibling file
 // next to `path`. A failure to write that sibling is reported too, never
 // swallowed — the primary save already succeeded either way.
 fn preserve_displaced(vfs: &dyn Vfs, path: &Path, displaced: &[u8]) -> SaveRace {
@@ -212,3 +278,7 @@ fn conflict_sibling_path(path: &Path) -> PathBuf {
 #[cfg(test)]
 #[path = "save/gate_tests.rs"]
 mod gate_tests;
+
+#[cfg(test)]
+#[path = "save/direct_tests.rs"]
+mod direct_tests;

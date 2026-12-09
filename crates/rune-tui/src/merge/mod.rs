@@ -4,16 +4,20 @@ mod persist;
 pub(crate) mod ranges;
 pub mod session;
 pub mod state;
+mod storeless;
 pub(crate) mod verbs;
 
 pub(crate) use landing::{ThreeWay, handle_merge_prep_ack, open_three_way};
 pub(crate) use persist::resume_from_store;
 pub use session::{Block, BlockOrigin, Conflict, ConflictBlock, MergeSession, Resolution};
 pub use state::{MergeIntent, MergeState};
+pub(crate) use storeless::{discard_without_store, handle_disk_text_read};
 
 pub(crate) const NO_DIVERGENCE_REASON: &str = "no divergence to merge";
+pub(crate) const NEEDS_STORE_REASON: &str =
+    "merge needs the recovery store, which is not running for this document";
 
-use rune_db::SyncKind;
+use rune_db::{Store, SyncKind};
 
 use crate::app::App;
 use crate::db::PendingOp;
@@ -24,6 +28,10 @@ use crate::runtime::Effects;
 
 pub(crate) fn is_divergent(doc: &Document) -> bool {
     doc.last_sync.is_some_and(SyncKind::is_disk_divergent)
+}
+
+pub(crate) fn recovery_for(app: &App, id: crate::document::DocumentId) -> Option<(i64, &Store)> {
+    Some((app.doc_db_id(id)?, app.store().ok()?))
 }
 
 pub(crate) fn begin(app: &mut App, intent: MergeIntent, _effects: &mut Effects) {
@@ -44,12 +52,8 @@ pub(crate) fn begin(app: &mut App, intent: MergeIntent, _effects: &mut Effects) 
         messages::warn(app, NO_DIVERGENCE_REASON);
         return;
     }
-    let Some(db_id) = doc.doc_db().map(|d| d.db_id) else {
-        messages::warn(app, NO_DIVERGENCE_REASON);
-        return;
-    };
-    let Ok(store) = app.store() else {
-        messages::warn(app, NO_DIVERGENCE_REASON);
+    let Some((db_id, store)) = recovery_for(app, id) else {
+        messages::warn(app, NEEDS_STORE_REASON);
         return;
     };
 

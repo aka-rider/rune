@@ -305,7 +305,12 @@ pub(super) fn adopt_disk_text(app: &mut App, doc: DocumentId, theirs_text: &str)
     }
 }
 
-fn install_whole_range(app: &mut App, doc: DocumentId, text: &str, cursor_at: usize) -> bool {
+pub(super) fn install_whole_range(
+    app: &mut App,
+    doc: DocumentId,
+    text: &str,
+    cursor_at: usize,
+) -> bool {
     let Some(document) = app.doc(doc) else {
         return false;
     };

@@ -47,7 +47,18 @@ pub(super) fn materialize_now(
     };
     crate::db_enqueue::catch_up(app, id);
     let Ok(store) = app.store() else {
-        save_directly(app, id, path, version, content, clearance, effects);
+        save_directly(
+            app,
+            id,
+            Capture {
+                path,
+                version,
+                content,
+                mode,
+            },
+            clearance,
+            effects,
+        );
         return SaveStart::InFlight;
     };
     let result = store.materialize_prepare(rune_db::DocId(db_id), target, pending_rebaseline_hash);
@@ -74,7 +85,18 @@ pub(super) fn materialize_now(
         }
         Err(e) => match degrade_if_store_wide(app, &e) {
             Reach::StoreWide => {
-                save_directly(app, id, path, version, content, clearance, effects);
+                save_directly(
+                    app,
+                    id,
+                    Capture {
+                        path,
+                        version,
+                        content,
+                        mode,
+                    },
+                    clearance,
+                    effects,
+                );
                 SaveStart::InFlight
             }
             Reach::Scoped(failure) => {
@@ -97,22 +119,41 @@ fn refuse_inconsistent(app: &mut App, id: DocumentId, why: &str) -> SaveStart {
     SaveStart::Refused
 }
 
+pub(super) struct Capture {
+    pub(super) path: PathBuf,
+    pub(super) version: u64,
+    pub(super) content: Arc<str>,
+    pub(super) mode: SaveMode,
+}
+
 pub(super) fn save_directly(
     app: &mut App,
     id: DocumentId,
-    path: PathBuf,
-    version: u64,
-    content: Arc<str>,
+    capture: Capture,
     _clearance: &SaveClearance,
     effects: &mut Effects,
 ) {
+    let Capture {
+        path,
+        version,
+        content,
+        mode,
+    } = capture;
     let bytes = rune_core::codec::encode(&content).into_owned();
     let Some(doc) = app.doc_mut(id) else { return };
+    let on_disk = Arc::clone(&doc.saved_content);
     let ticket = doc.begin_save(version, content);
     let vfs = Arc::clone(&app.vfs);
-    effects
-        .cmds
-        .push(super::save_cmd(id, ticket, vfs, path, bytes, version));
+    effects.cmds.push(super::save_cmd(super::DirectSave {
+        id,
+        ticket,
+        vfs,
+        path,
+        bytes,
+        version,
+        on_disk,
+        mode,
+    }));
 }
 
 pub(crate) fn bind_new_now(

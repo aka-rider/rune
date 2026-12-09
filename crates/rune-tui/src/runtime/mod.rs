@@ -23,6 +23,7 @@ pub enum CmdError {
     Db(rune_db::Error),
     Image(rune_image::ImageError),
     Refused(String),
+    DiskChanged,
 }
 
 impl std::fmt::Display for CmdError {
@@ -33,6 +34,7 @@ impl std::fmt::Display for CmdError {
             CmdError::Db(e) => write!(f, "{e}"),
             CmdError::Image(e) => write!(f, "{e}"),
             CmdError::Refused(msg) => write!(f, "{msg}"),
+            CmdError::DiskChanged => f.write_str(crate::materialize_ack::SAVE_REFUSED_DISK_CHANGED),
         }
     }
 }
@@ -44,7 +46,7 @@ impl std::error::Error for CmdError {
             CmdError::Get(e) => Some(e),
             CmdError::Db(e) => Some(e),
             CmdError::Image(e) => Some(e),
-            CmdError::Refused(_) => None,
+            CmdError::Refused(_) | CmdError::DiskChanged => None,
         }
     }
 }
@@ -140,6 +142,11 @@ pub enum Msg {
         result: Result<Vec<u8>, CmdError>,
         anchor: Option<rune_nav::Anchor>,
         preview_generation: Option<crate::generation::PreviewGen>,
+    },
+    DiskTextRead {
+        doc: DocumentId,
+        version: u64,
+        result: Result<Vec<u8>, CmdError>,
     },
     Highlighted {
         doc: crate::document::DocumentId,

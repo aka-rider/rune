@@ -186,6 +186,13 @@ pub(crate) fn handle_save_done(
                 None => {}
             }
         }
+        Err(CmdError::DiskChanged) => {
+            if let Some(doc) = app.doc_mut(id) {
+                doc.abandon_save();
+            }
+            messages::error(app, super::SAVE_REFUSED_DISK_CHANGED);
+            super::raise_disk_conflict(app, id, rune_db::SyncKind::Diverged, effects);
+        }
         Err(e) => {
             if let Some(doc) = app.doc_mut(id) {
                 doc.abandon_save();

@@ -169,6 +169,8 @@ pub const DISK_CONFLICT_OPTIONS: &[GuardOption] = &[
     DISK_CONFLICT_DISCARD,
     DISK_CONFLICT_MERGE,
 ];
+pub const DISK_CONFLICT_STORELESS_OPTIONS: &[GuardOption] =
+    &[DISK_CONFLICT_SAVE, DISK_CONFLICT_DISCARD];
 
 pub const TRASH_YES: GuardOption = GuardOption {
     key: GuardKey::Char('y'),
@@ -299,6 +301,10 @@ fn handle_disk_conflict_key(app: &mut App, doc: DocumentId, key: KeyInput, effec
             clear_guard(app);
         }
     } else if DISK_CONFLICT_DISCARD.answers(key) {
+        if crate::merge::recovery_for(app, doc).is_none() {
+            crate::merge::discard_without_store(app, doc, effects);
+            return;
+        }
         if app.active != doc {
             workspace::switch_to(app, doc);
         }
