@@ -244,12 +244,7 @@ pub(crate) fn create_scratch_for_edit(app: &mut App, id: DocumentId, step: Step)
     }
 }
 
-fn enqueue_scratch(
-    app: &mut App,
-    id: DocumentId,
-    start: WindowStart,
-    first_step: Option<Step>,
-) {
+fn enqueue_scratch(app: &mut App, id: DocumentId, start: WindowStart, first_step: Option<Step>) {
     let intended = app
         .doc(id)
         .and_then(|doc| doc.path())
