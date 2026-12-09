@@ -162,13 +162,13 @@ mod tests {
     use std::time::SystemTime;
 
     use rune_core::buffer::AppliedEdit;
+    use rune_core::undo::Step;
 
     use super::*;
     use crate::adopt;
     use crate::confirmation::Confirmation;
     use crate::obs_origin::ObsOrigin;
     use crate::test_support::{always_dead, open};
-    use rune_core::undo::Step;
 
     /// Dead-session inheritance must carry the dead session's OWN baseline
     /// (`H0`) forward, not bail, when disk has moved on since it (`H1`) —

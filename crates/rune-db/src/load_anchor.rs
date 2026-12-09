@@ -28,6 +28,7 @@ use rusqlite::{Connection, Transaction};
 use rune_core::buffer::AppliedEdit;
 use rune_core::codec;
 use rune_core::cursor::Cursor;
+use rune_core::undo::Step;
 
 use crate::Error;
 use crate::adopt;
@@ -38,7 +39,6 @@ use crate::obs_origin::ObsOrigin;
 use crate::observation::{self, StatFacts};
 use crate::retry;
 use crate::snapshot::Recovered;
-use rune_core::undo::Step;
 
 /// The load-time facts every anchor/bridge step below needs, bundled so
 /// `anchor_first_load`/`anchor_diverged` stay under clippy's

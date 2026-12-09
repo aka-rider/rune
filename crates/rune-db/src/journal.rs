@@ -37,7 +37,7 @@ pub use crate::journal_append::append_edit;
 /// commit to once the buffer reapply succeeds.
 #[cfg(feature = "test-support")]
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Step {
+pub struct PeekedStep {
     pub edits: Vec<AppliedEdit>,
     pub cursors: Vec<Cursor>,
     pub new_pos: Seq,
@@ -68,7 +68,7 @@ pub fn undo_peek(
     tx: &Transaction<'_>,
     session_id: SessionId,
     doc_id: DocId,
-) -> Result<Option<Step>, Error> {
+) -> Result<Option<PeekedStep>, Error> {
     let position = current_seq(tx, session_id, doc_id)?;
 
     let row: Option<(i64, String, String, Option<String>)> = tx
@@ -85,7 +85,7 @@ pub fn undo_peek(
 
     let edits = edits_from_json(&edits_json)?;
     let cursors = cursors_from_json(&cursors_json)?;
-    Ok(Some(Step {
+    Ok(Some(PeekedStep {
         edits,
         cursors,
         new_pos: Seq(seq - 1),
@@ -102,7 +102,7 @@ pub fn redo_peek(
     tx: &Transaction<'_>,
     session_id: SessionId,
     doc_id: DocId,
-) -> Result<Option<Step>, Error> {
+) -> Result<Option<PeekedStep>, Error> {
     let position = current_seq(tx, session_id, doc_id)?;
 
     let row: Option<(i64, String, String, Option<String>)> = tx
@@ -119,7 +119,7 @@ pub fn redo_peek(
 
     let edits = edits_from_json(&edits_json)?;
     let cursors = cursors_from_json(&cursors_json)?;
-    Ok(Some(Step {
+    Ok(Some(PeekedStep {
         edits,
         cursors,
         new_pos: Seq(seq),
