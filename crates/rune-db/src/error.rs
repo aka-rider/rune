@@ -129,6 +129,12 @@ pub enum Error {
     /// `hash` key — blob rot / bit-flip detection. Surfaced, never
     /// silently returned as if it were the original content.
     BlobHashMismatch { hash: String, got: String },
+    /// `get_blob` could not decompress a row at all — the same blob rot as
+    /// [`Error::BlobHashMismatch`], caught one step earlier.
+    BlobUndecodable {
+        hash: String,
+        source: std::io::Error,
+    },
     /// A replay (`snapshot::recover_document`) attempted to apply an
     /// `AppliedEdit` batch that does not fit the buffer it was replayed
     /// against — an out-of-range or malformed journal row.
@@ -163,6 +169,10 @@ impl fmt::Display for Error {
                 f,
                 "get blob {hash}: content hash mismatch (corrupt blob): got {got}"
             ),
+            Error::BlobUndecodable { hash, source } => write!(
+                f,
+                "get blob {hash}: content cannot be decompressed (corrupt blob): {source}"
+            ),
             Error::ReplayFailed(failure) => write!(f, "replay failed: {failure}"),
             Error::NotFound(msg) => write!(f, "not found: {msg}"),
             Error::Invalid(msg) => write!(f, "{msg}"),
@@ -176,6 +186,7 @@ impl Error {
             self,
             Error::CorruptPayload(_)
                 | Error::BlobHashMismatch { .. }
+                | Error::BlobUndecodable { .. }
                 | Error::NotFound(_)
                 | Error::ReplayFailed(_)
         )
@@ -187,6 +198,7 @@ impl std::error::Error for Error {
         match self {
             Error::Sqlite(e) => Some(e),
             Error::Io(e) => Some(e),
+            Error::BlobUndecodable { source, .. } => Some(source),
             Error::SessionEstablish(SessionEstablishReason::Sqlite(e)) => Some(e),
             Error::CorruptPayload(CorruptPayloadReason::Json(e)) => Some(e),
             Error::ReplayFailed(failure) => Some(&failure.source),

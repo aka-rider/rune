@@ -123,6 +123,12 @@ fn report_losses(app: &mut App, id: DocumentId, losses: &[HistoryLoss]) {
                 app,
                 "the file changed on disk \u{2014} earlier redo steps no longer apply",
             ),
+            HistoryLoss::MergeNotResumed => messages::history_loss(
+                app,
+                messages::Severity::Warn,
+                id,
+                "the interrupted merge could not be resumed \u{2014} your text is recovered",
+            ),
         }
     }
 }

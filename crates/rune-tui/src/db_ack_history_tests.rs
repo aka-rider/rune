@@ -172,7 +172,7 @@ fn a_second_tab_on_a_row_already_bound_elsewhere_is_not_seeded_with_its_lineage(
 fn every_kind_of_history_loss_is_reported_to_the_user_at_its_severity() {
     use crate::messages::Severity::{Info, Warn};
     use rune_db::HistoryLoss::{
-        PositionRepaired, RedoTailDropped, Truncated, Unreadable, Unreplayable,
+        MergeNotResumed, PositionRepaired, RedoTailDropped, Truncated, Unreadable, Unreplayable,
     };
     for (loss, expected, severity) in [
         (Unreplayable, "could not be replayed", Warn),
@@ -183,6 +183,11 @@ fn every_kind_of_history_loss_is_reported_to_the_user_at_its_severity() {
             Warn,
         ),
         (RedoTailDropped, "earlier redo steps no longer apply", Info),
+        (
+            MergeNotResumed,
+            "interrupted merge could not be resumed",
+            Warn,
+        ),
         (
             Truncated,
             "only the latest steps around your position",

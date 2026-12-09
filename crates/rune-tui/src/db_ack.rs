@@ -115,6 +115,19 @@ pub fn adopt_load(
                 "recovered unsaved changes — the file on disk has changed since \u{21c4} [^M]erge to reconcile",
             );
         }
+        Some(
+            crate::document::Hydration::Adopted | crate::document::Hydration::AdoptedMuchShorter,
+        ) if load_result.sync.kind == rune_db::SyncKind::DiskAhead
+            && load_result.resumable_merge.is_none() =>
+        {
+            let merge = crate::global::label_for(crate::global::GlobalCommand::Merge);
+            messages::warn(
+                app,
+                format!(
+                    "the file changed on disk \u{2014} your version is kept; \u{21c4} {merge} to reconcile"
+                ),
+            );
+        }
         Some(crate::document::Hydration::AdoptedMuchShorter) => {
             messages::warn(
                 app,

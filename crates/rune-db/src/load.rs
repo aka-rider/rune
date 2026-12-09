@@ -27,6 +27,7 @@ use crate::history::{HistoryLoss, Lineage, read_lineage};
 use crate::ids::{DocId, ObsId, SessionId};
 use crate::inherit::find_inheritable_draft;
 use crate::load_anchor::{LoadContext, anchor_first_load, reanchor_clean_reload_tx};
+use crate::merge_state::Resumption;
 use crate::obs_origin::ObsOrigin;
 use crate::observation;
 use crate::retry;
@@ -285,20 +286,26 @@ pub fn load_from_read(
     let (history, lineage_loss) = retry::with_retry(conn, |tx| {
         read_lineage(tx, session_id, doc_id, &recovered.content, now)
     })?;
+    let recovered_hash = observation::hash_bytes(&codec::encode(&recovered.content));
+    let resumption = retry::with_retry(conn, |tx| {
+        crate::merge_state::resume_candidate(tx, liveness_check, doc_id, &recovered_hash)
+    })?;
+    let (resumable_merge, merge_loss) = match resumption {
+        Resumption::Nothing => (None, None),
+        Resumption::Resumable(merge) => (Some(merge), None),
+        Resumption::Unreadable => (None, Some(HistoryLoss::MergeNotResumed)),
+    };
+
     let history_losses: Vec<HistoryLoss> = [
         adoption_loss,
         lineage_loss,
         position_repaired.then_some(HistoryLoss::PositionRepaired),
         redo_tail_dropped.then_some(HistoryLoss::RedoTailDropped),
+        merge_loss,
     ]
     .into_iter()
     .flatten()
     .collect();
-
-    let recovered_hash = observation::hash_bytes(&codec::encode(&recovered.content));
-    let resumable_merge = retry::with_retry(conn, |tx| {
-        crate::merge_state::resume_candidate(tx, liveness_check, doc_id, &recovered_hash)
-    })?;
 
     let sync_state = retry::with_retry(conn, |tx| crate::sync::sync(tx, session_id, doc_id))?;
     let saved_obs = retry::with_retry(conn, |tx| {
@@ -325,6 +332,10 @@ pub fn load_from_read(
 #[cfg(test)]
 #[path = "load_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "load_merge_tests.rs"]
+mod merge_tests;
 
 #[cfg(test)]
 #[path = "load_reopen_tests.rs"]

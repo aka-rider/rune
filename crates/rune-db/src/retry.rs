@@ -135,6 +135,7 @@ fn sqlite_source(err: &Error) -> Option<&rusqlite::Error> {
         | Error::WalModeUnavailable(_)
         | Error::CorruptPayload(_)
         | Error::BlobHashMismatch { .. }
+        | Error::BlobUndecodable { .. }
         | Error::ReplayFailed(_)
         | Error::NotFound(_)
         | Error::Invalid(_) => None,

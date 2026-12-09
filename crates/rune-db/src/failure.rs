@@ -62,7 +62,9 @@ fn kind_of(error: &Error) -> FailureKind {
         Error::NotFound(_) => FailureKind::RowGone,
         Error::Invalid(_) => FailureKind::Rejected,
         Error::WriterGone => FailureKind::WriterGone,
-        Error::CorruptPayload(_) | Error::BlobHashMismatch { .. } => FailureKind::Damaged,
+        Error::CorruptPayload(_)
+        | Error::BlobHashMismatch { .. }
+        | Error::BlobUndecodable { .. } => FailureKind::Damaged,
         Error::ReplayFailed(_) => FailureKind::DocumentDamaged,
         Error::Io(_)
         | Error::ReaderGone

@@ -34,6 +34,7 @@ pub enum HistoryLoss {
     PositionRepaired,
     RedoTailDropped,
     Truncated,
+    MergeNotResumed,
 }
 
 impl Lineage {

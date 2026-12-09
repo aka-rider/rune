@@ -48,6 +48,13 @@ pub struct ResumableMerge {
     pub theirs_text: String,
 }
 
+#[derive(Debug, PartialEq)]
+pub(crate) enum Resumption {
+    Nothing,
+    Resumable(ResumableMerge),
+    Unreadable,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct MergeOpenArgs<'a> {
     pub doc_id: DocId,
@@ -141,7 +148,7 @@ pub(crate) fn resume_candidate(
     liveness_check: &dyn Fn(i64, &str) -> bool,
     doc_id: DocId,
     recovered_hash: &str,
-) -> Result<Option<ResumableMerge>, Error> {
+) -> Result<Resumption, Error> {
     for (row_id, session_id) in active_rows_newest_first(tx, doc_id)? {
         if is_session_alive(tx, liveness_check, session_id)? {
             continue;
@@ -153,17 +160,23 @@ pub(crate) fn resume_candidate(
         )?;
         if marker_hash == recovered_hash {
             let theirs = crate::observation::get_observation(tx, theirs_obs)?;
-            let theirs_text = codec::decode(crate::blob::get_blob(tx, theirs.blob_hash.as_str())?);
-            return Ok(Some(ResumableMerge {
-                blocks_json,
-                theirs_obs,
-                theirs_text,
-            }));
+            return match crate::blob::get_blob(tx, theirs.blob_hash.as_str()) {
+                Ok(bytes) => Ok(Resumption::Resumable(ResumableMerge {
+                    blocks_json,
+                    theirs_obs,
+                    theirs_text: codec::decode(bytes),
+                })),
+                Err(e) if e.is_stored_data_damage() => {
+                    set_state(tx, row_id, MergeRowState::Abandoned)?;
+                    Ok(Resumption::Unreadable)
+                }
+                Err(e) => Err(e),
+            };
         }
         set_state(tx, row_id, MergeRowState::Abandoned)?;
-        return Ok(None);
+        return Ok(Resumption::Nothing);
     }
-    Ok(None)
+    Ok(Resumption::Nothing)
 }
 
 fn active_rows_newest_first(

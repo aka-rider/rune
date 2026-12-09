@@ -25,7 +25,11 @@ pub(crate) fn get_blob(conn: &Connection, hash: &str) -> Result<Vec<u8>, Error> 
         return Err(Error::NotFound(format!("get blob {hash}: no such blob")));
     };
 
-    let data = zstd::decode_all(compressed.as_slice()).map_err(Error::Io)?;
+    let data =
+        zstd::decode_all(compressed.as_slice()).map_err(|source| Error::BlobUndecodable {
+            hash: hash.to_string(),
+            source,
+        })?;
     let got = hex_sha256(&data);
     if got != hash {
         return Err(Error::BlobHashMismatch {
@@ -113,6 +117,9 @@ mod tests {
         .expect("corrupt");
 
         let err = get_blob(&conn, &hash).expect_err("must error on corrupt blob");
-        assert!(matches!(err, Error::BlobHashMismatch { .. } | Error::Io(_)));
+        assert!(matches!(
+            err,
+            Error::BlobHashMismatch { .. } | Error::BlobUndecodable { .. }
+        ));
     }
 }

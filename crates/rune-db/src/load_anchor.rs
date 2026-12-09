@@ -129,7 +129,7 @@ fn bridge_edit_tx(
 /// as ONE transaction, so a concurrent fresh session on the same path
 /// can never observe a partially-anchored bridge. `Ok(None)` when
 /// `baseline`'s blob is unusable as an anchor: [`Error::NotFound`] (GC'd or
-/// never captured) or [`Error::BlobHashMismatch`] (corrupt) both mean "H0 is
+/// never captured) or a corrupt blob both mean "H0 is
 /// gone, fall back to the plain disk-anchor flow" — the caller still
 /// preserves the draft via the disk-anchored bridge, it just can't honor
 /// H0 as the undo baseline. Every other error from the blob read (a real
@@ -144,7 +144,7 @@ fn anchor_diverged(
     retry::with_retry(conn, |tx| {
         let h0_bytes = match crate::blob::get_blob(tx, baseline.blob_hash.as_str()) {
             Ok(bytes) => bytes,
-            Err(Error::NotFound(_) | Error::BlobHashMismatch { .. }) => return Ok(None),
+            Err(e) if e.is_stored_data_damage() => return Ok(None),
             Err(e) => return Err(e),
         };
         let h0_content = codec::decode(h0_bytes);

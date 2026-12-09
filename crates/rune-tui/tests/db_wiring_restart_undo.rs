@@ -80,6 +80,19 @@ impl Run {
         app.active_doc_mut().focused = true;
     }
 
+    fn probe_disk(&mut self) {
+        let app = self.session.app_mut();
+        let doc = app.active;
+        let draft = app
+            .documents
+            .iter()
+            .find_map(|(&id, doc)| doc.path().is_none().then_some(id))
+            .expect("the session holds a draft");
+        rune_tui::workspace::switch_to(app, draft);
+        rune_tui::workspace::switch_to(app, doc);
+        self.settle();
+    }
+
     fn settle(&mut self) {
         assert!(self.session.deliver_db_all().is_none());
     }
@@ -344,4 +357,55 @@ fn undoing_back_to_the_saved_text_after_a_restart_over_a_changed_file_survives_a
     assert_eq!(run.content(), "base");
     run.redo();
     assert_eq!(run.content(), "base1");
+}
+
+#[test]
+fn a_launch_that_keeps_the_buffer_over_a_changed_file_says_so_and_claims_no_unsaved_changes() {
+    let mut run = Run::first_launch("restart-undo-third-launch", b"base");
+    run.type_at_end("1");
+    run.mem
+        .save_atomic(Path::new(DOC), b"changed outside")
+        .expect("outside change");
+    let mut run = run.restart();
+    run.undo();
+
+    let mut run = run.restart();
+
+    assert_eq!(run.content(), "base");
+    assert_eq!(
+        run.session.app().active_doc().last_sync,
+        Some(rune_db::SyncKind::DiskAhead)
+    );
+    let log = rune_tui::messages::log_text(run.session.app());
+    assert!(
+        log.contains("the file changed on disk \u{2014} your version is kept"),
+        "{log}"
+    );
+    assert!(!log.contains("recovered unsaved changes"), "{log}");
+    assert!(!log.contains("much shorter"), "{log}");
+}
+
+#[test]
+fn a_change_seen_by_a_probe_and_undone_past_is_shown_by_the_next_launch_with_the_dropped_redo_disclosed()
+ {
+    let mut run = Run::first_launch("restart-undo-probe-seen", b"base");
+    run.type_at_end("1");
+    let mut run = run.restart();
+    assert_eq!(run.content(), "base1");
+    run.mem
+        .save_atomic(Path::new(DOC), b"changed outside")
+        .expect("outside change");
+    run.probe_disk();
+    run.undo();
+    assert_eq!(run.content(), "base");
+
+    let mut run = run.restart();
+
+    assert_eq!(run.content(), "changed outside");
+    let log = rune_tui::messages::log_text(run.session.app());
+    assert!(
+        log.contains("changed on disk \u{2014} showing the new version"),
+        "{log}"
+    );
+    assert!(log.contains("earlier redo steps no longer apply"), "{log}");
 }

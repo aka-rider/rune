@@ -204,7 +204,7 @@ fn resume_candidate_matches_on_the_recorded_marker_hash_and_stays_active() {
     .expect("resume_candidate");
     assert_eq!(
         resumed,
-        Some(ResumableMerge {
+        Resumption::Resumable(ResumableMerge {
             blocks_json: "[7]".to_string(),
             theirs_obs: theirs,
             theirs_text: "theirs bytes".to_string(),
@@ -241,7 +241,7 @@ fn resume_candidate_flips_a_mismatching_dead_row_to_abandoned() {
         )
     })
     .expect("resume_candidate");
-    assert_eq!(resumed, None);
+    assert_eq!(resumed, Resumption::Nothing);
     assert_eq!(
         row_states(&conn, doc_id),
         vec![(session_a, MergeRowState::Abandoned.as_str().to_string())]
@@ -273,7 +273,7 @@ fn resume_candidate_never_touches_a_live_sessions_row() {
         )
     })
     .expect("resume_candidate");
-    assert_eq!(resumed, None);
+    assert_eq!(resumed, Resumption::Nothing);
     assert_eq!(
         row_states(&conn, doc_id),
         vec![(session_a, MergeRowState::Active.as_str().to_string())]
@@ -301,7 +301,10 @@ fn merge_close_closes_a_resumed_but_not_re_owned_row() {
         resume_candidate(tx, &dead, doc_id, &observation::hash_bytes(b"working form"))
     })
     .expect("resume_candidate");
-    assert!(resumed.is_some(), "test setup: the row must resume");
+    assert!(
+        matches!(resumed, Resumption::Resumable(_)),
+        "test setup: the row must resume"
+    );
     assert_eq!(
         row_states(&conn, doc_id),
         vec![(session_a, MergeRowState::Active.as_str().to_string())],
