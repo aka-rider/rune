@@ -93,13 +93,6 @@ row has already moved to the new path. Two gaps remain:
   Once the first gap is closed, bind through one function that refuses a bound row, and delete the
   rest.
 
-## The Tabs pane can still hide the preview row in two layouts
-
-The preview row now takes a row from the tab window, so a full tab list still lists it. Two cases stay
-unlisted: a one-row Tabs pane keeps its only row for the tab, and while the results list takes over the
-left column for 2+ matching files the Tabs pane is not drawn at all. In both the title bar and the editor
-still name the previewed file. Decide whether either needs its own cue.
-
 ## Forge CI: runners, labels, and limits are unverified
 
 `.forgejo/workflows/` was written against the Forgejo docs, not a live runner. To check on the first pushes
@@ -171,41 +164,11 @@ Today a human merges to `main` on the forge and `cut-release.yml` runs on GitHub
 - `nightly.sh mark` pushes a tag with the workflow token, which needs write access to the repository.
   If Forgejo's default token cannot push tags, give the workflow a repository secret with a deploy key.
 
-## Cargo manifest warns: `package.homepage` is redundant with `package.repository`
 
-`cargo` prints `cargo::redundant_homepage` on every build and lint run, from `crates/rune-cli/Cargo.toml`
-(`homepage` and `repository` are both `https://github.com/aka-rider/rune`). It is a warning, not an error, so
-`make lint` passes. Fix: drop `homepage` from that manifest, or keep it and drop `repository`, after checking
-that the release tooling (`cargo-dist`, the Homebrew formula) does not read the one that goes.
+## A link opener that fails while quit is settling is not reported
 
-## `make test` and `make test-fuzz` do not run in the devbox
-
-Both targets call `cargo nextest`, and the devbox environment does not install `cargo-nextest`. A local run must
-therefore call `cargo test` directly, for example:
-
-```
-PROPTEST_CASES=512 cargo test -p rune-fuzz --test human_session -- --ignored --exact human_session
-```
-
-That path skips the nextest profiles in `.config/nextest.toml`, including the `ci` profile's timeout. Fix: add
-`cargo-nextest` to `devbox.json`, or have the Makefile fail with a clear message when it is missing.
-
-## A link opener that fails after quit is not reported
-
-`CmdKind::OpenExternal` runs on its own detached thread with null stdio, and quit never waits for it, because
-`xdg-open` can stay alive as long as the browser does. A spawn failure is posted at once. A non-zero exit
-status that arrives after the loop stopped reading is dropped. Fix candidate: spawn only, and have a
-reaper report its exit status to the next launch through the exit report.
-
-## The exit report loses what fails after the store closes
-
-`exit_report::persist` keeps the settle-time report lines in the recovery store (one `exit_reports` row per
-exit), and the next launch posts them as errors and deletes only the rows it showed. One gap remains. Errors
-that `shutdown_store` itself returns come after the write, so they only reach stderr, and `stderr_report`
-still ignores a failed write (`let _ = writeln!`), which after a hangup drops them.
-Fix: send `shutdown_store` failures to a sink that survives the terminal, for example a fallback file under the
-state directory, and make `stderr_report` return its write error to the caller.
-
-## A word-wrap toggle made before a first open's load finishes can be overridden
-
-The stored per-document word-wrap choice is applied on the first bind of a document that is still in the default mode. If the user toggles wrap off and back on before the load acknowledgement arrives, the document is back at the default, so the stored choice (off) replaces what the user just chose. Fix candidate: record "the user touched wrap" on the document instead of inferring it from the mode, and skip the restore when set.
+The opener runs under a `sh` wrapper (`crates/rune-tui/src/opener.rs`) that writes a failure line to the exit fallback
+directory only when rune's process is gone by the time the opener ends. While rune is still alive but its run loop
+has stopped reading (the exit settle, which can last seconds), a non-zero status is posted to a closed channel and
+dropped. Fix: have `settle_exit` keep reading `Msg::Posted` from opener threads until the process exits, or let the
+wrapper also write the line when the reply channel is closed.
