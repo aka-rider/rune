@@ -31,6 +31,7 @@ pub struct Lineage {
 pub enum HistoryLoss {
     Unreplayable,
     Unreadable,
+    BaselineMissing,
     PositionRepaired,
     RedoTailDropped,
     Truncated,
@@ -103,10 +104,15 @@ pub(crate) fn read_lineage(
     shown: &str,
     now: SystemTime,
 ) -> Result<(Lineage, Option<HistoryLoss>), Error> {
-    let Replay { lineage, loss, .. } = replay(tx, session_id, doc_id, shown)?;
+    let Replay {
+        lineage,
+        loss,
+        excess,
+    } = replay(tx, session_id, doc_id, shown)?;
     if loss.is_some() {
         rebase_at(tx, session_id, doc_id, shown, lineage.position_seq(), now)?;
     }
+    let loss = loss.or_else(|| (!excess.is_empty()).then_some(HistoryLoss::Truncated));
     Ok((lineage, loss))
 }
 

@@ -107,6 +107,12 @@ fn report_losses(app: &mut App, id: DocumentId, losses: &[HistoryLoss]) {
                 id,
                 "earlier undo history could not be read \u{2014} undo starts here",
             ),
+            HistoryLoss::BaselineMissing => messages::history_loss(
+                app,
+                messages::Severity::Warn,
+                id,
+                "the saved copy that earlier undo history grew from is missing \u{2014} undo starts here",
+            ),
             HistoryLoss::PositionRepaired => messages::history_loss(
                 app,
                 messages::Severity::Warn,

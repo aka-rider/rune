@@ -110,7 +110,11 @@ fn nav_progress_accepts_the_notice_that_the_document_ends() {
     );
     let first_line = with_caret(1);
     assert_eq!(
-        nav_progress(&first_line, &posted(&first_line, "Start of document"), &up()),
+        nav_progress(
+            &first_line,
+            &posted(&first_line, "Start of document"),
+            &up()
+        ),
         None
     );
 }

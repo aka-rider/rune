@@ -72,8 +72,7 @@ pub fn nav_progress(prev: &Snapshot, next: &Snapshot, ctx: &StepCtx) -> Option<V
                         || posted_edge_notice(prev, next, Direction::Up)))
         }
         (true, Motion::LineDown) => {
-            caret_moved
-                || (at_buffer_end(prev) && posted_edge_notice(prev, next, Direction::Down))
+            caret_moved || (at_buffer_end(prev) && posted_edge_notice(prev, next, Direction::Down))
         }
         _ => {
             caret_moved
@@ -106,7 +105,10 @@ pub fn nav_progress(prev: &Snapshot, next: &Snapshot, ctx: &StepCtx) -> Option<V
 }
 
 fn on_first_line(snap: &Snapshot) -> bool {
-    let caret = snap.cursors.first().map_or(0, |cursor| cursor.position.get());
+    let caret = snap
+        .cursors
+        .first()
+        .map_or(0, |cursor| cursor.position.get());
     snap.line_starts.get(1).is_none_or(|&second| caret < second)
 }
 

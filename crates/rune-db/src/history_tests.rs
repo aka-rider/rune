@@ -338,11 +338,14 @@ fn a_history_past_the_cap_shows_its_newest_steps_and_deletes_nothing() {
 
     let (lineage, loss) = f.read(&text);
 
-    assert_eq!(loss, None);
+    assert_eq!(loss, Some(HistoryLoss::Truncated));
     assert_eq!(lineage.done.len(), 1000);
     assert_eq!(lineage.base_seq, seqs[4]);
     assert_eq!(f.event_count(), 1005, "reading is a pure read");
-    assert_eq!(f.read(&text), (lineage.clone(), None));
+    assert_eq!(
+        f.read(&text),
+        (lineage.clone(), Some(HistoryLoss::Truncated))
+    );
     assert_eq!(f.recovered_at(lineage.base_seq), text[..5]);
     for (kept, step) in lineage.done.iter().enumerate() {
         assert_eq!(f.recovered_at(step.seq), text[..5 + kept + 1]);
@@ -358,7 +361,7 @@ fn the_cap_counts_done_steps_from_the_undo_position_and_keeps_a_redo_tail_within
 
     let (lineage, loss) = f.read(&text[..1500]);
 
-    assert_eq!(loss, None);
+    assert_eq!(loss, Some(HistoryLoss::Truncated));
     assert_eq!(lineage.base_seq, seqs[499]);
     assert_eq!(lineage.done.len(), 1000);
     assert_eq!(lineage.undone.len(), 600);
@@ -373,7 +376,7 @@ fn a_shallow_undo_position_keeps_every_done_step_and_caps_the_redo_tail() {
 
     let (lineage, loss) = f.read(&text[..3]);
 
-    assert_eq!(loss, None);
+    assert_eq!(loss, Some(HistoryLoss::Truncated));
     assert_eq!(lineage.base_seq, Seq(0));
     assert_eq!(lineage.done.len(), 3);
     assert_eq!(lineage.undone.len(), 1000);
@@ -404,7 +407,7 @@ fn a_capped_history_replays_from_the_snapshot_nearest_its_floor() {
 
     let (lineage, loss) = f.read(&text);
 
-    assert_eq!(loss, None, "rows below the floor are never decoded");
+    assert_eq!(loss, Some(HistoryLoss::Truncated));
     assert_eq!(lineage.done.len(), 1000);
 }
 

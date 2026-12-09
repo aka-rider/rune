@@ -40,7 +40,7 @@ pub(crate) fn adopt_dead_lineage(
             return Ok(Adoption::NothingToAdopt);
         }
         if observation::saved_obs_for(tx, dead, doc_id)?.is_none() {
-            return Ok(Adoption::Lost(HistoryLoss::Unreadable));
+            return Ok(Adoption::Lost(HistoryLoss::BaselineMissing));
         }
         let shown = match snapshot::recover_document(tx, dead, doc_id) {
             Ok(recovered) => recovered.content,

@@ -47,7 +47,7 @@ fn a_redo_tail_past_the_cap_shows_its_nearest_steps_and_deletes_nothing() {
 
     let (lineage, loss) = f.read(&text[..100]);
 
-    assert_eq!(loss, None);
+    assert_eq!(loss, Some(HistoryLoss::Truncated));
     assert_eq!(lineage.done.len(), 100);
     assert_eq!(
         (lineage.undone.len(), lineage.undone.first().map(|s| s.seq)),

@@ -300,26 +300,17 @@ the next open, rune-db would drop a row only after reading the named file back a
 A row that went stale after the store died must stay, because its text is not in the file. That is a second
 persistence channel for a duplicate that harms no data, so it is not done.
 
-A draft whose row was still being created when the store failed is detached without its row id. It gets no
-warning, though its row may still reappear.
-
 ## Fuzz: no generated session reopens the recovery store degraded
 
-`RESTART-DRAFTS` and `RESTART-UNDO` now excuse a lost draft or a shorter undo history only when the
-app showed its recovery-degraded banner (`Disclosed.recovery_degraded`, read from `App::db_banner`
-before or after the relaunch). Only `Session::block_store_reopen` reaches that path, and only tests
-call it; no `Action` does, so `make test-fuzz` never reopens degraded. Two things stand in the way
-of an `Action`. First, after a degraded relaunch the old store file still holds the drafts, so a later
+`RESTART-DRAFTS` and `RESTART-UNDO` excuse a lost draft or a shorter undo history only when the
+relaunched store itself opened degraded (`Disclosed.recovery_degraded`, read from `Store::degraded` at
+the reopen; a banner shown before the restart excuses nothing). Only
+`Session::block_store_reopen` reaches that path, and only tests call it; no `Action` does, so
+`make test-fuzz` never reopens degraded. Two things stand in the way of an `Action`. First, after a degraded relaunch the old store file still holds the drafts, so a later
 healthy `Restart` brings them back and `RESTART-DRAFTS` reports them as resurrected: the driver must
 remember which drafts that file still owns. Second, `open_file_store` still refuses a session whose
 first open is degraded (a full disk): it now names the warning in the error, but the session does not
 start.
-
-## A link-open failure that lands during quit is dropped
-
-`CmdKind::OpenExternal` runs on the pool and settle does not wait for it, so a failed `open` of a link clicked
-just before quit posts its warning after the loop has stopped reading. It changes no user data, which is why
-it is not waited on today. Fix: route it through `must_finish_before_exit` and add it to `Waiting`.
 
 ## `a_save_thread_that_finishes_after_the_wait_began_still_lands_its_reply` flaked once
 
@@ -337,8 +328,8 @@ thread; the announcement text must then cope with an empty `describe`.
 ## The exit report loses what fails after the store closes
 
 `exit_report::persist` keeps the settle-time report lines in the recovery store (`ui_settings` key `exit_report`),
-and the next launch posts them as errors and clears the key by overwriting it with an empty value (the store has
-no delete). Two gaps remain. Errors that `shutdown_store` itself returns come after the write, so they only reach
-stderr, and `stderr_report` still ignores a failed write (`let _ = writeln!`), which after a hangup drops them.
+and the next launch posts them as errors and removes the shown text from the key's front
+(`consume_ui_setting_prefix`), so a report appended meanwhile survives. Two gaps remain. Errors that
+`shutdown_store` itself returns come after the write, so they only reach stderr, and `stderr_report` still ignores a failed write (`let _ = writeln!`), which after a hangup drops them.
 Fix: send `shutdown_store` failures to a sink that survives the terminal, for example a fallback file under the
 state directory, and make `stderr_report` return its write error to the caller.

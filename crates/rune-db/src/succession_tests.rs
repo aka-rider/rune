@@ -266,6 +266,6 @@ fn a_dead_session_without_a_saved_baseline_is_not_adopted_and_says_its_history_i
     let result = w.load(b, &always_dead);
 
     assert_eq!(result.recovered.content, "xhello", "the draft is inherited");
-    assert_eq!(result.history_losses, vec![HistoryLoss::Unreadable]);
+    assert_eq!(result.history_losses, vec![HistoryLoss::BaselineMissing]);
     assert_eq!(result.history.done.len(), 1, "as one bridge step");
 }
