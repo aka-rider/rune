@@ -102,7 +102,7 @@ pub(crate) fn handle_global_command(app: &mut App, cmd: GlobalCommand, effects: 
 // Commands that move the keyboard to another overlay or pane, switch the
 // document, or flip its reading mode. While a refused title keeps the
 // keyboard, running one would retry the blur and post the refusal again,
-// or change the document under the name being typed.
+// or change the document, or re-seed the title, under the name being typed.
 fn moves_focus(cmd: GlobalCommand) -> bool {
     match cmd {
         GlobalCommand::Help
@@ -119,9 +119,9 @@ fn moves_focus(cmd: GlobalCommand) -> bool {
         | GlobalCommand::TogglePalette
         | GlobalCommand::NavBack
         | GlobalCommand::NavForward
-        | GlobalCommand::ToggleReadOnly => true,
+        | GlobalCommand::ToggleReadOnly
+        | GlobalCommand::FocusTitle => true,
         GlobalCommand::ToggleLeft
-        | GlobalCommand::FocusTitle
         | GlobalCommand::FocusTabs
         | GlobalCommand::Save
         | GlobalCommand::QuitChord(_)
@@ -204,6 +204,18 @@ mod tests {
             posts_before + 1,
             "the refusal must post exactly once"
         );
+    }
+
+    #[test]
+    fn f2_while_a_refused_name_is_typed_keeps_the_typed_name() {
+        let mut app = app();
+        app.focus_title();
+        app.title.set_text("bad/name");
+
+        let mut effects = Effects::default();
+        handle_global_command(&mut app, GlobalCommand::FocusTitle, &mut effects);
+
+        assert_eq!(app.title.text(), "bad/name");
     }
 
     #[test]
