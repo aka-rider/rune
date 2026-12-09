@@ -269,8 +269,6 @@ pub(super) fn emit_table(content: &str, starts: &[usize], t: &TableM, out: &mut 
             },
         }
 
-        // The container indent is drawn by the rows themselves, clamped to
-        // the pane, so the source whitespace that spells it is hidden.
         hide_range(
             content,
             starts,
@@ -322,11 +320,6 @@ pub(super) fn emit_table(content: &str, starts: &[usize], t: &TableM, out: &mut 
     }
 }
 
-/// The source whitespace between a table line's container markers and its
-/// first content byte: the continuation indent of a list item the table sits
-/// in, counted after the last quote marker (`>` and the one space that
-/// follows it). A quote marker itself is not indent: it renders as line
-/// decor instead.
 fn indent_gap(content: &str, starts: &[usize], line: ByteRange) -> ByteRange {
     let line_start = starts
         .get(line_at(starts, line.start))
@@ -340,8 +333,6 @@ fn indent_gap(content: &str, starts: &[usize], line: ByteRange) -> ByteRange {
     ByteRange::new(line_start + after_marker, line.start)
 }
 
-/// `runs` with `indent` leading decorative spaces; a row with no runs stays
-/// empty (it is hidden, not drawn).
 fn indented(
     indent: usize,
     mut runs: Vec<(String, Vec<CellSrc>, ScopeId)>,
@@ -354,13 +345,6 @@ fn indented(
     runs
 }
 
-/// The container indent every row of the table is drawn at, and the cells
-/// the rows may span after it. The pane width is cut by the widest decor
-/// any of the table's lines carries (the quote bars the enclosing
-/// blockquotes already pushed); the indent is the first line's source
-/// indent, clamped to leave at least one cell. A pane of `0` stays "no width
-/// set" (a table that never saw a resize never wraps): indent unclamped,
-/// width `0`.
 fn indent_and_width(content: &str, starts: &[usize], t: &TableM, out: &EmitOut) -> (usize, usize) {
     let source_indent = t.content_lines.first().map_or(0, |&first| {
         let gap = indent_gap(content, starts, first);
@@ -368,7 +352,7 @@ fn indent_and_width(content: &str, starts: &[usize], t: &TableM, out: &EmitOut) 
         line_visual_col(text, text.len())
     });
     let pane = out.width as usize;
-    if pane == 0 {
+    if pane == 0 || out.wrap_mode == WrapMode::Off {
         return (source_indent, 0);
     }
     let after_decor = t

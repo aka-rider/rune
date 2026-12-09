@@ -46,11 +46,6 @@ pub struct SnapshotRow {
     pub spans: Vec<SyntaxSpan>,
     pub wrap_row: usize,
     pub synthetic: bool,
-    /// This row's own decoration (heading icon / list bullet / quote bar /
-    /// hr rule), carried straight from the wrap segment it was built from —
-    /// `None` for an undecorated row. A synthetic table-border row carries
-    /// the decor of the content row it sits next to, so a quoted table's
-    /// frame keeps its quote bar.
     pub decor: Option<SegDecor>,
     /// Per-row image metadata, the same "carried for the renderer's
     /// benefit" precedent as `decor` — `None` for every row that isn't part

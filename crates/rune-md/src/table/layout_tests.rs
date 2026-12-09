@@ -97,12 +97,6 @@ fn choose_picks_grid_exactly_at_the_true_rendered_width_boundary() {
     assert_eq!(choose(&[3, 3], &[1, 1], 12), TableLayout::Pivoted);
 }
 
-/// `choose`'s frame overhead (`3n + 1`) and its derived `content_budget`
-/// (`avail - frame_overhead`) and `equal_share` (`content_budget / n`)
-/// all feed the atomic/flex split: get any of the three arithmetic
-/// operators wrong here and both columns (min width 5, comfortably under
-/// any of the wrong `equal_share`s) end up misclassified as atomic and
-/// over budget, picking Wrapped where the real formula picks Pivoted.
 #[test]
 fn choose_frame_overhead_and_content_budget_use_the_right_operators() {
     assert_eq!(choose(&[20, 20], &[5, 5], 30), TableLayout::Pivoted);
@@ -181,9 +175,6 @@ fn constrain_widths_distributes_proportionally_and_gives_the_leftover_to_the_wid
     assert_eq!(constrain_widths(&[10, 20], &[3, 3], 18), vec![6, 12]);
 }
 
-/// The frame is what a boxed row spends beyond its columns' widths: the
-/// rows `grid_row` draws and the `frame_overhead` layout plans with agree
-/// at every column count.
 #[test]
 fn frame_overhead_is_the_width_a_drawn_row_spends_beyond_its_columns() {
     for columns in [1usize, 2, 3, 7] {
@@ -194,8 +185,6 @@ fn frame_overhead_is_the_width_a_drawn_row_spends_beyond_its_columns() {
     }
 }
 
-/// Wrapped needs 12 cells per flexible column beyond the frame: a column
-/// count's threshold sits exactly `frame_overhead(n) + 12n` cells wide.
 #[test]
 fn choose_wraps_from_the_frame_plus_the_flex_minimum_per_column() {
     for columns in [1usize, 2, 3, 7] {
@@ -224,13 +213,11 @@ fn choose_pivots_a_pane_the_frame_alone_exhausts() {
     assert_eq!(choose(&[5], &[1], 4), TableLayout::Pivoted);
 }
 
-/// A width of 0 means "none set": nothing wraps.
 #[test]
 fn choose_picks_grid_when_no_width_is_set() {
     assert_eq!(choose(&[500], &[500], 0), TableLayout::Grid);
 }
 
-/// No columns, no layout work.
 #[test]
 fn choose_picks_grid_for_a_table_without_columns() {
     assert_eq!(choose(&[], &[], 10), TableLayout::Grid);

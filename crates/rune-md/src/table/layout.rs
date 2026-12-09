@@ -285,22 +285,10 @@ pub enum TableLayout {
     Pivoted,
 }
 
-/// The cells a boxed row spends on frame: `n + 1` bars and two padding
-/// cells per column, so a row is `Σw + frame_overhead(n)` wide. Grid fit,
-/// layout choice and Wrapped column shrinking all measure the frame here.
 pub(crate) fn frame_overhead(columns: usize) -> usize {
     3 * columns + 1
 }
 
-/// Selects a table's layout for `avail` display columns (WP4.S1), given
-/// each column's natural width (`widths`) and its floor/atomic width
-/// (`min_widths`, `col_widths`'s second return). `avail == 0` means "no
-/// width has been set" and always selects Grid unconditionally: a table
-/// that never received a resize message never wraps.
-///
-/// Grid needs the natural widths plus the frame; Wrapped needs the cells
-/// left after the frame to hold every column at its floor. Both measure
-/// the frame with `frame_overhead`, the width the rows actually draw.
 pub fn choose(widths: &[usize], min_widths: &[usize], avail: usize) -> TableLayout {
     let n = widths.len();
     if n == 0 || avail == 0 {

@@ -168,9 +168,6 @@ impl WrapSnapshot {
             .unwrap_or_default()
     }
 
-    // Every point lands on the row that owns it; the points of one row are
-    // then converted together, in column order, so a row's boundaries cost one
-    // pass over its spans however many of them ask.
     pub fn syntax_to_wrap_many(&self, points: &[SyntaxPoint]) -> Vec<WrapPoint> {
         let owners: Vec<Option<usize>> = points.iter().map(|&sp| self.owner_row(sp)).collect();
         let mut order: Vec<usize> = (0..points.len()).collect();

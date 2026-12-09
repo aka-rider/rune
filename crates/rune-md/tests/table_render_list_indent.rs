@@ -6,6 +6,12 @@
 
 mod table_render_common;
 
+use rune_md::emit::emit_with;
+use rune_md::icons::IconSet;
+use rune_md::snapshot::DisplaySnapshot;
+use rune_syntax::element::WrapState;
+use rune_syntax::scope::MarkdownScope;
+use rune_syntax::wrap::{WrapMap, WrapMode};
 use table_render_common::{display_rows_at, display_width, synced};
 
 const WIDTH: u16 = 40;
@@ -75,4 +81,57 @@ fn a_pivoted_table_in_a_list_item_keeps_the_indent_on_every_row() {
     let mut distinct = label_indents.clone();
     distinct.dedup();
     assert_eq!(distinct.len(), 1, "the labels do not line up: {rows:#?}");
+}
+
+#[test]
+fn a_pivoted_table_in_a_list_item_draws_no_row_of_bare_indent() {
+    let (buf, doc) = synced(
+        &table_in_list_item(&["alphaalphaalphaalphaalpha", "bravobravobravobravobravo"]),
+        0,
+        false,
+    );
+    let rows = display_rows_at(&buf, &doc, WIDTH);
+    assert!(
+        rows.iter().all(|r| !r.contains('│')),
+        "fixture must pivot: {rows:#?}"
+    );
+    assert!(
+        rows.iter().all(|r| r.is_empty() || !r.trim().is_empty()),
+        "a hidden header or separator line drew its indent: {rows:#?}"
+    );
+}
+
+#[test]
+fn an_unwrapped_table_in_a_list_item_keeps_the_indent_in_a_pane_narrower_than_it() {
+    let content = table_in_list_item(&["a", "b"]);
+    let (buf, doc) = synced(&content, 0, false);
+    let narrow = 2;
+    let wrap = WrapState {
+        width: narrow,
+        mode: WrapMode::Off,
+    };
+    let (lines, _snap) = emit_with(
+        buf.content(),
+        doc.blocks(),
+        &wrap,
+        &IconSet::unicode(),
+        MarkdownScope::Text.into(),
+    );
+    let wrapped = WrapMap::with_mode(narrow, WrapMode::Off).sync(buf.content(), &lines);
+    let display = DisplaySnapshot::from_wrap(&wrapped).expand_tables(&wrapped);
+    let rows: Vec<String> = display
+        .rows()
+        .iter()
+        .skip(1)
+        .map(|r| r.spans.iter().map(|s| s.text(buf.content())).collect())
+        .filter(|r: &String| !r.is_empty())
+        .collect();
+    assert!(rows.len() > 3, "{rows:#?}");
+    for row in &rows {
+        assert_eq!(
+            row.len() - row.trim_start().len(),
+            2,
+            "{row:?} moved off the item's indent: {rows:#?}"
+        );
+    }
 }

@@ -11,10 +11,6 @@ pub(super) struct Stop {
     pub(super) offset: usize,
 }
 
-// A line drawn on one long row whose visible text is a verbatim run of the
-// buffer: every cluster boundary is a caret stop at its own offset, so a pick
-// seeks the column through the row's column index instead of listing every
-// stop of the line.
 #[derive(Debug)]
 pub(super) struct IndexedRow<'a> {
     pub(super) wrap_row: usize,
