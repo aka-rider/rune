@@ -14,7 +14,7 @@ use rune_syntax::ScopeId;
 use rune_syntax::SyntaxSpan;
 use rune_syntax::element::RevealState;
 use rune_syntax::syntax::{RowBoundary, TableRole, TableRowInfo};
-use rune_syntax::wrap::WrapMode;
+use rune_syntax::wrap::{WrapMode, line_visual_col};
 
 /// Renders a table's Grid, Wrapped, or Pivoted layout. `Revealed` shows raw
 /// markdown, line by line, exactly like `Block::Verbatim` — `out.tables`
@@ -317,7 +317,7 @@ pub(super) fn emit_table(content: &str, starts: &[usize], t: &TableM, out: &mut 
 
 /// Display cells of plain-space indent between a table's line start and its
 /// first content byte: the continuation indent of a list item the table
-/// sits in, counted after the last quote marker (`>` and the one space that
+/// sits in, in display cells (a tab expands to its tab stop), counted after the last quote marker (`>` and the one space that
 /// follows it). A quote marker itself is not indent: it renders as line
 /// decor instead.
 fn container_indent(content: &str, starts: &[usize], t: &TableM) -> usize {
@@ -326,12 +326,12 @@ fn container_indent(content: &str, starts: &[usize], t: &TableM) -> usize {
     };
     let line_start = starts.get(line_at(starts, first.start)).copied();
     let prefix = line_start.and_then(|s| content.get(s..first.start));
-    prefix.map_or(0, |p| match p.rfind('>') {
-        Some(marker) => {
-            let after = &p[marker + 1..];
-            after.strip_prefix(' ').unwrap_or(after).len()
-        }
-        None => p.len(),
+    prefix.map_or(0, |p| {
+        let after_marker = p.rfind('>').map_or(p, |marker| {
+            let after = p.get(marker + 1..).unwrap_or_default();
+            after.strip_prefix(' ').unwrap_or(after)
+        });
+        line_visual_col(after_marker, after_marker.len())
     })
 }
 

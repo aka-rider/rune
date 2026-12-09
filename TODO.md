@@ -47,7 +47,6 @@ finished never reaches `ProjectQuery`. Fix candidate: an `Action` that delivers 
 like `ConfirmTimeout`. The invariants `FIND-REPLACE-NO-DISK` and `FIND-WALK-DRAINS` only look at the
 seed document's file, not at the seeded sibling files.
 
-
 ## SAVE-CLEAN-MATCHES-DISK fired once (found by `make test-fuzz`)
 
 One 1500-case `make test-fuzz` run reported `SAVE-CLEAN-MATCHES-DISK` with `disk=None
@@ -73,23 +72,22 @@ the whole line in `document/sync.rs`, plus the per-edit syntax and wrap passes).
 `Range<usize>` window of visual columns into `segment_cells` and carry a per-row column origin that the overlay
 passes subtract, and give `visual_col` a line-start index. Not guarded by `make perf-guard` until it is fixed.
 
-## A single huge table cell with wrap off is still quadratic
+## A one-column table is laid out one cell wider than a pane of 15 cells
 
-`CaretRows::line_rows` in `crates/rune-md/src/snapshot/caret_rows.rs` asks `wrap.cluster_stops` for every
-boundary of a row, and each boundary of a rendered table row goes through `table::source_col` in
-`crates/rune-syntax/src/wrap/table.rs`, which walks the row's spans from the start. A table line whose
-single cell holds a very long text therefore costs O(boundaries x spans) per vertical move, even with wrap
-off, where the line is one row. Fix candidate: have `cluster_stops` convert all boundaries of a row in one
-forward pass over the spans (a merge of two sorted sequences) instead of calling `source_col` once per
-boundary. Not covered by `make perf-guard`; add a table-cell case next to
-`up_and_down_across_a_16k_char_unwrapped_line_stay_under_budget` when it is fixed.
+`choose` and `emit_table` in `rune-md` use the frame overhead `4n - 1` for the Wrapped layout, but a boxed
+row is `3n + 1` cells of frame; the two agree only at 2 columns (`choose`'s docs call this accepted). At
+n = 1 the Wrapped content budget is one cell too wide: a one-column table with a long cell renders a 16-cell
+box in a 15-cell pane, quoted or not. For n >= 3 the budget is too narrow, so wide tables wrap earlier than
+they need to. Fix: one `frame_overhead(n)` of `3n + 1` shared by `choose` and `emit_table`, then re-pin the
+threshold tests in `table/layout_tests.rs`.
 
-## A table in a blockquote may be laid out too wide by the quote bar's width
+## A table in a blockquote shows no quote bar
 
-`emit_table` in `rune-md/src/emit/table.rs` takes the layout width from `out.width` minus the plain-space
-list indent (`container_indent`). A blockquote prefix is not indent: the quote bar is line decor, which the
-table line carries but the layout width does not subtract. Not reproduced yet: render a Grid or Pivoted table
-inside `> ` at a narrow width and check whether the rightmost cells are clipped by the bar's cell width.
+`wrap_table_line` in `rune-syntax/src/wrap/table.rs` gives every table segment `decor: None`, so a table inside
+`> ` has display rows with no quote bar (`table_in_quote_width.rs` measures a decor of 0 cells on them), though
+the blockquote arm of the emitter pushes the bar onto each of its lines. `table_in_quote_width.rs` pins that
+a quoted table fits the pane today; when the bar is drawn, the layout width must shrink by the decor's cells
+in the same change (one "content width available to a line" in `emit_table`).
 
 ## Persistent undo: a long session's journal is never trimmed while it runs
 
