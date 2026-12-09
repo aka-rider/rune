@@ -76,7 +76,7 @@ pub fn handle_key(app: &mut App, key: KeyInput, effects: &mut Effects) -> KeyOut
         TabsCommand::Down => move_selection(app, 1),
         TabsCommand::Select => activate(app, effects),
         TabsCommand::Leave => {
-            app.focus_pane(Pane::Editor, effects);
+            app.set_focus_pane(Pane::Editor, effects).ignore_refused();
         }
     }
     KeyOutcome::Consumed
@@ -84,7 +84,7 @@ pub fn handle_key(app: &mut App, key: KeyInput, effects: &mut Effects) -> KeyOut
 
 pub(crate) fn activate(app: &mut App, effects: &mut Effects) {
     workspace::select_tab(app, app.tabs.nav.cursor);
-    app.focus_pane(Pane::Editor, effects);
+    app.set_focus_pane(Pane::Editor, effects).ignore_refused();
 }
 
 pub(crate) fn select_index(app: &mut App, index: usize) {

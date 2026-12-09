@@ -47,7 +47,10 @@ fn focusing_the_explorer_captures_the_browsing_origin() {
         crate::returnto::ReturnTo::none()
     );
 
-    app.focus_pane(Pane::Explorer, &mut effects);
+    assert_eq!(
+        app.set_focus_pane(Pane::Explorer, &mut effects),
+        crate::focus::FocusChange::Moved
+    );
 
     assert_eq!(app.focus(), Pane::Explorer);
     assert_eq!(
@@ -179,7 +182,10 @@ fn f2_from_the_explorer_ends_the_explorer_type_ahead_search() {
     use crate::keymap::{KeyCode, Mods};
 
     let mut app = app_with_left_column();
-    app.focus_pane(Pane::Explorer, &mut Effects::default());
+    assert_eq!(
+        app.set_focus_pane(Pane::Explorer, &mut Effects::default()),
+        crate::focus::FocusChange::Moved
+    );
     press(&mut app, KeyCode::Char('h'), Mods::NONE);
     assert_eq!(app.explorer_find(), Some("h"), "test setup");
 

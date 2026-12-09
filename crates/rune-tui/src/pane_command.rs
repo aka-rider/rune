@@ -66,7 +66,7 @@ pub(crate) fn handle_global_command(app: &mut App, cmd: GlobalCommand, effects: 
             let closing = app.active;
             crate::workspace::request_close(app, closing, effects);
             if title_kept && app.doc(closing).is_none() {
-                app.focus_pane(Pane::Editor, effects);
+                app.set_focus_pane(Pane::Editor, effects).ignore_refused();
             }
         }),
         GlobalCommand::NewDocument => pane_global::new_document(app, effects),
@@ -275,13 +275,19 @@ mod tests {
         let mut via_command = app();
         let mut effects = Effects::default();
         via_command.splits.left.show();
-        via_command.focus_pane(Pane::Tabs, &mut effects);
+        assert_eq!(
+            via_command.set_focus_pane(Pane::Tabs, &mut effects),
+            crate::focus::FocusChange::Moved
+        );
         handle_global_command(&mut via_command, GlobalCommand::ToggleLeft, &mut effects);
 
         let mut via_reconcile = app();
         let mut effects = Effects::default();
         via_reconcile.splits.left.show();
-        via_reconcile.focus_pane(Pane::Tabs, &mut effects);
+        assert_eq!(
+            via_reconcile.set_focus_pane(Pane::Tabs, &mut effects),
+            crate::focus::FocusChange::Moved
+        );
         via_reconcile.splits.left.hide();
         crate::focus::reconcile(&mut via_reconcile, &mut effects);
 

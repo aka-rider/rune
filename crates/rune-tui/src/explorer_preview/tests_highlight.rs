@@ -41,7 +41,10 @@ fn promoting_the_preview_enqueues_recovery_store_hydration() {
     after_cursor_move(&mut app, &mut effects);
     run_cmds(&mut app, &mut effects);
     let id = preview_id(&app);
-    app.focus_pane(Pane::Explorer, &mut effects);
+    assert_eq!(
+        app.set_focus_pane(Pane::Explorer, &mut effects),
+        crate::focus::FocusChange::Moved
+    );
     assert!(
         app.db_ops.is_empty(),
         "a preview never contacts the recovery store before promotion"
@@ -269,7 +272,10 @@ fn a_highlight_reply_still_reaches_its_document_after_the_preview_is_promoted() 
         "test setup: the preview's highlight is in flight when it gets promoted"
     );
 
-    app.focus_pane(Pane::Explorer, &mut effects);
+    assert_eq!(
+        app.set_focus_pane(Pane::Explorer, &mut effects),
+        crate::focus::FocusChange::Moved
+    );
     let escape = crate::keymap::KeyInput {
         code: crate::keymap::KeyCode::Escape,
         mods: crate::keymap::Mods::NONE,

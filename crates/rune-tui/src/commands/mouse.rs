@@ -11,6 +11,7 @@ use crate::diff_view::rows::{line_offset, right_line_for_left_line};
 use crate::document::{Document, DocumentId};
 use crate::explorer_mouse;
 use crate::filesearch;
+use crate::focus::FocusChange;
 use crate::messages;
 use crate::navigate;
 use crate::opentabs;
@@ -264,8 +265,7 @@ fn palette_row_at(app: &App, rect: ratatui::layout::Rect, input: MouseInput) -> 
 
 fn handle_left_down(app: &mut App, input: MouseInput, col: u16, row: u16, effects: &mut Effects) {
     let departed = crate::navhistory::departure_origin(app);
-    app.focus_pane(Pane::Editor, effects);
-    if app.focus() != Pane::Editor {
+    if app.set_focus_pane(Pane::Editor, effects) == FocusChange::Refused {
         return;
     }
     match crate::explorer_preview::editor_takes_over(app, effects) {

@@ -4,6 +4,7 @@ use crate::app::App;
 use crate::commands::mouse::WHEEL_ROWS;
 use crate::explorer;
 use crate::explorer_keys;
+use crate::focus::FocusChange;
 use crate::pane::Pane;
 use crate::pointer::{MouseButton, MouseInput, MouseKind};
 use crate::runtime::Effects;
@@ -39,7 +40,7 @@ fn mouse_down(app: &mut App, input: MouseInput, effects: &mut Effects) {
 
     let Some(index) = index else {
         app.pointer.end_click_run();
-        app.focus_pane(Pane::Explorer, effects);
+        app.set_focus_pane(Pane::Explorer, effects).ignore_refused();
         return;
     };
 
@@ -48,8 +49,7 @@ fn mouse_down(app: &mut App, input: MouseInput, effects: &mut Effects) {
         .pointer
         .register_row_click(now, input.column, input.row, index);
 
-    app.focus_pane(Pane::Explorer, effects);
-    if app.focus() != Pane::Explorer {
+    if app.set_focus_pane(Pane::Explorer, effects) == FocusChange::Refused {
         return;
     }
     explorer_keys::select_index(app, index, effects);

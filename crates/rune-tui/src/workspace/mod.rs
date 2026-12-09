@@ -92,7 +92,7 @@ pub fn open_path_async(
             return;
         }
         switch_to(app, id);
-        app.focus_pane(Pane::Editor, effects);
+        app.set_focus_pane(Pane::Editor, effects).ignore_refused();
         if let Some(anchor) = anchor {
             crate::navigate::land_anchor(app, id, &anchor);
         }
@@ -146,7 +146,7 @@ pub(crate) fn handle_file_opened(
     };
     if !title_kept {
         switch_to(app, id);
-        app.focus_pane(Pane::Editor, effects);
+        app.set_focus_pane(Pane::Editor, effects).ignore_refused();
     }
     if let Some(anchor) = anchor {
         crate::navigate::land_anchor(app, id, &anchor);

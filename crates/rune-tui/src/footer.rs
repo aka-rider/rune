@@ -243,7 +243,10 @@ mod tests {
         // The left column starts hidden, and `focus_pane` falls back
         // to the Editor unless the target pane is actually painted.
         app.splits.left.show();
-        app.focus_pane(Pane::Explorer, &mut crate::runtime::Effects::default());
+        assert_eq!(
+            app.set_focus_pane(Pane::Explorer, &mut crate::runtime::Effects::default()),
+            crate::focus::FocusChange::Moved
+        );
         let text = footer_text(&app);
         assert!(text.contains("up dir"), "footer text: {text:?}");
         assert!(!text.contains("save"), "footer text: {text:?}");
@@ -253,7 +256,10 @@ mod tests {
     fn tabs_focus_shows_its_own_keys() {
         let mut app = app_with("hello");
         app.splits.left.show();
-        app.focus_pane(Pane::Tabs, &mut crate::runtime::Effects::default());
+        assert_eq!(
+            app.set_focus_pane(Pane::Tabs, &mut crate::runtime::Effects::default()),
+            crate::focus::FocusChange::Moved
+        );
         let text = footer_text(&app);
         assert!(text.contains("close"), "footer text: {text:?}");
     }

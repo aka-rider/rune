@@ -202,10 +202,6 @@ impl App {
         self.set_focus(target, effects)
     }
 
-    pub fn focus_pane(&mut self, pane: Pane, effects: &mut Effects) {
-        let _ = self.set_focus_pane(pane, effects);
-    }
-
     /// Releases the title's keyboard hold, if it has one. Callers that are
     /// about to move the document or a tab must stop on `Refused`.
     pub fn blur_title(&mut self, effects: &mut Effects) -> FocusChange {
@@ -226,6 +222,14 @@ pub enum FocusChange {
     Refused,
 }
 
+impl FocusChange {
+    pub fn ignore_refused(self) {
+        match self {
+            FocusChange::Moved | FocusChange::Refused => {}
+        }
+    }
+}
+
 pub fn reconcile(app: &mut App, effects: &mut Effects) {
     let messages_open = crate::messages::is_open(app);
     if app
@@ -233,7 +237,7 @@ pub fn reconcile(app: &mut App, effects: &mut Effects) {
         .focusable(app.focus(), messages_open)
         .is_none()
     {
-        app.focus_pane(app.focus(), effects);
+        app.set_focus_pane(app.focus(), effects).ignore_refused();
     }
 }
 

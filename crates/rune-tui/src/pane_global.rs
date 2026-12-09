@@ -1,4 +1,5 @@
 use crate::app::App;
+use crate::focus::FocusChange;
 use crate::messages;
 use crate::pane::{Pane, show_and_focus_explorer_on_active_file, show_explorer_on_active_file};
 use crate::runtime::Effects;
@@ -21,7 +22,7 @@ pub(crate) fn toggle_left(
 
 pub(crate) fn focus_tabs(app: &mut App, effects: &mut Effects) {
     reveal_tabs(app);
-    app.focus_pane(Pane::Tabs, effects);
+    app.set_focus_pane(Pane::Tabs, effects).ignore_refused();
 }
 
 pub(crate) fn reveal_tabs(app: &mut App) {
@@ -41,12 +42,16 @@ pub(crate) fn reveal_tabs(app: &mut App) {
 // the Editor — otherwise the active document would switch while focus
 // stayed stranded on the chrome list.
 pub(crate) fn help(app: &mut App, effects: &mut Effects) {
-    app.focus_pane(Pane::Editor, effects);
+    if app.set_focus_pane(Pane::Editor, effects) == FocusChange::Refused {
+        return;
+    }
     crate::workspace::toggle_help(app, effects);
 }
 
 pub(crate) fn new_document(app: &mut App, effects: &mut Effects) {
-    app.focus_pane(Pane::Editor, effects);
+    if app.set_focus_pane(Pane::Editor, effects) == FocusChange::Refused {
+        return;
+    }
     let departed = crate::navhistory::departure_origin(app);
     crate::workspace::new_untitled_document(app);
     crate::navhistory::record_departure_if_moved(app, departed);
@@ -58,7 +63,7 @@ pub(crate) fn tab_switch(app: &mut App, idx: usize, effects: &mut Effects) {
         messages::warn(app, "no tab at that number");
         return;
     }
-    app.focus_pane(Pane::Editor, effects);
+    app.set_focus_pane(Pane::Editor, effects).ignore_refused();
 }
 
 pub(crate) fn trash(app: &mut App, effects: &mut Effects) {
@@ -109,7 +114,10 @@ mod tests {
         let mut app = app();
         app.frame = Some(crate::app::FrameSize::new(120, 34));
         app.splits.left.show();
-        app.focus_pane(Pane::Tabs, &mut Effects::default());
+        assert_eq!(
+            app.set_focus_pane(Pane::Tabs, &mut Effects::default()),
+            crate::focus::FocusChange::Moved
+        );
         let active_before = app.active;
 
         let mut effects = Effects::default();
@@ -132,7 +140,10 @@ mod tests {
         let mut app = app();
         app.frame = Some(crate::app::FrameSize::new(120, 34));
         let second = app.open_document(Buffer::new("second"));
-        app.focus_pane(Pane::Tabs, &mut Effects::default());
+        assert_eq!(
+            app.set_focus_pane(Pane::Tabs, &mut Effects::default()),
+            crate::focus::FocusChange::Moved
+        );
 
         let mut effects = Effects::default();
         handle_global_command(&mut app, GlobalCommand::TabSwitch(1), &mut effects);

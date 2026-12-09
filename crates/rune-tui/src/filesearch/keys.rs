@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use crate::app::App;
 use crate::binding::{Binding, KeyPattern, resolve_in};
+use crate::focus::FocusChange;
 use crate::keymap::{KeyCode, KeyInput, KeyOutcome, Mods};
 use crate::listnav::ListCommand;
 use crate::pane::Pane;
@@ -133,14 +134,16 @@ pub(super) fn open_selected(app: &mut App, effects: &mut Effects) {
         if let crate::explorer_preview::Promotion::Promoted(_) =
             crate::explorer_preview::promote(app, effects)
         {
-            app.focus_pane(Pane::Editor, effects);
+            app.set_focus_pane(Pane::Editor, effects).ignore_refused();
         }
         return;
     }
 
     if crate::workspace::open_path_checked(app, &path, effects).is_some() {
         close(app);
-        app.focus_pane(Pane::Editor, effects);
+        if app.set_focus_pane(Pane::Editor, effects) == FocusChange::Refused {
+            return;
+        }
         crate::navhistory::record_departure_if_moved(app, departed);
     }
 }

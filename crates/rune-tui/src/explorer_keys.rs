@@ -2,6 +2,7 @@ use crate::app::App;
 use crate::explorer::{self, ensure_visible};
 use crate::explorer_preview;
 use crate::explorer_search::{self, EXPLORER_SEARCH_BINDINGS};
+use crate::focus::FocusChange;
 use crate::keymap::{Binding, KeyCode, KeyInput, KeyOutcome, KeyPattern, Mods, resolve_in};
 use crate::pane::Pane;
 use crate::runtime::Effects;
@@ -175,21 +176,22 @@ pub(crate) fn open_selected(app: &mut App, effects: &mut Effects) {
 
     if explorer_preview::shown_path(app) == Some(target.as_path()) {
         if let explorer_preview::Promotion::Promoted(_) = explorer_preview::promote(app, effects) {
-            app.focus_pane(Pane::Editor, effects);
+            app.set_focus_pane(Pane::Editor, effects).ignore_refused();
         }
         return;
     }
 
     if workspace::open_path_checked(app, &target, effects).is_some() {
-        app.focus_pane(Pane::Editor, effects);
+        if app.set_focus_pane(Pane::Editor, effects) == FocusChange::Refused {
+            return;
+        }
         crate::navhistory::record_departure_if_moved(app, departed);
     }
 }
 
 fn leave(app: &mut App, effects: &mut Effects) {
     let departed = crate::navhistory::departure_origin(app);
-    app.focus_pane(Pane::Editor, effects);
-    if app.focus() != Pane::Editor {
+    if app.set_focus_pane(Pane::Editor, effects) == FocusChange::Refused {
         return;
     }
     crate::navhistory::record_departure_if_moved(app, departed);

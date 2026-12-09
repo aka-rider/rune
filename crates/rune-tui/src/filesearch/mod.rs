@@ -5,6 +5,7 @@ use nucleo_matcher::{Config, Matcher};
 
 use crate::app::App;
 use crate::commands::mouse::WHEEL_ROWS;
+use crate::focus::FocusChange;
 use crate::listnav;
 use crate::pane::Pane;
 use crate::pointer::{MouseInput, MouseKind};
@@ -79,12 +80,15 @@ pub(crate) fn open(app: &mut App, effects: &mut Effects) {
         },
         clearance,
     );
+    if app.set_focus_pane(Pane::Explorer, effects) == FocusChange::Refused {
+        close(app);
+        return;
+    }
     effects.cmds.push(crate::runtime::filesearch_scan_cmd(
         Arc::clone(&app.vfs),
         root.clone(),
         generation,
     ));
-    app.focus_pane(Pane::Explorer, effects);
 
     if let Some(db) = app.db.as_ref() {
         effects
@@ -117,7 +121,7 @@ pub(crate) fn cancel(app: &mut App, effects: &mut Effects) {
     if let Some(target) = return_to.live(app) {
         workspace::switch_to(app, target);
     }
-    app.focus_pane(Pane::Editor, effects);
+    app.set_focus_pane(Pane::Editor, effects).ignore_refused();
 }
 
 pub(crate) fn mouse(app: &mut App, input: MouseInput, effects: &mut Effects) {

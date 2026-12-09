@@ -428,7 +428,10 @@ mod tests {
             if pane == Pane::Messages {
                 crate::messages::toggle(&mut app, &mut Effects::default());
             }
-            app.focus_pane(pane, &mut Effects::default());
+            assert_eq!(
+                app.set_focus_pane(pane, &mut Effects::default()),
+                crate::focus::FocusChange::Moved
+            );
             assert_eq!(app.focus(), pane, "test setup: {pane:?} must be focusable");
 
             let mut effects = Effects::default();

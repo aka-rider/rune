@@ -159,7 +159,7 @@ pub fn toggle(app: &mut App, effects: &mut Effects) {
         focus(app, effects);
     } else if app.focus() == Pane::Messages {
         collapse(app);
-        app.focus_pane(Pane::Editor, effects);
+        app.set_focus_pane(Pane::Editor, effects).ignore_refused();
     } else {
         focus(app, effects);
     }
@@ -167,7 +167,7 @@ pub fn toggle(app: &mut App, effects: &mut Effects) {
 
 fn focus(app: &mut App, effects: &mut Effects) {
     app.messages.armed = None;
-    app.focus_pane(Pane::Messages, effects);
+    app.set_focus_pane(Pane::Messages, effects).ignore_refused();
 }
 
 pub fn collapse(app: &mut App) {
@@ -306,7 +306,7 @@ pub fn handle_key(app: &mut App, key: KeyInput, effects: &mut Effects) -> bool {
     match key.code {
         KeyCode::Escape => {
             collapse(app);
-            app.focus_pane(Pane::Editor, effects);
+            app.set_focus_pane(Pane::Editor, effects).ignore_refused();
             true
         }
         KeyCode::Up => {

@@ -76,7 +76,10 @@ fn escape_from_the_explorer_promotes_the_live_preview() {
     // `on_focus_changed` only reacts to an actual TRANSITION — land on the
     // Explorer first (browsing it is what minted the preview above in the
     // first place).
-    app.focus_pane(Pane::Explorer, &mut effects);
+    assert_eq!(
+        app.set_focus_pane(Pane::Explorer, &mut effects),
+        crate::focus::FocusChange::Moved
+    );
 
     crate::app::update(&mut app, Msg::Key(ESCAPE), &mut effects);
 
@@ -106,7 +109,10 @@ fn ctrl_b_hiding_the_column_promotes_the_live_preview() {
     let mut effects = Effects::default();
     preview_one_file(&mut app, &mut effects);
     let id = app.explorer.preview.as_ref().expect("preview minted").id;
-    app.focus_pane(Pane::Explorer, &mut effects);
+    assert_eq!(
+        app.set_focus_pane(Pane::Explorer, &mut effects),
+        crate::focus::FocusChange::Moved
+    );
     assert!(app.splits.left.is_shown(), "column starts visible");
 
     crate::app::update(&mut app, Msg::Key(ctrl('b')), &mut effects);
@@ -136,7 +142,10 @@ fn enter_on_a_file_row_promotes_the_preview_via_the_direct_call_path() {
     preview_one_file(&mut app, &mut effects);
     let id = app.explorer.preview.as_ref().expect("preview minted").id;
     let tabs_before = app.documents.order().len();
-    app.focus_pane(Pane::Explorer, &mut effects);
+    assert_eq!(
+        app.set_focus_pane(Pane::Explorer, &mut effects),
+        crate::focus::FocusChange::Moved
+    );
 
     let enter = crate::keymap::KeyInput {
         code: crate::keymap::KeyCode::Enter,
@@ -171,7 +180,10 @@ fn escape_from_the_tabs_pane_has_no_preview_left_to_promote() {
     preview_one_file(&mut app, &mut effects);
     let preview_id = app.explorer.preview.as_ref().expect("preview minted").id;
     let tabs_before = app.documents.order().len();
-    app.focus_pane(Pane::Explorer, &mut effects);
+    assert_eq!(
+        app.set_focus_pane(Pane::Explorer, &mut effects),
+        crate::focus::FocusChange::Moved
+    );
 
     crate::app::update(&mut app, Msg::Key(ctrl('t')), &mut effects);
     assert!(
@@ -227,7 +239,10 @@ fn a_click_the_tab_cap_refuses_to_promote_still_moves_the_caret_and_reports_the_
     load_entries(&mut app, &["c.md"]);
     let mut effects = Effects::default();
     preview_one_file(&mut app, &mut effects);
-    app.focus_pane(Pane::Explorer, &mut effects);
+    assert_eq!(
+        app.set_focus_pane(Pane::Explorer, &mut effects),
+        crate::focus::FocusChange::Moved
+    );
     app.sync_view();
     assert!(app.explorer.preview.is_some(), "test setup: preview minted");
 

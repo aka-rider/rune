@@ -120,7 +120,7 @@ fn land(app: &mut App, id: DocumentId, offset: usize, effects: &mut Effects) {
     if cross_doc {
         workspace::switch_to(app, id);
     }
-    app.focus_pane(Pane::Editor, effects);
+    app.set_focus_pane(Pane::Editor, effects).ignore_refused();
     let Some(doc) = app.doc_mut(id) else {
         return;
     };

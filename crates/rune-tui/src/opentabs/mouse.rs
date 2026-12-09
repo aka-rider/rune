@@ -3,6 +3,7 @@ use ratatui::layout::Rect;
 use crate::app::App;
 use crate::commands::mouse::WHEEL_ROWS;
 use crate::explorer_preview::Promotion;
+use crate::focus::FocusChange;
 use crate::pane::Pane;
 use crate::pointer::{MouseButton, MouseInput, MouseKind};
 use crate::runtime::Effects;
@@ -31,7 +32,7 @@ fn scroll(app: &mut App, delta: isize) {
 
 fn promote_preview(app: &mut App, effects: &mut Effects) {
     if let Promotion::Promoted(_) = crate::explorer_preview::promote(app, effects) {
-        app.focus_pane(Pane::Editor, effects);
+        app.set_focus_pane(Pane::Editor, effects).ignore_refused();
     }
 }
 
@@ -46,7 +47,7 @@ fn mouse_down(app: &mut App, input: MouseInput, effects: &mut Effects) {
 
     let Some(index) = index else {
         app.pointer.end_click_run();
-        app.focus_pane(Pane::Tabs, effects);
+        app.set_focus_pane(Pane::Tabs, effects).ignore_refused();
         return;
     };
 
@@ -55,8 +56,7 @@ fn mouse_down(app: &mut App, input: MouseInput, effects: &mut Effects) {
         .pointer
         .register_row_click(now, input.column, input.row, index);
 
-    app.focus_pane(Pane::Tabs, effects);
-    if app.focus() != Pane::Tabs {
+    if app.set_focus_pane(Pane::Tabs, effects) == FocusChange::Refused {
         return;
     }
     super::select_index(app, index);

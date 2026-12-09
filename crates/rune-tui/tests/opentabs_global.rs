@@ -63,9 +63,12 @@ fn ctrl_w_on_the_tabs_pane_requests_closing_the_active_document() {
     // Focus is gated on `LayoutMode` — show the column first so `Tabs`
     // is actually painted and focusable.
     session.app_mut().splits.left.show();
-    session
-        .app_mut()
-        .focus_pane(Pane::Tabs, &mut Effects::default());
+    assert_eq!(
+        session
+            .app_mut()
+            .set_focus_pane(Pane::Tabs, &mut Effects::default()),
+        rune_tui::focus::FocusChange::Moved
+    );
     session.app_mut().tabs.nav.cursor = 0; // a.md's row — deliberately NOT the active document
 
     let mut effects = Effects::default();
@@ -86,9 +89,12 @@ fn ctrl_w_from_editor_focus_closes_the_active_clean_document() {
     let first = session.app().active;
     let second = open_second(&mut session);
     assert_eq!(session.app().active, second);
-    session
-        .app_mut()
-        .focus_pane(Pane::Editor, &mut Effects::default());
+    assert_eq!(
+        session
+            .app_mut()
+            .set_focus_pane(Pane::Editor, &mut Effects::default()),
+        rune_tui::focus::FocusChange::Moved
+    );
 
     let mut effects = Effects::default();
     app::update(session.app_mut(), Msg::Key(ctrl_w()), &mut effects);
@@ -117,9 +123,12 @@ fn ctrl_w_from_editor_focus_on_a_dirty_document_arms_the_guard() {
     let second = open_second(&mut session);
     edit::insert_char(session.app_mut(), second, '!');
     assert!(session.app().doc(second).unwrap().is_dirty());
-    session
-        .app_mut()
-        .focus_pane(Pane::Editor, &mut Effects::default());
+    assert_eq!(
+        session
+            .app_mut()
+            .set_focus_pane(Pane::Editor, &mut Effects::default()),
+        rune_tui::focus::FocusChange::Moved
+    );
 
     let mut effects = Effects::default();
     app::update(session.app_mut(), Msg::Key(ctrl_w()), &mut effects);
@@ -144,9 +153,12 @@ fn ctrl_1_switches_to_the_first_tab() {
     let mut session = open_seeded();
     let first = session.app().active;
     open_second(&mut session);
-    session
-        .app_mut()
-        .focus_pane(Pane::Editor, &mut Effects::default());
+    assert_eq!(
+        session
+            .app_mut()
+            .set_focus_pane(Pane::Editor, &mut Effects::default()),
+        rune_tui::focus::FocusChange::Moved
+    );
 
     let mut effects = Effects::default();
     app::update(session.app_mut(), Msg::Key(ctrl('1')), &mut effects);
@@ -169,9 +181,12 @@ fn ctrl_0_switches_to_the_tenth_tab() {
     let tenth = session.app().documents.order()[9];
     let away = session.app().documents.order()[0];
     workspace::switch_to(session.app_mut(), away); // away from the tenth
-    session
-        .app_mut()
-        .focus_pane(Pane::Editor, &mut Effects::default());
+    assert_eq!(
+        session
+            .app_mut()
+            .set_focus_pane(Pane::Editor, &mut Effects::default()),
+        rune_tui::focus::FocusChange::Moved
+    );
 
     let mut effects = Effects::default();
     app::update(session.app_mut(), Msg::Key(ctrl('0')), &mut effects);
@@ -192,9 +207,12 @@ fn ctrl_1_from_explorer_focus_switches_tabs() {
     // Focus is gated on `LayoutMode` — show the column first so
     // `Explorer` is actually painted and focusable.
     session.app_mut().splits.left.show();
-    session
-        .app_mut()
-        .focus_pane(Pane::Explorer, &mut Effects::default());
+    assert_eq!(
+        session
+            .app_mut()
+            .set_focus_pane(Pane::Explorer, &mut Effects::default()),
+        rune_tui::focus::FocusChange::Moved
+    );
 
     let mut effects = Effects::default();
     app::update(session.app_mut(), Msg::Key(ctrl('1')), &mut effects);
@@ -211,9 +229,12 @@ fn an_out_of_range_tab_digit_is_a_no_op() {
     open_second(&mut session);
     assert_eq!(session.app().documents.order().len(), 2);
     let before = session.app().active;
-    session
-        .app_mut()
-        .focus_pane(Pane::Editor, &mut Effects::default());
+    assert_eq!(
+        session
+            .app_mut()
+            .set_focus_pane(Pane::Editor, &mut Effects::default()),
+        rune_tui::focus::FocusChange::Moved
+    );
 
     let mut effects = Effects::default();
     app::update(session.app_mut(), Msg::Key(ctrl('9')), &mut effects);
