@@ -17,7 +17,7 @@
 //! computes wrap segments (`WrapMap`, `wrap_line`,
 //! `slice_spans`); the sibling `query` submodule answers coordinate
 //! questions about them (`WrapSnapshot`'s `syntax_to_wrap`/`wrap_to_syntax`/
-//! `visual_col`/`cluster_columns`/etc). `WrapSegment` is defined here,
+//! `visual_col`/`cluster_stops`/etc). `WrapSegment` is defined here,
 //! where it's produced, and read by both halves.
 
 mod decor;
@@ -26,7 +26,7 @@ mod table;
 mod width;
 
 pub use decor::{SegDecor, SegDecorPiece};
-pub use query::{WrapSnapshot, line_visual_col};
+pub use query::{ClusterStop, WrapSnapshot, line_visual_col};
 
 pub use table::TableSegInfo;
 pub use width::{

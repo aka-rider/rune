@@ -38,7 +38,7 @@ pub struct SegDecorPiece {
 
 /// A `WrapSegment`'s own decoration: sibling to `table`, never inside
 /// `spans`, so the wrap query layer (`syntax_to_wrap`/`wrap_to_syntax`/
-/// `visual_col`/`cluster_columns`) stays byte-exact over span text
+/// `visual_col`/`cluster_stops`) stays byte-exact over span text
 /// alone (module docs).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SegDecor {

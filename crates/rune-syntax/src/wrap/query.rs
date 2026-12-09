@@ -4,7 +4,7 @@
 //! questions about the segments `super::WrapMap` already computed. It
 //! stores no copy of the document — an `Identical` span's visible text is
 //! recovered from the caller-supplied `content: &str` on every query that
-//! needs it (`visual_col`/`cluster_columns`), never cached here, so a
+//! needs it (`visual_col`/`cluster_stops`), never cached here, so a
 //! `WrapSnapshot` never owns an O(document) allocation of its own.
 
 use super::WrapSegment;
@@ -126,6 +126,13 @@ pub fn line_visual_col(line_text: &str, byte_col: usize) -> usize {
     cells_up_to(line_text, &bounds, byte_col)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClusterStop {
+    pub byte: usize,
+    pub cells: usize,
+    pub syntax: SyntaxPoint,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct WrapSnapshot {
     // `segments` IS the row index at THIS layer — row `i` is always
@@ -215,16 +222,39 @@ impl WrapSnapshot {
         let Some(seg) = self.segment_at(wp.row) else {
             return SyntaxPoint { line: 0, col: 0 };
         };
-        let local = if seg.table.is_some() {
-            table::source_col(&seg.spans, wp.col).min(seg.source.len())
+        let byte = if seg.table.is_some() {
+            wp.col
         } else {
-            let seg_len = Self::segment_len(seg);
-            snap_to_grapheme_boundary(content, &seg.spans, wp.col.min(seg_len))
+            snap_to_grapheme_boundary(content, &seg.spans, wp.col.min(Self::segment_len(seg)))
+        };
+        Self::boundary_to_syntax(seg, byte)
+    }
+
+    fn boundary_to_syntax(seg: &WrapSegment, byte: usize) -> SyntaxPoint {
+        let local = if seg.table.is_some() {
+            table::source_col(&seg.spans, byte).min(seg.source.len())
+        } else {
+            byte
         };
         SyntaxPoint {
             line: seg.model_line,
             col: seg.source.start + local,
         }
+    }
+
+    pub fn cluster_stops(&self, content: &str, row: usize) -> Vec<ClusterStop> {
+        let Some(seg) = self.segment_at(row) else {
+            return Vec::new();
+        };
+        let (text, bounds) = spans_text_and_bounds(content, &seg.spans);
+        std::iter::once((0, 0))
+            .chain(cluster_ends(&text, &bounds))
+            .map(|(byte, cells)| ClusterStop {
+                byte,
+                cells,
+                syntax: Self::boundary_to_syntax(seg, byte),
+            })
+            .collect()
     }
 
     pub fn segment_len_at(&self, row: usize) -> usize {
@@ -236,19 +266,6 @@ impl WrapSnapshot {
             return 0;
         };
         visual_col(content, &seg.spans, byte_col)
-    }
-
-    /// `row`'s grapheme cluster boundaries as `(byte column, cells before
-    /// it)`, from `(0, 0)` through the row's end. `visual_col` of a byte
-    /// column is the cells of the first boundary at or past it.
-    pub fn cluster_columns(&self, content: &str, row: usize) -> Vec<(usize, usize)> {
-        let Some(seg) = self.segment_at(row) else {
-            return vec![(0, 0)];
-        };
-        let (text, bounds) = spans_text_and_bounds(content, &seg.spans);
-        std::iter::once((0, 0))
-            .chain(cluster_ends(&text, &bounds))
-            .collect()
     }
 
     pub fn model_line_to_first_row(&self, line: usize) -> usize {

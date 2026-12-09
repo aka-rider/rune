@@ -158,7 +158,7 @@ fn rendered_span_text_and_cell_map_split_together_buffer_range_stays_whole() {
 /// joins to the ZWJ starting the next span, because that span's text
 /// is segmented on its own, starting fresh — two single-width cells,
 /// not one fused cluster (a lone ZWJ has nothing to join to at the
-/// start of a string). `visual_col`/`cluster_columns` must agree,
+/// start of a string). `visual_col`/`cluster_stops` must agree,
 /// or a cursor's computed column stops lining up with any real `Cell`
 /// — the caret placer's "no matching column" fallback then
 /// appends a synthetic caret cell at the row's END, out of
@@ -204,7 +204,10 @@ fn visual_col_does_not_fuse_a_zwj_across_a_span_boundary() {
     };
     let wrap = WrapMap::new(80).sync(content, &[line]);
     assert_eq!(
-        wrap.cluster_columns(content, 0),
+        wrap.cluster_stops(content, 0)
+            .iter()
+            .map(|s| (s.byte, s.cells))
+            .collect::<Vec<_>>(),
         vec![(0, 0), (1, 1), (4, 1), (content.len(), 3)]
     );
 }

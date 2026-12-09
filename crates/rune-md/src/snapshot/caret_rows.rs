@@ -1,15 +1,9 @@
-//! Caret rows: where a caret can sit on screen, row by row. Every place a
-//! caret is drawn (`place`) and every row a vertical motion can reach
-//! (`step`) come from the same mapping, so a caret row's stops are exactly
-//! the offsets that draw on that row: a step to another caret row always
-//! changes the caret's offset, and the caret always shows on the row it
-//! stepped to.
-
 use std::num::NonZeroUsize;
 
 use rune_core::assert_invariant;
 use rune_core::buffer::Buffer;
 use rune_core::coords::{BufferOffset, BufferPoint, DisplayRow, VisualCol, WrapPoint, WrapRow};
+use rune_syntax::wrap::ClusterStop;
 
 use crate::element::doc::ViewSnapshotsInner;
 
@@ -26,9 +20,6 @@ pub enum Direction {
     Down,
 }
 
-/// Where a vertical step landed: the offset in the view it was measured in,
-/// and how to find the same caret row again once the landing reflows its
-/// line, for `CaretRows::land`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Landing {
     pub offset: BufferOffset,
@@ -39,22 +30,18 @@ pub struct Landing {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Anchor {
-    /// The step stayed on the origin's line, `rows` caret rows away.
     Within {
         origin: BufferOffset,
         rows: NonZeroUsize,
     },
-    /// The step entered another line, `rows` caret rows past the side it
-    /// entered from.
-    Entered { rows: usize },
+    Entered {
+        rows: usize,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
-    /// A caret row exists that way; the landing's offset differs from the
-    /// offset the step started at.
     To(Landing),
-    /// No caret row exists that way.
     Edge,
 }
 
@@ -72,7 +59,6 @@ struct Row {
 }
 
 impl Row {
-    /// A caret row has at least one stop; `None` is a wrap row no offset draws on.
     fn new(wrap_row: usize, stops: &[Stop]) -> Option<Row> {
         let (&first, rest) = stops.split_first()?;
         Some(Row {
@@ -82,7 +68,6 @@ impl Row {
         })
     }
 
-    /// The last stop at or before `desired`, else the first.
     fn pick(&self, desired: VisualCol) -> BufferOffset {
         let stop = std::iter::once(self.first)
             .chain(self.rest.iter().copied())
@@ -116,7 +101,6 @@ impl<'a> CaretRows<'a> {
         }
     }
 
-    /// Moves `rows` caret rows from `from`, or as many as exist that way.
     pub fn step(
         &self,
         from: BufferOffset,
@@ -195,13 +179,9 @@ impl<'a> CaretRows<'a> {
         })
     }
 
-    /// Re-resolves `landing` in this view. A step that stayed on the
-    /// origin's line is taken again from the origin, since that line now
-    /// lays out around the caret; a step that entered another line lands
-    /// `rows` caret rows past the side it entered from, at the stop nearest
-    /// `desired`. Never returns the origin.
     pub fn land(&self, landing: Landing, desired: VisualCol) -> BufferOffset {
         let rows_past_entry = match landing.anchor {
+            // The origin's line now lays out around the caret, so retake the step.
             Anchor::Within { origin, rows } => {
                 return match self.step(origin, desired, landing.direction, rows) {
                     Step::To(again) => again.offset,
@@ -229,7 +209,6 @@ impl<'a> CaretRows<'a> {
             .unwrap_or(0)
     }
 
-    /// The stop nearest `desired` on `line`'s first caret row.
     pub fn on_line(&self, line: usize, desired: VisualCol) -> BufferOffset {
         let rows = self.line_rows(line);
         assert_invariant!(!rows.is_empty(), || format!("line {line} has no caret row"));
@@ -239,8 +218,6 @@ impl<'a> CaretRows<'a> {
         )
     }
 
-    /// The stop nearest `desired` on the first caret row drawn at or below
-    /// `display_row`, else the last caret row of the document.
     pub fn at_or_below(&self, display_row: DisplayRow, desired: VisualCol) -> BufferOffset {
         let wrap_row = self.view.display.display_to_wrap(display_row).0;
         let first_line = self.view.wrap.row_to_model_line(wrap_row);
@@ -257,8 +234,6 @@ impl<'a> CaretRows<'a> {
         last.map_or(BufferOffset(self.buf.len()), |row| row.pick(desired))
     }
 
-    /// The stop nearest `desired` on the last caret row drawn at or above
-    /// `display_row`, else the first caret row of the document.
     pub fn at_or_above(&self, display_row: DisplayRow, desired: VisualCol) -> BufferOffset {
         let wrap_row = self.view.display.display_to_wrap(display_row).0;
         let last_line = self.view.wrap.row_to_model_line(wrap_row);
@@ -281,38 +256,27 @@ impl<'a> CaretRows<'a> {
         self.view.wrap.syntax_to_wrap(sp)
     }
 
-    /// `line`'s caret rows in display order, each with its stops sorted by
-    /// column. Candidates are every cluster boundary of every wrap row of
-    /// the line, mapped to the buffer offset a caret takes there, plus the
-    /// line's own end, which `End` reaches and a boundary misses when the
-    /// line ends in a byte the view does not draw (a lone `\r`). Each
-    /// offset joins the row `place` draws it on, never the row it was found
-    /// on; where several draw in one cell, the line's end wins, else the
-    /// first. A wrap row no offset draws on (a rendered table's extra rows)
-    /// is not a caret row.
     fn line_rows(&self, line: usize) -> Vec<Row> {
+        // Each candidate offset joins the row `place` draws it on, never the row
+        // it was found on; the line's end is a candidate because a lone `\r` hides
+        // it from every boundary. Where several draw in one cell, the line's end
+        // wins, else the first. A wrap row no offset draws on is not a caret row.
         let wrap = &self.view.wrap;
         let content = self.buf.content();
         let first = wrap.model_line_to_first_row(line);
-        let columns: Vec<(usize, Vec<(usize, usize)>)> = (first..wrap.total_rows())
+        let columns: Vec<(usize, Vec<ClusterStop>)> = (first..wrap.total_rows())
             .take_while(|&r| wrap.row_to_model_line(r) == line)
-            .map(|r| (r, wrap.cluster_columns(content, r)))
+            .map(|r| (r, wrap.cluster_stops(content, r)))
             .collect();
         let mut stops: Vec<Vec<Stop>> = columns.iter().map(|_| Vec::new()).collect();
         let line_end = self.buf.caret_offset(BufferPoint {
             line,
             col: usize::MAX,
         });
-        let boundaries = columns.iter().flat_map(|(wrap_row, boundaries)| {
-            boundaries.iter().map(|&(byte, _)| {
-                let sp = wrap.wrap_to_syntax(
-                    content,
-                    WrapPoint {
-                        row: *wrap_row,
-                        col: byte,
-                    },
-                );
-                self.buf.caret_offset(self.view.syntax.syntax_to_buffer(sp))
+        let boundaries = columns.iter().flat_map(|(_, boundaries)| {
+            boundaries.iter().map(|b| {
+                self.buf
+                    .caret_offset(self.view.syntax.syntax_to_buffer(b.syntax))
             })
         });
         for offset in std::iter::once(line_end).chain(boundaries) {
@@ -321,10 +285,8 @@ impl<'a> CaretRows<'a> {
                 continue;
             };
             let col = columns.get(index).map_or(0, |(_, b)| {
-                let first_at_or_past = b.partition_point(|&(byte, _)| byte < at.col);
-                b.get(first_at_or_past)
-                    .or(b.last())
-                    .map_or(0, |&(_, cells)| cells)
+                let first_at_or_past = b.partition_point(|s| s.byte < at.col);
+                b.get(first_at_or_past).or(b.last()).map_or(0, |s| s.cells)
             });
             if let Some(row) = stops.get_mut(index) {
                 row.push(Stop { col, offset });

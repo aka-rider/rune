@@ -166,15 +166,20 @@ fn syntax_to_wrap_on_an_unwrapped_single_segment_line_clamps_col_to_its_own_leng
 }
 
 #[test]
-fn cluster_columns_stay_in_step_with_visual_col_from_column_zero() {
+fn cluster_stops_stay_in_step_with_visual_col_from_column_zero() {
     let content = "hello";
     let line = one_span_line(content);
     let wrap = WrapMap::new(80).sync(content, &[line]);
 
-    for (byte_col, cells) in wrap.cluster_columns(content, 0) {
+    for (byte_col, cells) in wrap
+        .cluster_stops(content, 0)
+        .iter()
+        .map(|s| (s.byte, s.cells))
+        .collect::<Vec<_>>()
+    {
         assert_eq!(wrap.visual_col(content, 0, byte_col), cells);
     }
-    assert_eq!(wrap.cluster_columns(content, 0).len(), content.len() + 1);
+    assert_eq!(wrap.cluster_stops(content, 0).len(), content.len() + 1);
 }
 
 #[test]

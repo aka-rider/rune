@@ -137,9 +137,17 @@ fn query_outputs_agree_with_and_without_decor_when_the_row_structure_is_unchange
         assert_eq!(vis_d, vis_p, "visual_col diverged at col {col}");
     }
     assert_eq!(
-        wrap_decorated.cluster_columns(content, 0),
-        wrap_plain.cluster_columns(content, 0),
-        "cluster_columns diverged"
+        wrap_decorated
+            .cluster_stops(content, 0)
+            .iter()
+            .map(|s| (s.byte, s.cells))
+            .collect::<Vec<_>>(),
+        wrap_plain
+            .cluster_stops(content, 0)
+            .iter()
+            .map(|s| (s.byte, s.cells))
+            .collect::<Vec<_>>(),
+        "cluster_stops diverged"
     );
 }
 

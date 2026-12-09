@@ -38,6 +38,7 @@ mod support;
 
 use std::time::{Duration, Instant};
 
+use rune_syntax::wrap::WrapMode;
 use rune_tui::keymap::KeyCode;
 use rune_tui::runtime::Effects;
 use support::{
@@ -347,5 +348,38 @@ fn render_frame_cost_under_budget_with_a_common_word_selected_on_a_5k_line_code_
          document was {:.3} ms over {RENDER_FRAMES} frames (budget: {:.3} ms)",
         per_frame.as_secs_f64() * 1_000.0,
         CODE_FRAME_BUDGET.as_secs_f64() * 1_000.0
+    );
+}
+
+const LONG_LINE_STEP_BUDGET: Duration = Duration::from_millis(50);
+
+#[ignore = "This is a wall-clock bound that must ONLY run via the explicit \
+            release invocation in Make (rust-perf-guard). It is inherently \
+            flaky inside ordinary parallel debug `cargo nextest run` and is marked \
+            #[ignore] for that reason."]
+#[test]
+fn up_and_down_across_a_16k_char_unwrapped_line_stay_under_budget() {
+    let long_line = "lorem ipsum dolor sit amet ".repeat(16_384 / 27 + 1);
+    let mut app = app_for(&format!("above\n{long_line}\nbelow\n"), "/x/long.md");
+    app.active_doc_mut().viewport.wrap_mode = WrapMode::Off;
+    app.sync_view();
+
+    let start = Instant::now();
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Up);
+    press(&mut app, KeyCode::Up);
+    let per_step = start.elapsed() / 4;
+
+    assert_eq!(
+        app.active_doc().cursors().primary().position.get(),
+        0,
+        "two Downs and two Ups must return to the start, or this gate measures nothing"
+    );
+    assert!(
+        per_step < LONG_LINE_STEP_BUDGET,
+        "average Up/Down cost across a 16K-char unwrapped line was {:.2} ms (budget: {:.0} ms)",
+        per_step.as_secs_f64() * 1_000.0,
+        LONG_LINE_STEP_BUDGET.as_secs_f64() * 1_000.0
     );
 }

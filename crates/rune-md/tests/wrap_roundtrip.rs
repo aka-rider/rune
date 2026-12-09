@@ -1,5 +1,5 @@
 //! WP4.S2: round-trip proptest, plus pinned CJK/emoji/tab cases, for
-//! `visual_col`/`cluster_columns`.
+//! `visual_col`/`cluster_stops`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use proptest::prelude::*;
@@ -122,7 +122,7 @@ proptest! {
 }
 
 // ---------------------------------------------------------------------
-// Pinned CJK / emoji / tab cases for visual_col / cluster_columns.
+// Pinned CJK / emoji / tab cases for visual_col / cluster_stops.
 // ---------------------------------------------------------------------
 
 fn wrap_for(
@@ -141,10 +141,14 @@ fn wrap_for(
 }
 
 #[test]
-fn cjk_double_width_cluster_columns_agree_with_visual_col() {
+fn cjk_double_width_cluster_stops_agree_with_visual_col() {
     let (buf, wrap) = wrap_for("汉字テスト\n", 80);
     // Each of these 5 chars is double-width (visual width 2), 3 bytes each.
-    let columns = wrap.cluster_columns(buf.content(), 0);
+    let columns = wrap
+        .cluster_stops(buf.content(), 0)
+        .iter()
+        .map(|s| (s.byte, s.cells))
+        .collect::<Vec<_>>();
     assert_eq!(
         columns,
         vec![(0, 0), (3, 2), (6, 4), (9, 6), (12, 8), (15, 10)]
@@ -167,7 +171,12 @@ fn emoji_zwj_family_width_round_trips() {
         assert!(visual >= last_visual);
         last_visual = visual;
     }
-    for (byte_col, cells) in wrap.cluster_columns(buf.content(), 0) {
+    for (byte_col, cells) in wrap
+        .cluster_stops(buf.content(), 0)
+        .iter()
+        .map(|s| (s.byte, s.cells))
+        .collect::<Vec<_>>()
+    {
         assert!(byte_col <= line_len);
         assert_eq!(wrap.visual_col(buf.content(), 0, byte_col), cells);
     }
@@ -181,5 +190,11 @@ fn tab_expands_to_next_stop_of_four() {
     assert_eq!(wrap.visual_col(buf.content(), 0, 0), 0); // before 'a'
     assert_eq!(wrap.visual_col(buf.content(), 0, 1), 1); // before '\t', after 'a'
     assert_eq!(wrap.visual_col(buf.content(), 0, 2), 4); // before 'b', after the tab stop
-    assert!(wrap.cluster_columns(buf.content(), 0).contains(&(2, 4))); // 'b' starts at byte 2
+    assert!(
+        wrap.cluster_stops(buf.content(), 0)
+            .iter()
+            .map(|s| (s.byte, s.cells))
+            .collect::<Vec<_>>()
+            .contains(&(2, 4))
+    ); // 'b' starts at byte 2
 }

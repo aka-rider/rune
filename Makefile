@@ -61,6 +61,7 @@ perf-guard:
 	$(CARGO) nextest run -p rune-tui --release --test perf_guard --run-ignored only -E 'test(=render_frame_cost_under_budget_with_the_caret_on_an_unmatched_bracket)'
 	$(CARGO) nextest run -p rune-tui --release --test perf_guard --run-ignored only -E 'test(=render_frame_cost_under_budget_with_a_common_word_selected_on_a_5k_line_code_document)'
 	$(CARGO) nextest run -p rune-tui --release --test perf_guard --run-ignored only -E 'test(=bootstrap_first_draw_stays_bounded_on_a_large_document)'
+	$(CARGO) nextest run -p rune-tui --release --test perf_guard --run-ignored only -E 'test(=up_and_down_across_a_16k_char_unwrapped_line_stay_under_budget)'
 
 # One invocation, one test, for the same reason as perf-guard.
 # Debug profile on purpose: keeps the buffer/undo/render debug_asserts armed.
