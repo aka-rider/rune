@@ -433,6 +433,10 @@ impl Session {
         }
     }
 
+    pub fn store_file(&self) -> Option<PathBuf> {
+        self.state.store_home.as_ref().map(StoreHome::db_path)
+    }
+
     pub fn app(&self) -> &App {
         &self.state.app
     }

@@ -6,6 +6,9 @@ use rune_db::{DbEvent, ObsId, OnEvent, Store};
 use crate::document::DocumentId;
 use crate::runtime::{LoopTx, Msg};
 
+const WAIT_ON_ATTACHED_BRIDGE: &str =
+    "waited for a database event on a bridge attached to the run loop: its events go to the loop";
+
 enum Sink {
     Buffering(VecDeque<DbEvent>),
     Live(LoopTx),
@@ -75,6 +78,9 @@ impl DbBridge {
             let pos = buf.iter().position(&mut pred)?;
             buf.remove(pos)
         })
+        .unwrap_or_else(|| DbEvent::Fatal {
+            error: WAIT_ON_ATTACHED_BRIDGE.to_string(),
+        })
     }
 
     pub fn call_blocking(
@@ -96,19 +102,26 @@ impl DbBridge {
     }
 
     pub fn wait_until_bootstrap_event_arrived(&self, mut pred: impl FnMut(&DbEvent) -> bool) {
-        self.wait_bootstrap(|buf| buf.iter().any(&mut pred).then_some(()));
+        // An attached bridge buffers nothing, so there is nothing to wait for;
+        // the consuming wait reports it.
+        let _attached_or_arrived =
+            self.wait_bootstrap(|buf| buf.iter().any(&mut pred).then_some(()));
     }
 
-    fn wait_bootstrap<R>(&self, mut take: impl FnMut(&mut VecDeque<DbEvent>) -> Option<R>) -> R {
+    fn wait_bootstrap<R>(
+        &self,
+        mut take: impl FnMut(&mut VecDeque<DbEvent>) -> Option<R>,
+    ) -> Option<R> {
         let mut sink = self
             .sink
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         loop {
-            if let Sink::Buffering(buf) = &mut *sink
-                && let Some(found) = take(buf)
-            {
-                return found;
+            let Sink::Buffering(buf) = &mut *sink else {
+                return None;
+            };
+            if let Some(found) = take(buf) {
+                return Some(found);
             }
             sink = self
                 .arrived
@@ -129,6 +142,7 @@ impl DbBridge {
         for evt in backlog {
             self.route(&mut sink, evt);
         }
+        self.arrived.notify_all();
     }
 }
 
@@ -324,6 +338,8 @@ mod tests {
 
     use rune_db::{DbEvent, OpOutcome};
 
+    use std::sync::Arc;
+
     use super::DbBridge;
     use crate::runtime::Msg;
 
@@ -396,5 +412,50 @@ mod tests {
             .collect();
         assert_eq!(received, ["before attach", "after attach"]);
         assert!(bridge.take_undelivered_errors().is_empty());
+    }
+
+    const HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(30);
+
+    fn run_in_thread<R: Send + 'static>(
+        work: impl FnOnce() -> R + Send + 'static,
+    ) -> std::sync::mpsc::Receiver<R> {
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(work());
+        });
+        result
+    }
+
+    #[test]
+    fn waiting_on_an_attached_bridge_reports_a_fatal_instead_of_hanging() {
+        let bridge = DbBridge::bootstrap();
+        let (tx, _rx) = crate::runtime::loop_channel(None);
+        bridge.attach(tx);
+
+        let waiting = Arc::clone(&bridge);
+        let result = run_in_thread(move || {
+            waiting.wait_until_bootstrap_event_arrived(|_| true);
+            waiting.wait_for_bootstrap_event(|_| true)
+        });
+
+        assert!(matches!(
+            result.recv_timeout(HANG_GUARD),
+            Ok(DbEvent::Fatal { .. })
+        ));
+    }
+
+    #[test]
+    fn a_waiter_asleep_when_the_bridge_attaches_wakes_with_a_fatal() {
+        let bridge = DbBridge::bootstrap();
+        let waiting = Arc::clone(&bridge);
+        let result = run_in_thread(move || waiting.wait_for_bootstrap_event(|_| true));
+        let (tx, _rx) = crate::runtime::loop_channel(None);
+
+        bridge.attach(tx);
+
+        assert!(matches!(
+            result.recv_timeout(HANG_GUARD),
+            Ok(DbEvent::Fatal { .. })
+        ));
     }
 }

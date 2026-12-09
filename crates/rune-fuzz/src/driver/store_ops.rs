@@ -72,13 +72,14 @@ pub(super) fn open_file_store(
     vfs: &Arc<dyn Vfs + Send + Sync>,
     open: StoreOpen,
 ) -> Result<Recovery, String> {
-    let home = StoreHome::create().map_err(|e| format!("restart store home: {e}"))?;
+    let mut home = StoreHome::create().map_err(|e| format!("restart store home: {e}"))?;
     let path = home
         .open_path(open)
         .map_err(|e| format!("restart store path: {e}"))?;
     let bridge = DbBridge::bootstrap();
     let (store, open_warning) = Store::open(&path, Arc::clone(vfs), bridge.on_event())
         .map_err(|e| format!("restart store open: {e}"))?;
+    home.record_open(open);
     let degraded = store.degraded();
     Ok(Recovery {
         db: Some(Db::new(store, Arc::clone(&bridge), degraded)),

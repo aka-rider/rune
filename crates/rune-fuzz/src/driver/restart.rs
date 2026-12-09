@@ -51,6 +51,7 @@ pub(super) fn restart(
         return;
     };
     let db_path = home.db_path();
+    let db_file_expected = home.has_opened_db_file();
     let reopen_path = match home.open_path(reopen) {
         Ok(path) => path,
         Err(e) => {
@@ -75,9 +76,15 @@ pub(super) fn restart(
         .collect();
     let files = reopenable_files(&before);
 
-    let relaunched = match guard::catching_panic(|| relaunch(state, &db_path, &reopen_path, &files))
-    {
-        Ok(Ok(relaunched)) => relaunched,
+    let relaunched = match guard::catching_panic(|| {
+        relaunch(state, &db_path, db_file_expected, &reopen_path, &files)
+    }) {
+        Ok(Ok(relaunched)) => {
+            if let Some(home) = state.store_home.as_mut() {
+                home.record_open(reopen);
+            }
+            relaunched
+        }
         Ok(Err(why)) => {
             fail(
                 prev,
@@ -195,11 +202,12 @@ fn reopenable_files(docs: &[DocFacts]) -> Vec<PathBuf> {
 fn relaunch(
     state: &mut State,
     db_path: &Path,
+    db_file_expected: bool,
     reopen_path: &Path,
     files: &[PathBuf],
 ) -> Result<Relaunched, String> {
     let exit_errors = quit_like_the_run_loop(&mut state.app, &state.bridge);
-    if db_path.exists() {
+    if db_file_expected {
         mark_every_session_dead(db_path)?;
     }
 

@@ -240,3 +240,17 @@ fn unsaved_file_text_stranded_by_a_degraded_relaunch_comes_back_at_the_next_heal
     assert!(shows(&session, "kept seed\n"));
     assert_eq!(session.finish().violation, None);
 }
+
+#[test]
+fn a_store_file_that_vanished_mid_session_fails_the_restart_instead_of_being_skipped() {
+    let mut session =
+        rune_fuzz::Session::open_restartable(DOC_PATH, "seed\n", StoreOpen::Healthy).unwrap();
+    std::fs::remove_file(session.store_file().unwrap()).unwrap();
+
+    let violation = session.act(Action::Restart).cloned().unwrap();
+
+    assert!(
+        violation.message.contains("restart harness"),
+        "{violation:?}"
+    );
+}

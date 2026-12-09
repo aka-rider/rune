@@ -369,6 +369,7 @@ mod tests {
         let mut app = App::new(Buffer::new("body"), None, Arc::new(Mem::new()), None);
         app.command_history.last_persisted = Some("save".to_string());
         app.command_history.ops.insert(42);
+        app.command_history.newest_op = Some(42);
 
         let mut effects = crate::runtime::Effects::default();
         crate::app::update(
@@ -392,6 +393,7 @@ mod tests {
         let mut app = App::new(Buffer::new("body"), None, Arc::new(Mem::new()), None);
         app.search_history.last_persisted = Some("hi".to_string());
         app.search_history.ops.insert(7);
+        app.search_history.newest_op = Some(7);
 
         let mut effects = crate::runtime::Effects::default();
         crate::app::update(

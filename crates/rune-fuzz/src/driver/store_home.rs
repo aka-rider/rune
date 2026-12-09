@@ -12,6 +12,7 @@ pub enum StoreOpen {
 
 pub(super) struct StoreHome {
     dir: PathBuf,
+    db_opened: bool,
 }
 
 impl StoreHome {
@@ -22,12 +23,23 @@ impl StoreHome {
             NEXT_HOME.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir)?;
-        Ok(StoreHome { dir })
+        Ok(StoreHome {
+            dir,
+            db_opened: false,
+        })
     }
 
     pub(super) fn db_path(&self) -> PathBuf {
         self.dir
             .join(rune_db::db_file_name(rune_db::SCHEMA_VERSION))
+    }
+
+    pub(super) fn has_opened_db_file(&self) -> bool {
+        self.db_opened
+    }
+
+    pub(super) fn record_open(&mut self, open: StoreOpen) {
+        self.db_opened |= open == StoreOpen::Healthy;
     }
 
     pub(super) fn open_path(&self, open: StoreOpen) -> io::Result<PathBuf> {

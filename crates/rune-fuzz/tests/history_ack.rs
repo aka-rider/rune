@@ -5,6 +5,8 @@
     clippy::panic
 )]
 
+use std::sync::Arc;
+
 use rune_fuzz::action::Action;
 use rune_fuzz::driver::{self, Session};
 use rune_tui::keymap::{KeyCode, KeyInput, Mods};
@@ -80,4 +82,21 @@ fn a_history_failure_with_nothing_in_flight_does_nothing() {
     assert_eq!(session.act(Action::DeliverHistoryFailure), None);
 
     assert_eq!(session.snapshot().message_posts, steps_before.message_posts);
+}
+
+#[test]
+fn a_dead_writer_settles_the_oldest_history_write_with_a_reported_failure() {
+    let mut session = session_with_a_committed_search();
+    let oldest = session.app().history_writes_in_flight()[0];
+    let bridge = Arc::clone(&session.app().db.as_ref().unwrap().bridge);
+    driver::wait_for_db_op(&bridge, oldest);
+    bridge.on_event()(rune_db::DbEvent::Fatal {
+        error: "writer gone".to_string(),
+    });
+    let posts_before = session.snapshot().message_posts;
+
+    assert_eq!(session.act(Action::DeliverHistoryFailure), None);
+
+    assert_eq!(session.app().history_writes_in_flight(), Vec::<u64>::new());
+    assert!(session.snapshot().message_posts > posts_before);
 }
