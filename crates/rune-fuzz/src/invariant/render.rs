@@ -11,6 +11,7 @@
 //! which is the actual pure, hand-testable assertion.
 
 use ratatui::buffer::CellWidth;
+use rune_syntax::wrap::WrapMode;
 use rune_tui::render::Cell;
 
 use super::Violation;
@@ -209,7 +210,8 @@ pub fn cell_order(painted: &Painted) -> Option<Violation> {
     None
 }
 
-/// `TABLE-ROW-WIDTH` (L0, sampled per G19; plan WP5.S3) — within one
+/// `TABLE-ROW-WIDTH` (L0, sampled per G19; plan WP5.S3) — no table row is
+/// wider than the viewport under soft wrap, and within one
 /// `table_group`, every row (a content row or a synthesised border) has
 /// the same summed cell width. `Painted.cells`/`Painted.row_meta` are
 /// index-aligned (`rune_tui::row_meta::row_meta` windows the exact same
@@ -226,6 +228,26 @@ pub fn table_row_width(painted: &Painted) -> Option<Violation> {
         let Some(group) = m.table_group else {
             continue;
         };
+        let Some(row) = painted.cells.get(i) else {
+            continue;
+        };
+        let width: usize = row.iter().map(|c| c.width as usize).sum();
+        let every_grapheme_fits = row
+            .iter()
+            .all(|c| usize::from(c.width) <= painted.viewport_width);
+        if painted.wrap_mode == WrapMode::Soft
+            && every_grapheme_fits
+            && width > painted.viewport_width
+        {
+            return Some(Violation::new(
+                "TABLE-ROW-WIDTH",
+                format!(
+                    "table_group {group}: row {i} has summed width {width}, wider than the \
+                     viewport width {}",
+                    painted.viewport_width
+                ),
+            ));
+        }
         // Only a boxed table pads every row to one shared width. The
         // Pivoted key-value layout draws no box and is deliberately ragged
         // — a suppressed header renders blank, a record rule and a
@@ -234,10 +256,6 @@ pub fn table_row_width(painted: &Painted) -> Option<Violation> {
         if !m.boxed {
             continue;
         }
-        let Some(row) = painted.cells.get(i) else {
-            continue;
-        };
-        let width: usize = row.iter().map(|c| c.width as usize).sum();
         match first_of_group.get(&group) {
             Some(&(first_row, first_width)) if first_width != width => {
                 return Some(Violation::new(

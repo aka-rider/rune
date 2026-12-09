@@ -16,6 +16,7 @@ use rune_core::cursor::Cursor;
 use rune_core::undo::EditKind;
 use rune_md::snapshot::CaretRows;
 use rune_syntax::element::ByteRange;
+use rune_syntax::wrap::WrapMode;
 use rune_tui::app::App;
 use rune_tui::document::{DocumentId, ReadOnly};
 use rune_tui::focus::{self, FocusTarget};
@@ -41,6 +42,8 @@ pub struct Painted {
     pub highlight_spans: Vec<(usize, usize)>,
     pub highlight_version: u64,
     pub scroll_row: DisplayRow,
+    pub viewport_width: usize,
+    pub wrap_mode: WrapMode,
     /// `view.display.total_rows()` for the shown document, or `1` when
     /// there is no view yet (a fresh document renders one empty row) —
     /// captured unconditionally, unlike `cells`/`row_meta`, so
@@ -307,6 +310,8 @@ impl Snapshot {
             highlight_spans,
             highlight_version: shown.highlight.version,
             scroll_row: shown.viewport.scroll_row,
+            viewport_width: usize::from(shown.viewport.width),
+            wrap_mode: shown.wrap_mode(),
             total_rows: shown.view.as_ref().map_or(1, |v| v.display.total_rows()),
         };
         let doc = app.active_doc();

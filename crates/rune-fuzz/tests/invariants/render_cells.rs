@@ -188,6 +188,63 @@ fn table_row_width_accepts_equal_widths_within_a_group_and_ignores_other_groups(
     assert_eq!(table_row_width(&snap.painted), None);
 }
 
+#[test]
+fn table_row_width_detects_a_row_wider_than_the_viewport() {
+    let mut snap = base_snapshot("| a | b |\n| - | - |\n| c | d |\n");
+    snap.painted.viewport_width = 7;
+    snap.painted.cells = vec![
+        vec![cell_w('x', None, 4), cell_w('y', None, 4)],
+        vec![cell_w('x', None, 4), cell_w('y', None, 4)],
+    ];
+    snap.painted.row_meta = vec![meta(true, Some(0)), meta(false, Some(0))];
+    let v = table_row_width(&snap.painted).expect("an 8-cell row in a 7-cell viewport must trip");
+    assert_eq!(v.id, "TABLE-ROW-WIDTH");
+}
+
+#[test]
+fn table_row_width_accepts_a_row_exactly_as_wide_as_the_viewport() {
+    let mut snap = base_snapshot("| a | b |\n| - | - |\n| c | d |\n");
+    snap.painted.viewport_width = 8;
+    snap.painted.cells = vec![
+        vec![cell_w('x', None, 4), cell_w('y', None, 4)],
+        vec![cell_w('x', None, 4), cell_w('y', None, 4)],
+    ];
+    snap.painted.row_meta = vec![meta(true, Some(0)), meta(false, Some(0))];
+    assert_eq!(table_row_width(&snap.painted), None);
+}
+
+#[test]
+fn table_row_width_accepts_a_row_wider_than_the_viewport_with_wrap_off() {
+    let mut snap = base_snapshot("| a | b |\n| - | - |\n| c | d |\n");
+    snap.painted.viewport_width = 7;
+    snap.painted.wrap_mode = rune_syntax::wrap::WrapMode::Off;
+    snap.painted.cells = vec![
+        vec![cell_w('x', None, 4), cell_w('y', None, 4)],
+        vec![cell_w('x', None, 4), cell_w('y', None, 4)],
+    ];
+    snap.painted.row_meta = vec![meta(true, Some(0)), meta(false, Some(0))];
+    assert_eq!(table_row_width(&snap.painted), None);
+}
+
+#[test]
+fn table_row_width_accepts_a_single_grapheme_wider_than_the_viewport() {
+    let mut snap = base_snapshot("| a | b |\n| - | - |\n| c | d |\n");
+    snap.painted.viewport_width = 1;
+    snap.painted.cells = vec![vec![cell_w('日', None, 2)]];
+    snap.painted.row_meta = vec![meta(false, Some(0))];
+    assert_eq!(table_row_width(&snap.painted), None);
+}
+
+#[test]
+fn a_wide_glyph_in_a_one_column_terminal_trips_no_invariant() {
+    let mut session = rune_fuzz::Session::open(
+        "/doc.md",
+        "tail\n\n| 日本 | 語 |\n| - | - |\n| 日本語 | テ |\n",
+    );
+
+    assert!(session.resize(1, 24).is_none());
+}
+
 // ---------------------------------------------------------------------
 // TABLE-SYNTHETIC-DECORATIVE
 // ---------------------------------------------------------------------
