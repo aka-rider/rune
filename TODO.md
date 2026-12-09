@@ -63,14 +63,6 @@ cursor is already on the first line (above) or the last line (below). The keystr
 Fix: post the same "Start of document" / "End of document" message vertical motion posts
 (`editor_exec::document_edge_message`).
 
-## Flaky test: `runtime::exit_settle::tests::input_while_quitting_is_answered_with_what_is_pending`
-
-Failed once in a full `cargo test -p rune-tui -p rune-md -p rune-syntax` run while other cargo builds
-loaded the machine, and passed five times in isolation. The second frame showed "quitting — closing
-the recovery store…" instead of the repeated "waiting for 1 recovery write" status: the store write
-finished before the key was answered. Make the test hold the recovery write until the key's frame is
-captured, instead of racing the store thread.
-
 ## Flaky test: `runtime::highlight_cmd::tests::a_single_expensive_region_still_parses_among_many_cheap_ones`
 
 Failed once in a full `cargo test -p rune-tui` run while other cargo builds loaded the machine: the
@@ -313,19 +305,6 @@ start.
 `xdg-open` can stay alive as long as the browser does. A spawn failure is posted at once. A non-zero exit
 status that arrives after the loop stopped reading is dropped. Fix candidate: spawn only, and have a
 reaper report its exit status to the next launch through the exit report.
-
-## `a_save_thread_that_finishes_after_the_wait_began_still_lands_its_reply` flaked once
-
-In `crates/rune-tui/src/runtime/exit_settle_tests.rs`, the test failed its final assertions once in a full
-`cargo test -p rune-tui` run while other builds loaded the machine, and passed alone, so it depends on
-thread timing. The gate opens on the first frame callback, and the save thread races the settle loop's
-wait. Find which of the last four assertions failed (run it in a loop under `taskset` or a busy loop) and make the order
-of events explicit (a channel handshake, no timing).
-
-Unconfirmed hypothesis: `settle_exit` breaks as soon as `Waiting` is empty, which can happen after the thread's
-`SaveDone` reply but before its `PublishThreadExited` message, so the final `assert_eq!(saves.running(), 0)` sees 1.
-Fix candidate: break only when `Waiting` is empty and `PublishThreads::running()` is 0, so settle drains every publish
-thread; the announcement text must then cope with an empty `describe`.
 
 ## The exit report loses what fails after the store closes
 

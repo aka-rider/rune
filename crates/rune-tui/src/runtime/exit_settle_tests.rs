@@ -193,6 +193,41 @@ fn a_save_thread_that_finishes_after_the_wait_began_still_lands_its_reply() {
 }
 
 #[test]
+fn quit_waits_for_a_publish_thread_that_has_nothing_left_to_publish() {
+    let mut app = bare_app();
+    let (tx, rx) = mpsc::channel();
+    let (gate, gated) = mpsc::channel::<()>();
+    let saves = PublishThreads::default();
+    saves.spawn(
+        Cmd::save(move || {
+            gated.recv().ok()?;
+            None
+        }),
+        tx.clone(),
+    );
+    app.should_quit = true;
+    let posts = crate::messages::posts(&app);
+    let mut statuses = Vec::new();
+
+    let errors = settle_exit(&mut app, rx, &tx, &saves, posts, &mut |app| {
+        statuses.push(crate::messages::newest_text(app).map(str::to_string));
+        if statuses.len() == 1 {
+            gate.send(()).expect("open the gate");
+        }
+    });
+
+    assert_eq!(saves.running(), 0);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(
+        statuses.first(),
+        Some(&Some(
+            "quitting \u{2014} waiting for 1 background task; input is ignored until then"
+                .to_string()
+        ))
+    );
+}
+
+#[test]
 fn input_while_quitting_is_answered_with_what_is_pending() {
     let mut session = session_on_hello();
     session.type_x();
@@ -203,13 +238,15 @@ fn input_while_quitting_is_answered_with_what_is_pending() {
     let errors = session.quit((tx.clone(), rx), &PublishThreads::default(), &mut |app| {
         let newest = crate::messages::newest(app).expect("a status is showing");
         frames.push((newest.text.clone(), newest.count.get()));
-        if frames.len() == 1 {
-            tx.send(Msg::Key(KeyInput {
-                code: KeyCode::Char('c'),
-                mods: Mods::NONE,
-            }))
-            .expect("deliver the key");
-            bridge.attach(tx.clone());
+        match frames.len() {
+            1 => tx
+                .send(Msg::Key(KeyInput {
+                    code: KeyCode::Char('c'),
+                    mods: Mods::NONE,
+                }))
+                .expect("deliver the key"),
+            2 => bridge.attach(tx.clone()),
+            _ => {}
         }
     });
 

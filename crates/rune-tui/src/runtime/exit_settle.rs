@@ -12,10 +12,11 @@ struct Waiting {
     file_ops: usize,
     journal_writes: usize,
     bindings: usize,
+    publish_threads: usize,
 }
 
 impl Waiting {
-    fn of(app: &App) -> Waiting {
+    fn of(app: &App, publishers: &PublishThreads) -> Waiting {
         let saving = app.documents.values().filter(|doc| doc.save_in_flight());
         let binding_with_steps = |op: &crate::db::PendingOp| {
             app.doc(op.doc)
@@ -35,11 +36,12 @@ impl Waiting {
                 .values()
                 .filter(|op| op.write_token.is_none() && binding_with_steps(op))
                 .count(),
+            publish_threads: publishers.running(),
         }
     }
 
     fn is_empty(self) -> bool {
-        self.saves + self.file_ops + self.journal_writes + self.bindings == 0
+        self.saves + self.file_ops + self.journal_writes + self.bindings + self.publish_threads == 0
     }
 
     fn describe(self) -> String {
@@ -48,6 +50,7 @@ impl Waiting {
             (self.file_ops, "file operation"),
             (self.journal_writes, "recovery write"),
             (self.bindings, "document still opening in recovery"),
+            (self.publish_threads, "background task"),
         ]
         .into_iter()
         .filter(|(count, _)| *count > 0)
@@ -82,7 +85,7 @@ pub fn settle_exit(
         while let Ok(msg) = rx.try_recv() {
             wake = wake.max(react(app, msg, tx, publishers));
         }
-        let waiting = Waiting::of(app);
+        let waiting = Waiting::of(app, publishers);
         let can_progress = !app.db_ops.is_empty() || publishers.running() > 0;
         if waiting.is_empty() || !can_progress {
             if healed {
