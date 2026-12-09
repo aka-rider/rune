@@ -96,6 +96,7 @@ pub fn handle(app: &mut App, input: MouseInput, effects: &mut Effects) {
             }
             MouseKind::Up(MouseButton::Left) => {
                 app.pointer.drag = None;
+                end_drag_autoscroll(app);
                 if pane == Pane::Messages {
                     messages::mouse(app, input, effects);
                 }
@@ -107,7 +108,10 @@ pub fn handle(app: &mut App, input: MouseInput, effects: &mut Effects) {
             | MouseKind::ScrollUp
             | MouseKind::ScrollDown
             | MouseKind::ScrollLeft
-            | MouseKind::ScrollRight => app.pointer.drag = None,
+            | MouseKind::ScrollRight => {
+                app.pointer.drag = None;
+                end_drag_autoscroll(app);
+            }
         }
     }
 
@@ -431,10 +435,12 @@ fn handle_left_drag(app: &mut App, anchor: usize, input: MouseInput) {
     let beside_the_pane = (editor.y..editor.bottom()).contains(&input.row)
         && !(editor.x..editor.right()).contains(&input.column);
     let held_beside = beside_the_pane && app.active_doc().wrap_mode() == WrapMode::Off;
-    if !editor.contains(point) && !held_beside {
-        return;
-    }
-    if held_beside {
+    if !held_beside {
+        end_drag_autoscroll(app);
+        if !editor.contains(point) {
+            return;
+        }
+    } else {
         // A held pointer reports nothing more, so the tick replays this
         // drag until the button goes up or the pointer comes back.
         app.pointer.last_drag_input = Some(input);
@@ -457,6 +463,14 @@ fn handle_left_drag(app: &mut App, anchor: usize, input: MouseInput) {
     };
     let doc = app.active_doc_mut();
     extend_drag_cursor(doc, anchor, offset, desired_col);
+}
+
+/// Forgets the replayable pointer and cancels the pending tick, so a tick
+/// can never re-run a drag the user has already moved on from.
+fn end_drag_autoscroll(app: &mut App) {
+    app.pointer.last_drag_input = None;
+    app.timers
+        .cancel(TimerKey::from(TimerMsgKey::DragAutoscroll));
 }
 
 /// One autoscroll tick: replays the held drag, which scrolls the view and

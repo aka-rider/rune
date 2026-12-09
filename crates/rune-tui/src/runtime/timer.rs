@@ -88,6 +88,14 @@ impl TimerService {
         self.condvar.notify_one();
     }
 
+    pub fn cancel(&self, key: TimerKey) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.pending.remove(&key);
+    }
+
     fn run(self: Arc<Self>) {
         loop {
             let mut state = self

@@ -186,6 +186,22 @@ fn a_tick_after_the_button_is_released_does_nothing() {
 }
 
 #[test]
+fn a_tick_after_the_pointer_came_back_into_the_pane_does_not_replay_the_old_drag() {
+    let mut app = drag_past_the_right_edge();
+    mouse(&mut app, MouseKind::Drag(MouseButton::Left), 20);
+    let (col, end) = (scroll_col(&app), selection_end(&app));
+
+    autoscroll_tick(&mut app);
+    mouse(&mut app, MouseKind::Up(MouseButton::Left), 20);
+
+    assert_eq!(
+        (scroll_col(&app), selection_end(&app)),
+        (col, end),
+        "the tick replayed the stale beside-the-pane pointer"
+    );
+}
+
+#[test]
 fn a_wrapped_view_has_nothing_to_scroll_sideways() {
     let mut app = app_for(&long_line(), 0);
     app.frame = Some(rune_tui::app::FrameSize::new(WIDTH, HEIGHT));
