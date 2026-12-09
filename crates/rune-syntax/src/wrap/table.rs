@@ -7,8 +7,8 @@
 //! breaking entirely" is a distinct concern from the greedy breaker itself.
 
 use super::WrapSegment;
-use super::query;
-use crate::syntax::{RowBoundary, SyntaxLine, TableRole, TableRowInfo};
+use super::query::span_visible_len;
+use crate::syntax::{RowBoundary, SyntaxLine, SyntaxSpan, TableRole, TableRowInfo};
 
 /// A table `WrapSegment`'s own geometry — the `WrapSegment`-level
 /// projection of `SyntaxLine`'s `TableRowInfo` (`col_widths`/`role` carried
@@ -30,10 +30,10 @@ pub struct TableSegInfo {
 /// A table source line's row 1 is `line.spans` (already tiled by the table
 /// renderer) and never re-wrapped — Grid layout leaves `extra_rows` empty,
 /// so this pushes exactly one segment; Wrapped/Pivoted push one more per
-/// `extra_rows` entry, each `start_col`ed at the running sum of the
-/// previous rows' own visible lengths, so `syntax_to_wrap`/`wrap_to_syntax`
-/// — purely mechanical over `start_col` + a segment's own visible length —
-/// round-trip a multi-row table line with zero special-casing.
+/// `extra_rows` entry. Row 1 tiles the source line, so it owns every syntax
+/// column of the line; the extra rows are laid out from rendered text that
+/// no source column maps into, so each owns an empty extent at the line's
+/// end.
 ///
 /// `info.boundary` describes the LOGICAL row's own boundary (whether a top
 /// and/or bottom border belongs around it) — a property of the source line
@@ -50,6 +50,7 @@ pub(super) fn wrap_table_line(
     info: &TableRowInfo,
     segments: &mut Vec<WrapSegment>,
 ) {
+    let source_len: usize = line.spans.iter().map(|span| span.range().len()).sum();
     let total_segments = 1 + info.extra_rows.len();
     let starts = matches!(info.boundary, RowBoundary::First | RowBoundary::Only);
     let ends = matches!(info.boundary, RowBoundary::Last | RowBoundary::Only);
@@ -67,7 +68,7 @@ pub(super) fn wrap_table_line(
     segments.push(WrapSegment {
         spans: line.spans.clone(),
         model_line: line_idx,
-        start_col: 0,
+        source: 0..source_len,
         table: Some(TableSegInfo {
             col_widths: info.col_widths.clone(),
             role: info.role,
@@ -78,12 +79,11 @@ pub(super) fn wrap_table_line(
         // never decorated") — its own row geometry is described by `table`.
         decor: None,
     });
-    let mut start_col: usize = line.spans.iter().map(query::span_visible_len).sum();
     for (k, extra) in info.extra_rows.iter().enumerate() {
         segments.push(WrapSegment {
             spans: extra.clone(),
             model_line: line_idx,
-            start_col,
+            source: source_len..source_len,
             table: Some(TableSegInfo {
                 col_widths: info.col_widths.clone(),
                 role: info.role,
@@ -92,6 +92,77 @@ pub(super) fn wrap_table_line(
             }),
             decor: None,
         });
-        start_col += extra.iter().map(query::span_visible_len).sum::<usize>();
+    }
+}
+
+/// Where syntax column `col` of a rendered table line shows in its first
+/// row's text, as a byte column. The row's spans tile the source line in
+/// order, so a span's source extent is its `range` length; inside a
+/// substituted span the column shows at the first char whose provenance is
+/// at or after that source byte, which skips borders and padding.
+pub(super) fn visible_col(spans: &[SyntaxSpan], col: usize) -> usize {
+    let mut source = 0usize;
+    let mut visible = 0usize;
+    for span in spans {
+        let source_len = span.range().len();
+        if col < source + source_len {
+            return visible + visible_col_in_span(span, col - source);
+        }
+        source += source_len;
+        visible += span_visible_len(span);
+    }
+    visible
+}
+
+fn visible_col_in_span(span: &SyntaxSpan, local: usize) -> usize {
+    match span {
+        SyntaxSpan::Identical { .. } => local,
+        SyntaxSpan::Substituted {
+            text,
+            range,
+            cell_map,
+            ..
+        } => {
+            let target = range.start + local;
+            text.char_indices()
+                .zip(cell_map)
+                .find(|(_, mapped)| mapped.is_some_and(|m| m as usize >= target))
+                .map_or(text.len(), |((at, _), _)| at)
+        }
+    }
+}
+
+/// The inverse of `visible_col`: the syntax column a byte column of a
+/// rendered table line's first row stands for. A decorative char stands for
+/// the next char with provenance, or for the end of its span.
+pub(super) fn source_col(spans: &[SyntaxSpan], col: usize) -> usize {
+    let mut source = 0usize;
+    let mut visible = 0usize;
+    for span in spans {
+        let source_len = span.range().len();
+        let visible_len = span_visible_len(span);
+        if col < visible + visible_len {
+            return source + source_col_in_span(span, col - visible).min(source_len);
+        }
+        source += source_len;
+        visible += visible_len;
+    }
+    source
+}
+
+fn source_col_in_span(span: &SyntaxSpan, local: usize) -> usize {
+    match span {
+        SyntaxSpan::Identical { .. } => local,
+        SyntaxSpan::Substituted {
+            text,
+            range,
+            cell_map,
+            ..
+        } => text
+            .char_indices()
+            .zip(cell_map)
+            .skip_while(|((at, ch), _)| at + ch.len_utf8() <= local)
+            .find_map(|(_, mapped)| *mapped)
+            .map_or(range.len(), |m| (m as usize).saturating_sub(range.start)),
     }
 }

@@ -5,27 +5,12 @@ use std::time::SystemTime;
 
 use rusqlite::{Transaction, params};
 
-use rune_core::buffer::AppliedEdit;
-use rune_core::cursor::Cursor;
-use rune_core::undo::EditKind;
+use rune_core::undo::Step;
 
 use crate::Error;
 use crate::ids::{DocId, Seq, SessionId};
 use crate::payload::{cursors_to_json, edit_kind_to_text, edits_to_json};
 use crate::session::format_rfc3339_nanos;
-
-/// One journaled edit's full payload — bundled (rather than threaded as
-/// four separate parameters) so `append_edit` and `Store::append_edit`
-/// stay under clippy's argument-count lint without resorting to
-/// `#[allow(clippy::too_many_arguments)]` (repo rule: no such allow outside
-/// test code); mirrors `rune_core::undo::Step`'s own four fields, since
-/// this is exactly the durable half of one in-memory `Step`.
-pub struct EditBatch<'a> {
-    pub edits: &'a [AppliedEdit],
-    pub cursors_before: &'a [Cursor],
-    pub cursors_after: &'a [Cursor],
-    pub kind: EditKind,
-}
 
 pub(crate) fn claim_document(
     tx: &Transaction<'_>,
@@ -41,7 +26,7 @@ pub(crate) fn claim_document(
 }
 
 /// Records an edit event in the durable journal for `doc_id`, tagged with
-/// `session_id`. A no-op (`Ok(0)`) if `batch.edits` is empty. If this
+/// `session_id`. A no-op (`Ok(0)`) if `step.edits` is empty. If this
 /// session's `current_seq` is non-NULL (it has undone some of its own
 /// events), future events AND snapshots past that position are truncated
 /// before inserting the new one, and `current_seq` resets to NULL. Every
@@ -54,15 +39,9 @@ pub fn append_edit(
     session_id: SessionId,
     now: SystemTime,
     doc_id: DocId,
-    batch: EditBatch<'_>,
+    step: &Step,
 ) -> Result<Seq, Error> {
-    let EditBatch {
-        edits,
-        cursors_before,
-        cursors_after,
-        kind,
-    } = batch;
-    if edits.is_empty() {
+    if step.edits.is_empty() {
         return Ok(Seq(0));
     }
 
@@ -96,20 +75,21 @@ pub fn append_edit(
     }
 
     let now_str = format_rfc3339_nanos(now);
-    let edits_json = edits_to_json(edits)?;
-    let before_json = cursors_to_json(cursors_before)?;
-    let after_json = cursors_to_json(cursors_after)?;
+    let edits_json = edits_to_json(&step.edits)?;
+    let before_json = cursors_to_json(&step.cursors_before)?;
+    let after_json = cursors_to_json(&step.cursors_after)?;
 
     let new_seq: i64 = tx.query_row(
-        "INSERT INTO events(doc_id, session_id, edits, cursors_before, cursors_after, kind, at) \
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING seq",
+        "INSERT INTO events(doc_id, session_id, edits, cursors_before, cursors_after, kind, seals_before, at) \
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING seq",
         params![
             doc_id,
             session_id,
             edits_json,
             before_json,
             after_json,
-            edit_kind_to_text(kind),
+            edit_kind_to_text(step.kind),
+            step.seals_before,
             now_str
         ],
         |r| r.get(0),
@@ -126,21 +106,17 @@ mod tests {
     use crate::journal::{current_seq, move_undo_pos, redo_peek, undo_peek};
     use crate::test_support::{insert_test_document, open};
 
-    fn insert_char(pos: usize, ch: &str) -> Vec<AppliedEdit> {
-        vec![AppliedEdit {
-            start: pos,
-            end: pos,
-            deleted: String::new(),
-            insert: ch.to_string(),
-        }]
-    }
+    use rune_core::buffer::AppliedEdit;
 
-    fn edit_batch(edits: &[AppliedEdit]) -> EditBatch<'_> {
-        EditBatch {
-            edits,
-            cursors_before: &[],
-            cursors_after: &[],
-            kind: EditKind::Other,
+    fn insert_char(pos: usize, ch: &str) -> Step {
+        Step {
+            edits: vec![AppliedEdit {
+                start: pos,
+                end: pos,
+                deleted: String::new(),
+                insert: ch.to_string(),
+            }],
+            ..Step::default()
         }
     }
 
@@ -157,23 +133,11 @@ mod tests {
         let doc_id = insert_test_document(&tx);
 
         let t0 = SystemTime::now();
-        let seq1 = append_edit(
-            &tx,
-            session_id,
-            t0,
-            doc_id,
-            edit_batch(&insert_char(0, "a")),
-        )
-        .expect("append a");
+        let seq1 =
+            append_edit(&tx, session_id, t0, doc_id, &insert_char(0, "a")).expect("append a");
         let t1 = t0 + Duration::from_millis(200);
-        let seq2 = append_edit(
-            &tx,
-            session_id,
-            t1,
-            doc_id,
-            edit_batch(&insert_char(1, "b")),
-        )
-        .expect("append b");
+        let seq2 =
+            append_edit(&tx, session_id, t1, doc_id, &insert_char(1, "b")).expect("append b");
 
         assert_ne!(seq2, seq1, "each insert must land its own row");
 
@@ -204,14 +168,12 @@ mod tests {
         let doc_id = insert_test_document(&tx);
 
         let mut t = SystemTime::now();
-        append_edit(&tx, session_id, t, doc_id, edit_batch(&insert_char(0, "a")))
-            .expect("append a");
+        append_edit(&tx, session_id, t, doc_id, &insert_char(0, "a")).expect("append a");
         t += Duration::from_millis(50);
-        append_edit(&tx, session_id, t, doc_id, edit_batch(&insert_char(1, "b")))
-            .expect("append b");
+        append_edit(&tx, session_id, t, doc_id, &insert_char(1, "b")).expect("append b");
         t += Duration::from_millis(50);
-        let seq_c = append_edit(&tx, session_id, t, doc_id, edit_batch(&insert_char(2, "c")))
-            .expect("append c");
+        let seq_c =
+            append_edit(&tx, session_id, t, doc_id, &insert_char(2, "c")).expect("append c");
 
         // One local undo step == one durable event, since every push landed
         // its own row: undoing the single most-recent push must revert
@@ -249,8 +211,7 @@ mod tests {
 
         let mut t = SystemTime::now();
         for ch in ["x", "y", "z"] {
-            append_edit(&tx, session_id, t, doc_id, edit_batch(&insert_char(0, ch)))
-                .expect("append");
+            append_edit(&tx, session_id, t, doc_id, &insert_char(0, ch)).expect("append");
             t += Duration::from_millis(400);
         }
 
@@ -267,8 +228,8 @@ mod tests {
         );
 
         t += Duration::from_millis(400);
-        let seq_w = append_edit(&tx, session_id, t, doc_id, edit_batch(&insert_char(0, "w")))
-            .expect("append w");
+        let seq_w =
+            append_edit(&tx, session_id, t, doc_id, &insert_char(0, "w")).expect("append w");
         assert_eq!(
             current_seq(&tx, session_id, doc_id).expect("current_seq"),
             seq_w

@@ -135,11 +135,12 @@ fn query_outputs_agree_with_and_without_decor_when_the_row_structure_is_unchange
         let vis_d = wrap_decorated.visual_col(content, 0, col);
         let vis_p = wrap_plain.visual_col(content, 0, col);
         assert_eq!(vis_d, vis_p, "visual_col diverged at col {col}");
-
-        let byte_d = wrap_decorated.byte_col_from_visual(content, 0, vis_d);
-        let byte_p = wrap_plain.byte_col_from_visual(content, 0, vis_p);
-        assert_eq!(byte_d, byte_p, "byte_col_from_visual diverged at col {col}");
     }
+    assert_eq!(
+        wrap_decorated.cluster_columns(content, 0),
+        wrap_plain.cluster_columns(content, 0),
+        "cluster_columns diverged"
+    );
 }
 
 // ---------------------------------------------------------------------

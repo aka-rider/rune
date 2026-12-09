@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use super::*;
 use crate::document::Backing;
 
@@ -98,6 +100,41 @@ fn load_document_inner(
     }
 }
 
+struct Unschedulable(PathBuf);
+
+pub fn probe(app: &mut App, id: DocumentId) {
+    probe_all(app, &[id]);
+}
+
+pub fn probe_all(app: &mut App, ids: &[DocumentId]) {
+    let mut unscheduled: Vec<PathBuf> = Vec::new();
+    for &id in ids {
+        if let Err(Unschedulable(path)) = enqueue_probe(app, id)
+            && !unscheduled.contains(&path)
+        {
+            unscheduled.push(path);
+        }
+    }
+    if !unscheduled.is_empty() {
+        let message = probe_not_scheduled(app.root.as_deref(), &unscheduled);
+        crate::messages::warn(app, message);
+    }
+}
+
+fn probe_not_scheduled(root: Option<&Path>, paths: &[PathBuf]) -> String {
+    let names: Vec<String> = paths
+        .iter()
+        .map(|path| match root {
+            Some(root) => crate::filesearch::display_relative(root, path),
+            None => path.display().to_string(),
+        })
+        .collect();
+    format!(
+        "disk-sync check couldn't be scheduled for {} \u{2014} switch tabs to retry",
+        names.join(", ")
+    )
+}
+
 // Deferred instead of enqueued while any document bound to the same
 // `db_id` has a save in flight: a save from one tab invalidates the disk
 // for every tab open on that file, so a probe issued now would only read
@@ -106,44 +143,36 @@ fn load_document_inner(
 // materialize-ack handler re-calls this function for every bound document
 // once any of their saves resolves, so each ends up reading the disk fact
 // fresh from the post-save world, exactly once.
-pub fn probe(app: &mut App, id: DocumentId) {
+fn enqueue_probe(app: &mut App, id: DocumentId) -> Result<(), Unschedulable> {
     if app.store().is_err() {
-        return;
+        return Ok(());
     }
-    let Some(doc) = app.doc(id) else { return };
-    let Some(db_id) = doc.doc_db().map(|d| d.db_id) else {
-        return;
+    let Some(doc) = app.doc(id) else {
+        return Ok(());
     };
-    if doc.path().is_none() {
-        return;
-    }
+    let Some(db_id) = doc.doc_db().map(|d| d.db_id) else {
+        return Ok(());
+    };
+    let Some(path) = doc.path().map(Path::to_path_buf) else {
+        return Ok(());
+    };
     if app.any_save_in_flight_for(db_id) {
         let Some(binding) = app.file_binding_mut(db_id) else {
-            let name = app
-                .doc(id)
-                .map_or("the file", |doc| doc.file_name())
-                .to_string();
-            crate::messages::warn(
-                app,
-                format!(
-                    "couldn't check {name} against the disk while it is saving \u{2014} switch to its tab again to re-check"
-                ),
-            );
-            return;
+            return Err(Unschedulable(path));
         };
         binding.pending_probe = true;
-        return;
+        return Ok(());
     }
     if app
         .db_ops
         .values()
         .any(|pending| pending.doc == id && pending.is_probe)
     {
-        return;
+        return Ok(());
     }
     let baseline_epoch = app.file_binding(db_id).map_or(0, |b| b.baseline_epoch);
     let Ok(store) = app.store() else {
-        return;
+        return Ok(());
     };
     match store.probe(rune_db::DocId(db_id)) {
         Ok(op_id) => {
@@ -152,6 +181,7 @@ pub fn probe(app: &mut App, id: DocumentId) {
         }
         Err(e) => enqueue_failed(app, PendingOp::probe(id, baseline_epoch), &e),
     }
+    Ok(())
 }
 
 struct WindowStart {
@@ -167,7 +197,7 @@ impl WindowStart {
         }
     }
 
-    fn before(doc: &crate::document::Document, step: &ReplicaStep) -> Result<WindowStart, String> {
+    fn before(doc: &crate::document::Document, step: &Step) -> Result<WindowStart, String> {
         let opened_at = doc
             .journal
             .pos()
@@ -187,7 +217,7 @@ fn open_binding_window(
     id: DocumentId,
     backing: Backing,
     start: WindowStart,
-    first_step: Option<ReplicaStep>,
+    first_step: Option<Step>,
 ) {
     if let Some(doc) = app.doc_mut(id)
         && matches!(doc.replica, Replica::Detached(_))
@@ -206,7 +236,7 @@ pub fn create_scratch(app: &mut App, id: DocumentId) {
     enqueue_scratch(app, id, start, None);
 }
 
-pub(crate) fn create_scratch_for_edit(app: &mut App, id: DocumentId, step: ReplicaStep) {
+pub(crate) fn create_scratch_for_edit(app: &mut App, id: DocumentId, step: Step) {
     let Some(doc) = app.doc(id) else { return };
     match WindowStart::before(doc, &step) {
         Ok(start) => enqueue_scratch(app, id, start, Some(step)),
@@ -218,7 +248,7 @@ fn enqueue_scratch(
     app: &mut App,
     id: DocumentId,
     start: WindowStart,
-    first_step: Option<ReplicaStep>,
+    first_step: Option<Step>,
 ) {
     let intended = app
         .doc(id)
@@ -262,16 +292,16 @@ pub fn forget_scratch(app: &mut App, id: DocumentId, row: crate::db::DraftRow) {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
     use rune_core::buffer::Buffer;
-    use rune_vfs::Mem;
+    use rune_vfs::{Mem, VfsTestExt};
 
     use crate::db::{Db, DbBridge, DocDb, PublishMode};
-    use crate::document::Replica;
+    use crate::document::{DocumentId, Replica};
 
-    use super::{App, probe};
+    use super::{App, probe, probe_all};
 
     fn in_memory_db() -> Db {
         let vfs: Arc<dyn rune_vfs::Vfs + Send + Sync> = Arc::new(Mem::new());
@@ -282,78 +312,105 @@ mod tests {
         Db::new(store, bridge, false)
     }
 
-    #[test]
-    fn a_deferral_with_no_file_binding_to_stash_it_in_is_reported_to_the_user() {
-        let vfs: Arc<dyn rune_vfs::Vfs + Send + Sync> = Arc::new(Mem::new());
-        let mut app = App::new(
-            Buffer::new("hello"),
-            Some(
-                crate::resolved::ResolvedPath::resolve(
-                    vfs.as_ref(),
-                    std::path::Path::new(&PathBuf::from("/doc.md")),
-                )
-                .expect("the launch path resolves"),
-            ),
-            vfs,
-            Some(in_memory_db()),
-        );
-        let id = app.active;
-        app.doc_mut(id).expect("doc open").replica = Replica::Bound(DocDb::new(
-            1,
+    fn app_at_doc_md(vfs: Arc<Mem>) -> App {
+        let path = crate::resolved::ResolvedPath::resolve(vfs.as_ref(), Path::new("/doc.md"))
+            .expect("the launch path resolves");
+        App::new(Buffer::new("hello"), Some(path), vfs, Some(in_memory_db()))
+    }
+
+    fn bind_with_save_in_flight(app: &mut App, id: DocumentId, db_id: i64) {
+        let doc = app.doc_mut(id).expect("doc open");
+        doc.replica = Replica::Bound(DocDb::new(
+            db_id,
             PublishMode::OverwriteExisting,
             rune_db::Seq(0),
         ));
-        let (version, content) = {
-            let doc = app.doc(id).expect("doc open");
-            (doc.buffer().version(), Arc::from(doc.buffer().content()))
-        };
-        app.doc_mut(id)
-            .expect("doc open")
-            .begin_save(version, content);
+        let (version, content) = (doc.buffer().version(), Arc::from(doc.buffer().content()));
+        doc.begin_save(version, content);
+    }
+
+    #[test]
+    fn a_deferral_with_no_file_binding_to_stash_it_in_is_reported_to_the_caller() {
+        let mut app = app_at_doc_md(Arc::new(Mem::new()));
+        let id = app.active;
+        bind_with_save_in_flight(&mut app, id, 1);
 
         probe(&mut app, id);
 
         assert_eq!(
             crate::messages::newest_text(&app),
+            Some("disk-sync check couldn't be scheduled for /doc.md \u{2014} switch tabs to retry"),
+            "a deferral that could not be recorded must be reported, not silently dropped"
+        );
+    }
+
+    #[test]
+    fn unrecordable_deferrals_post_one_warning_naming_each_file_once() {
+        let vfs = Arc::new(Mem::new());
+        vfs.save_atomic(Path::new("/other.md"), b"other")
+            .expect("seed other.md");
+        let mut app = app_at_doc_md(Arc::clone(&vfs));
+        app.set_root(PathBuf::from("/"));
+        let doc = app.active;
+        let other =
+            crate::workspace::open_path(&mut app, Path::new("/other.md")).expect("other.md opens");
+        bind_with_save_in_flight(&mut app, doc, 1);
+        bind_with_save_in_flight(&mut app, other, 2);
+
+        probe_all(&mut app, &[doc, other, doc]);
+
+        let log = crate::messages::log_text(&app);
+        assert_eq!(
+            log.matches("couldn't be scheduled").count(),
+            1,
+            "one warning for the whole batch, got {log:?}"
+        );
+        assert_eq!(
+            crate::messages::newest_text(&app),
             Some(
-                "couldn't check doc.md against the disk while it is saving \u{2014} switch to its tab again to re-check"
+                "disk-sync check couldn't be scheduled for doc.md, other.md \u{2014} switch tabs to retry"
             )
         );
     }
 
     #[test]
-    fn a_deferral_that_is_recorded_says_nothing() {
-        let vfs: Arc<dyn rune_vfs::Vfs + Send + Sync> = Arc::new(Mem::new());
-        let mut app = App::new(
-            Buffer::new("hello"),
+    fn unrecordable_deferrals_tell_same_named_files_apart_by_their_folder() {
+        let vfs = Arc::new(Mem::new());
+        vfs.save_atomic(Path::new("/a/notes.md"), b"a")
+            .expect("seed a/notes.md");
+        vfs.save_atomic(Path::new("/b/notes.md"), b"b")
+            .expect("seed b/notes.md");
+        let mut app = app_at_doc_md(Arc::clone(&vfs));
+        app.set_root(PathBuf::from("/"));
+        let first = crate::workspace::open_path(&mut app, Path::new("/a/notes.md"))
+            .expect("a/notes.md opens");
+        let second = crate::workspace::open_path(&mut app, Path::new("/b/notes.md"))
+            .expect("b/notes.md opens");
+        bind_with_save_in_flight(&mut app, first, 1);
+        bind_with_save_in_flight(&mut app, second, 2);
+
+        probe_all(&mut app, &[first, second]);
+
+        assert_eq!(
+            crate::messages::newest_text(&app),
             Some(
-                crate::resolved::ResolvedPath::resolve(
-                    vfs.as_ref(),
-                    std::path::Path::new(&PathBuf::from("/doc.md")),
-                )
-                .expect("the launch path resolves"),
-            ),
-            vfs,
-            Some(in_memory_db()),
+                "disk-sync check couldn't be scheduled for a/notes.md, b/notes.md \u{2014} switch tabs to retry"
+            )
         );
+    }
+    #[test]
+    fn a_deferral_that_is_recorded_reports_success() {
+        let mut app = app_at_doc_md(Arc::new(Mem::new()));
         let id = app.active;
-        app.doc_mut(id).expect("doc open").replica = Replica::Bound(DocDb::new(
-            1,
-            PublishMode::OverwriteExisting,
-            rune_db::Seq(0),
-        ));
+        bind_with_save_in_flight(&mut app, id, 1);
         app.install_or_join_file_binding(1, None);
-        let (version, content) = {
-            let doc = app.doc(id).expect("doc open");
-            (doc.buffer().version(), Arc::from(doc.buffer().content()))
-        };
-        app.doc_mut(id)
-            .expect("doc open")
-            .begin_save(version, content);
 
         probe(&mut app, id);
 
-        assert_eq!(crate::messages::newest_text(&app), None);
+        assert!(
+            !crate::messages::log_text(&app).contains("couldn't be scheduled"),
+            "a recorded deferral posts no warning"
+        );
         assert!(
             app.file_binding(1)
                 .expect("binding installed")

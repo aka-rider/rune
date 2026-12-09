@@ -77,7 +77,7 @@ fn apply_plan(app: &mut App, id: DocumentId, plan: Plan) {
     if edits.is_empty() {
         let landed: Vec<Cursor> = placed.iter().map(|p| p.land(doc.buffer())).collect();
         if let Some(doc) = app.doc_mut(id) {
-            doc.set_cursors(CursorSet::new_from(&landed));
+            doc.move_cursors_closing_undo_group(CursorSet::new_from(&landed));
         }
         return;
     }

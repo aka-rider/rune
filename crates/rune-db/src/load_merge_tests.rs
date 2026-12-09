@@ -6,13 +6,12 @@ use std::time::SystemTime;
 use rusqlite::{Connection, params};
 
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::EditKind;
+use rune_core::undo::Step;
 use rune_vfs::{Mem, VfsTestExt};
 
 use crate::confirmation::Confirmation;
 use crate::history::HistoryLoss;
 use crate::ids::{DocId, ObsId};
-use crate::journal_append::EditBatch;
 use crate::load::{LoadResult, load};
 use crate::merge_state::{MergeOpenArgs, merge_open};
 use crate::obs_origin::ObsOrigin;
@@ -53,16 +52,14 @@ fn interrupted_merge() -> Interrupted {
         session_a,
         SystemTime::now(),
         doc_id,
-        EditBatch {
-            edits: &[AppliedEdit {
+        &Step {
+            edits: vec![AppliedEdit {
                 start: 0,
                 end: 0,
                 deleted: String::new(),
                 insert: "mine ".to_string(),
             }],
-            cursors_before: &[],
-            cursors_after: &[],
-            kind: EditKind::Other,
+            ..Step::default()
         },
     )
     .expect("append_edit");

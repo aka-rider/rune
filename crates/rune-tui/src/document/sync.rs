@@ -1,36 +1,30 @@
 use rune_core::buffer::Buffer;
-use rune_core::coords::{BufferOffset, DisplayRow, VisualCol, WrapPoint, WrapRow};
+use rune_core::coords::{DisplayRow, VisualCol, WrapRow};
 use rune_core::cursor::Cursor;
 use rune_md::element::doc::ViewSnapshots;
+use rune_md::snapshot::CaretRows;
 use rune_syntax::wrap::WrapMode;
 
 use super::Document;
 use crate::viewport::ScrollMode;
 
 pub(crate) struct CaretCell {
-    pub wrap_point: WrapPoint,
+    pub wrap_row: WrapRow,
     pub display_row: DisplayRow,
     pub col: VisualCol,
 }
 
 pub(crate) fn caret_cell(view: &ViewSnapshots, buf: &Buffer, offset: usize) -> CaretCell {
-    let buffer_point = buf.offset_to_line_col(offset);
-    let syntax_point = view.syntax.buffer_to_syntax(buffer_point);
-    let wrap_point = view.wrap.syntax_to_wrap(syntax_point);
-    let display_row = view.display.wrap_to_display(WrapRow(wrap_point.row));
+    let place = CaretRows::new(view, buf).place(offset);
     let decor_width = view
         .display
         .rows()
-        .get(display_row.0)
+        .get(place.display_row.0)
         .map_or(0, crate::render::decor::decor_cell_width) as usize;
-    let col = view
-        .wrap
-        .visual_col(buf.content(), wrap_point.row, wrap_point.col)
-        + decor_width;
     CaretCell {
-        wrap_point,
-        display_row,
-        col: VisualCol(col),
+        wrap_row: place.wrap_row,
+        display_row: place.display_row,
+        col: VisualCol(place.col.0 + decor_width),
     }
 }
 
@@ -103,28 +97,25 @@ impl Document {
             .viewport
             .reconcile(display_row, view.display.total_rows())
         {
-            let wrap_row = view.display.display_to_wrap(target_row);
-            self.snap_cursor_to_row(view, wrap_row.0);
+            self.snap_cursor_into_view(view, display_row, target_row);
         }
     }
 
-    fn snap_cursor_to_row(&mut self, view: &ViewSnapshots, row: usize) {
+    fn snap_cursor_into_view(&mut self, view: &ViewSnapshots, from: DisplayRow, edge: DisplayRow) {
         let primary = self.cursors.primary();
-        let col = view
-            .wrap
-            .byte_col_from_visual(self.buffer.content(), row, primary.desired_col.0);
-        let syntax_point = view
-            .wrap
-            .wrap_to_syntax(self.buffer.content(), WrapPoint { row, col });
-        let buffer_point = view.syntax.syntax_to_buffer(syntax_point);
-        let offset = self.buffer.caret_offset(buffer_point);
+        let caret_rows = CaretRows::new(view, &self.buffer);
+        let offset = if from < edge {
+            caret_rows.at_or_below(edge, primary.desired_col)
+        } else {
+            caret_rows.at_or_above(edge, primary.desired_col)
+        };
         let snapped = Cursor {
-            position: BufferOffset(offset),
-            anchor: BufferOffset(offset),
+            position: offset,
+            anchor: offset,
             desired_col: primary.desired_col,
             id: primary.id,
         };
-        self.set_cursors(self.cursors.collapse_to(snapped));
+        self.seat_cursors(self.cursors.collapse_to(snapped));
     }
 
     pub fn sync_without_caret(&mut self) -> ViewSnapshots {

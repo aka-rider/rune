@@ -7,12 +7,11 @@ use std::time::SystemTime;
 use rusqlite::{Connection, params};
 
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::EditKind;
+use rune_core::undo::{EditKind, Step};
 use rune_vfs::{Mem, VfsTestExt};
 
 use crate::ids::{DocId, Seq, SessionId};
 use crate::journal::{append_edit, current_seq, move_undo_pos};
-use crate::journal_append::EditBatch;
 use crate::load::{LoadResult, load};
 use crate::obs_origin::ObsOrigin;
 use crate::test_support::open;
@@ -69,16 +68,15 @@ impl World {
             session,
             SystemTime::now(),
             doc,
-            EditBatch {
-                edits: &[AppliedEdit {
+            &Step {
+                edits: vec![AppliedEdit {
                     start: 0,
                     end: 0,
                     deleted: String::new(),
                     insert: text.to_string(),
                 }],
-                cursors_before: &[],
-                cursors_after: &[],
                 kind: EditKind::Insert,
+                ..Step::default()
             },
         )
         .expect("append_edit");

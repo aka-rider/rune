@@ -2,10 +2,9 @@
 
 use super::*;
 use crate::inherit::Inherited;
-use crate::journal_append::EditBatch;
 use crate::test_support::{always_dead, open};
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::EditKind;
+use rune_core::undo::Step;
 use rune_vfs::Mem;
 
 const LATIN1: &[u8] = b"caf\xe9\n";
@@ -60,16 +59,14 @@ fn replace_at_start(
         session_id,
         SystemTime::now(),
         doc_id,
-        EditBatch {
-            edits: &[AppliedEdit {
+        &Step {
+            edits: vec![AppliedEdit {
                 start: 0,
                 end: deleted.len(),
                 deleted: deleted.to_string(),
                 insert: insert.to_string(),
             }],
-            cursors_before: &[],
-            cursors_after: &[],
-            kind: EditKind::Other,
+            ..Step::default()
         },
     )
     .expect("append_edit");

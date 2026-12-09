@@ -4,7 +4,7 @@
 //! every settled message: action model -> driver -> snapshot/step-context
 //! -> pure invariant checkers.
 //!
-//! # Invariant roster (55 total)
+//! # Invariant roster (56 total)
 //!
 //! Each entry: id, one-line meaning. See `invariant/mod.rs` for the
 //! checker-shape taxonomy (L0/L1/L2) and the per-domain file split. This
@@ -36,9 +36,10 @@
 //! - `NAV-BOUNDS` — every recorded nav place is an in-bounds, char-boundary
 //!   byte offset into its document, and `nav_current` stays within the
 //!   places list.
-//! - `NAV-PROGRESS` — a plain `LineDown`/`LineUp` dispatched to the editor
-//!   moves a lone caret, unless it already sits at the buffer end
-//!   (`LineDown`) or on the first line (`LineUp`).
+//! - `NAV-PROGRESS` — every `LineUp`/`LineDown`/`PageUp`/`PageDown`,
+//!   extending or not, dispatched to the editor moves a cursor, scrolls,
+//!   moves focus, or posts a message; a lone caret never moves against the
+//!   key.
 //! - `PANE-NO-BLEED` — a keystroke aimed at chrome (no modal up, focus off
 //!   `Pane::Editor`, active document unchanged) never mutates the document
 //!   behind it — the rule the `UNDO-TOTAL`/`REDO-TOTAL` harness fix
@@ -95,6 +96,12 @@
 //! - `REDO-TOTAL` — pressing redo back up to `journal_pos == journal_len`
 //!   restores the pre-undo-drive content byte-for-byte (end-of-session,
 //!   once, immediately after `UNDO-TOTAL`).
+//! - `UNDO-GROUP` — every undo press only moves back, never takes an
+//!   isolated-kind step together with another step, never crosses a sealed
+//!   step or a cursor move inside its group (every step); redoing each
+//!   press of the `UNDO-TOTAL` drive lands exactly where that press started,
+//!   or, when the session stopped inside a group, on that group's end with
+//!   the content the journal replays to (end-of-session).
 //! - `HL-CLAMPED` — every stored highlight span satisfies `start < end`,
 //!   `end <= content.len()`, and both endpoints are `char` boundaries
 //!   (plan WP7.S7).

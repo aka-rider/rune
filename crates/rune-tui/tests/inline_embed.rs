@@ -110,7 +110,7 @@ fn a_caret_on_the_image_row_leaves_every_placeholder_cells_fg_intact() {
         .expect("newline");
     {
         let doc = app.doc_mut(id).expect("doc");
-        doc.set_cursors(CursorSet::new_from_specs(&[CursorSpec {
+        doc.move_cursors_closing_undo_group(CursorSet::new_from_specs(&[CursorSpec {
             position: BufferOffset(end_of_line),
             anchor: BufferOffset(end_of_line),
             desired_col: VisualCol(0),
@@ -193,7 +193,7 @@ fn moving_the_caret_onto_the_line_keeps_the_image_live_deleting_the_line_despawn
     let image_line_start = content.find("![caption]").expect("image line");
     {
         let doc = app.doc_mut(id).expect("doc");
-        doc.set_cursors(CursorSet::new_from_specs(&[CursorSpec {
+        doc.move_cursors_closing_undo_group(CursorSet::new_from_specs(&[CursorSpec {
             position: BufferOffset(image_line_start + 2),
             anchor: BufferOffset(image_line_start + 2),
             desired_col: VisualCol(0),

@@ -6,7 +6,7 @@ pub(crate) mod sync;
 mod tests;
 
 pub use crate::read_only::ReadOnly;
-pub(crate) use replica::{Backing, PendingStep, Replica, ReplicaStep};
+pub(crate) use replica::{Backing, PendingStep, Replica};
 pub(crate) use save_state::PublishParams;
 pub use save_state::{SaveCapture, SavePhase, SaveTicket};
 use save_state::{SaveState, SaveTicketMint};
@@ -14,7 +14,6 @@ use save_state::{SaveState, SaveTicketMint};
 use std::num::NonZeroU64;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Instant;
 
 use rune_core::assert_invariant;
 use rune_core::buffer::{Buffer, clamp_to_char_boundary};
@@ -30,7 +29,6 @@ use crate::db::DocDb;
 pub use crate::document_support::Hydration;
 use crate::document_support::kind_for;
 use crate::highlight::HighlightState;
-use crate::undogroup::Direction;
 use crate::viewport::Viewport;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -45,10 +43,6 @@ pub struct Document {
     pub reveal_engaged: bool,
     pub(crate) search_reveal_offsets: Vec<usize>,
     pub journal: Journal,
-    pub(crate) ladder_presses: usize,
-    pub(crate) ladder_pressed_at: Option<Instant>,
-    pub(crate) ladder_direction: Option<Direction>,
-    pub(crate) ladder_anchor: Option<usize>,
     pub read_only: ReadOnly,
     pub pinned: bool,
     file_path: Option<crate::resolved::ResolvedPath>,
@@ -133,10 +127,6 @@ impl Document {
             reveal_engaged: true,
             search_reveal_offsets: Vec::new(),
             journal: Journal::new(),
-            ladder_presses: 0,
-            ladder_pressed_at: None,
-            ladder_direction: None,
-            ladder_anchor: None,
             read_only: ReadOnly::No,
             file_path: None,
             saved_version,
@@ -164,6 +154,7 @@ impl Document {
     }
 
     pub fn begin_save(&mut self, version: u64, content: Arc<str>) -> SaveTicket {
+        self.journal.seal();
         let ticket = self.next_save_ticket.mint();
         self.save.begin_direct(ticket, version, content);
         ticket
@@ -180,6 +171,7 @@ impl Document {
         params: PublishParams,
         prep_op: u64,
     ) -> SaveTicket {
+        self.journal.seal();
         let ticket = self.next_save_ticket.mint();
         self.save
             .begin_prepare(ticket, version, content, params, prep_op);
@@ -255,7 +247,12 @@ impl Document {
         &self.cursors
     }
 
-    pub fn set_cursors(&mut self, cursors: CursorSet) {
+    pub fn move_cursors_closing_undo_group(&mut self, cursors: CursorSet) {
+        self.seat_cursors(cursors);
+        self.journal.seal();
+    }
+
+    fn seat_cursors(&mut self, cursors: CursorSet) {
         let buffer = &self.buffer;
         assert_invariant!(
             cursors.all().iter().all(|c| {
@@ -265,7 +262,7 @@ impl Document {
                     .all(|at| content.is_char_boundary(at))
             }),
             || format!(
-                "set_cursors given a cursor outside the {}-byte buffer or inside a character: {:?}",
+                "move_cursors_closing_undo_group given a cursor outside the {}-byte buffer or inside a character: {:?}",
                 buffer.len(),
                 cursors.all()
             )
@@ -279,7 +276,7 @@ impl Document {
 
     pub fn install(&mut self, buffer: Buffer, cursors: CursorSet) {
         self.buffer = buffer;
-        self.set_cursors(cursors);
+        self.seat_cursors(cursors);
     }
 
     pub fn pending_save_version(&self) -> Option<u64> {
@@ -316,6 +313,7 @@ impl Document {
             self.swap_in_recovered(content, journaled_cursors);
         }
         self.journal = journal;
+        self.journal.seal();
         hydration
     }
 
@@ -348,6 +346,7 @@ impl Document {
             cursors_before,
             cursors_after: self.cursors.all().to_vec(),
             kind: EditKind::Other,
+            seals_before: false,
         }
     }
 

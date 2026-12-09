@@ -5,11 +5,11 @@ use rune_core::coords::{BufferOffset, BufferPoint, VisualCol};
 use rune_core::cursor::{Cursor, CursorId};
 use rune_core::undo::EditKind;
 use rune_md::element::doc::ViewSnapshots;
+use rune_md::snapshot::CaretRows;
 
 use crate::app::App;
 use crate::commands::edit_core::{apply_edit_batch_with_cursors, apply_edit_batch_with_cursors_on};
 use crate::commands::line_blocks::touching_line_blocks;
-use crate::commands::multi::visual_col_on_line;
 use crate::commands::nav::update_horizontal;
 use crate::document::DocumentId;
 use crate::keymap::Extend;
@@ -170,7 +170,11 @@ fn plan_deletion(cursors: &[Cursor], buf: &Buffer, view: &ViewSnapshots) -> Opti
         };
         let desired_col =
             update_horizontal(view, buf, head, head.position.get(), Extend::No).desired_col;
-        let target = visual_col_on_line(view, buf, landing_line, desired_col);
+        let target = buf.offset_to_line_col(
+            CaretRows::new(view, buf)
+                .on_line(landing_line, desired_col)
+                .get(),
+        );
         plan.landings.push(Landing {
             head,
             point: BufferPoint {

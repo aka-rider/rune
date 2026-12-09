@@ -340,7 +340,7 @@ mod tests {
         let mut app = app_for(&"line\n".repeat(40), Some("/a/b/note.md"));
         let id = app.active;
         app.active_doc_mut()
-            .set_cursors(rune_core::cursor::CursorSet::new(150));
+            .move_cursors_closing_undo_group(rune_core::cursor::CursorSet::new(150));
         crate::navhistory::observe_jump(&mut app, id, 0);
         app
     }

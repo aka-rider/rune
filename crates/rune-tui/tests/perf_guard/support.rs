@@ -44,7 +44,7 @@ pub fn type_one_char_at_end(app: &mut App, ch: char, effects: &mut Effects) {
     let end = app.doc(id).expect("doc").buffer().content().len();
     app.doc_mut(id)
         .expect("doc")
-        .set_cursors(rune_core::cursor::CursorSet::new(end));
+        .move_cursors_closing_undo_group(rune_core::cursor::CursorSet::new(end));
     app::update(
         app,
         Msg::Key(KeyInput {

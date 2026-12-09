@@ -271,9 +271,6 @@ fn round_trip_fails(
     workspace::switch_to(&mut state.app, doc.id);
     state.app.active_doc_mut().focused = true;
     *prev = Snapshot::capture(&mut state.app, false);
-    state
-        .manual_clock
-        .advance(rune_tui::undogroup::LADDER_RESET);
     let start_pos = prev.journal_pos;
     let bound = prev.journal_len.saturating_add(8);
 

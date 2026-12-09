@@ -5,12 +5,11 @@ use std::time::SystemTime;
 use rusqlite::params;
 
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::EditKind;
+use rune_core::undo::{EditKind, Step};
 
 use crate::history::HistoryLoss;
 use crate::ids::Seq;
 use crate::journal::append_edit;
-use crate::journal_append::EditBatch;
 use crate::sync::SyncKind;
 use crate::test_support::always_dead;
 
@@ -91,16 +90,15 @@ fn an_unreplayable_dead_lineage_falls_back_to_inheriting_the_draft_and_says_its_
             a,
             SystemTime::now(),
             doc,
-            EditBatch {
-                edits: &[AppliedEdit {
+            &Step {
+                edits: vec![AppliedEdit {
                     start: 0,
                     end: 1,
                     deleted: "X".to_string(),
                     insert: String::new(),
                 }],
-                cursors_before: &[],
-                cursors_after: &[],
                 kind: EditKind::Other,
+                ..Step::default()
             },
         )
         .expect("append_edit");

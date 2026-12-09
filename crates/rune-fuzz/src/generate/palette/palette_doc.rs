@@ -90,6 +90,13 @@ pub(in crate::generate) static SEEDS: &[(&str, &str)] = &[
         DOC_PATH,
         "# raw\n\nlone \u{10ffff} then truncated euro \u{10ffe2}\u{10ff82}\n\n- item\u{10ff80}\n",
     ),
+    // Every element whose rows a caret crosses differently from prose, back
+    // to back and opening on a line that wraps at most fuzz widths, so
+    // vertical motion meets each element's edges from both sides.
+    (
+        DOC_PATH,
+        "a first line long enough to wrap at most terminal widths in a session\n\n| Name | Notes | Count |\n| --- | --- | ---: |\n| Alpha | a cell that wraps in a narrow pane | 1 |\n\n> a quote that also wraps over several rows when narrow\n\n```\nfenced code\n```\n\n---\n\n![img](missing.png)\n\n| Bob | 22 |\n|---|---|\n| x | y |",
+    ),
 ];
 
 /// `Action::Paste`/`Action::ClipboardReply` payloads, verbatim by code

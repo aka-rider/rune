@@ -1,161 +1,138 @@
-use rune_core::coords::{BufferOffset, DisplayRow, WrapPoint, WrapRow};
+use std::num::NonZeroUsize;
+
+use rune_core::buffer::Buffer;
+use rune_core::coords::{BufferOffset, DisplayRow};
 use rune_core::cursor::{Cursor, CursorSet};
 use rune_md::element::doc::ViewSnapshots;
-use unicode_segmentation::UnicodeSegmentation;
+use rune_md::snapshot::{CaretRows, Direction, Step};
 
 use crate::document::Document;
 use crate::keymap::Extend;
 use crate::viewport::ScrollMode;
 
-fn wrap_row_at(view: &ViewSnapshots, buf: &rune_core::buffer::Buffer, position: usize) -> usize {
-    let bp = buf.offset_to_line_col(position);
-    let sp = view.syntax.buffer_to_syntax(bp);
-    view.wrap.syntax_to_wrap(sp).row
+/// What a vertical motion did: some cursor moved, or every cursor already
+/// sat on the last caret row that way and nothing changed.
+#[must_use]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Vertical {
+    Moved,
+    Edge,
 }
 
-/// Whether `position` keeps source-column geometry in `view`: false when its
-/// line is a rendered table row, whose wrap segments are laid out in
-/// rendered bytes, so a source column is not a column in that line's layout.
-fn has_source_geometry(
-    view: &ViewSnapshots,
-    buf: &rune_core::buffer::Buffer,
-    position: usize,
-) -> bool {
-    !view.wrap.is_table_row(wrap_row_at(view, buf, position))
-}
-
-// The end of a soft-wrapped row is the same byte as the start of the next
-// row, which the caret belongs to; a vertical move that clamps to that end
-// would land on the row below its target and stall, so it stops one grapheme
-// short.
-fn last_grapheme_start(content: &str, offset: usize) -> usize {
-    content
-        .get(..offset)
-        .and_then(|head| head.grapheme_indices(true).next_back())
-        .map_or(0, |(start, _)| start)
-}
-
-/// Visual-line up/down via the wrap conversions, preserving `c.desired_col`
-/// across the move so moving through a ragged-right wrapped paragraph keeps
-/// the caret in its visual column instead of snapping to each row's length.
-fn move_row(
-    view: &ViewSnapshots,
-    buf: &rune_core::buffer::Buffer,
-    c: Cursor,
-    delta: isize,
-    extend: Extend,
-) -> Cursor {
-    let origin_row = wrap_row_at(view, buf, c.position.get());
-    let target_row = origin_row as isize + delta;
-
-    let total = view.wrap.total_rows();
-    let wp2 = if target_row < 0 {
-        WrapPoint { row: 0, col: 0 }
-    } else if total > 0 && target_row as usize >= total {
-        let row = total - 1;
-        WrapPoint {
-            row,
-            col: view.wrap.segment_len_at(row),
-        }
-    } else {
-        let row = target_row as usize;
-        let col = view
-            .wrap
-            .byte_col_from_visual(buf.content(), row, c.desired_col.0);
-        WrapPoint { row, col }
-    };
-
-    let sp2 = view.wrap.wrap_to_syntax(buf.content(), wp2);
-    let bp2 = view.syntax.syntax_to_buffer(sp2);
-    let mut offset2 = BufferOffset(buf.caret_offset(bp2));
-    if wrap_row_at(view, buf, offset2.get()) > wp2.row {
-        offset2 = BufferOffset(last_grapheme_start(buf.content(), offset2.get()));
-    }
-
+fn moved_to(c: Cursor, offset: BufferOffset, extend: Extend) -> Cursor {
     Cursor {
-        position: offset2,
+        position: offset,
         anchor: if extend == Extend::Yes {
             c.anchor
         } else {
-            offset2
+            offset
         },
         desired_col: c.desired_col,
         id: c.id,
     }
 }
 
-/// A full viewport minus one row of overlap for context.
-pub(crate) fn page_step(doc: &Document) -> isize {
-    let h = doc.viewport.height;
-    if h > 1 { (h - 1) as isize } else { 1 }
+fn document_edge(buf: &Buffer, direction: Direction) -> BufferOffset {
+    match direction {
+        Direction::Up => BufferOffset(0),
+        Direction::Down => BufferOffset(buf.len()),
+    }
 }
 
-/// Shared vertical-motion driver (line up/down, page up/down). Runs two
-/// passes over the same original cursor set, both through `move_row`.
-/// Reveal is caret-driven, so a line whose reveal state depends on the
-/// cursor (a heading's `# `, an inline code span's backticks, a fenced
-/// block's fence) can reflow the instant the cursor arrives there; the
-/// first pass exists only to produce that settled, post-move view. The
-/// second pass then re-runs `move_row` from the ORIGINAL cursors — not the
-/// first pass's result — against the settled view, so both the origin row
-/// and the delta are measured in the same layout the user actually lands
-/// in, never mixed across two layouts with a different number of revealed
-/// lines above the caret.
-///
-/// That re-measure holds only while the origin keeps its source columns in
-/// the settled view, which inline reveal preserves. A table row does not: a
-/// caret inside a table sees raw lines, but once it leaves, the table
-/// renders and its wrap rows are laid out in rendered bytes. For a cursor
-/// whose origin is a rendered table row in the settled view, the first
-/// pass's result stands.
-fn move_row_cursors(doc: &mut Document, extend: Extend, delta: isize) {
-    let view = doc.view();
+/// A full viewport minus one row of overlap for context.
+pub(crate) fn page_step(doc: &Document) -> NonZeroUsize {
+    NonZeroUsize::new(usize::from(doc.viewport.height).saturating_sub(1))
+        .unwrap_or(NonZeroUsize::MIN)
+}
+
+/// Moves every cursor `rows` caret rows. Reveal follows the caret, so the
+/// line a cursor lands on can reflow the moment it arrives (a table shows
+/// its raw rows, a heading its `# `). The step is therefore taken in the
+/// view the user sees, and the landing is then re-resolved on the same
+/// line in the settled view (`CaretRows::land`). A cursor with no
+/// caret row that way goes to the document's edge in that direction.
+fn move_rows(
+    doc: &mut Document,
+    extend: Extend,
+    direction: Direction,
+    rows: NonZeroUsize,
+) -> Vertical {
     let original: Vec<Cursor> = doc.cursors().all().to_vec();
-
-    let first_pass: Vec<Cursor> = original
+    let view = doc.view();
+    let steps: Vec<Step> = {
+        let caret_rows = CaretRows::new(&view, doc.buffer());
+        original
+            .iter()
+            .map(|c| caret_rows.step(c.position, c.desired_col, direction, rows))
+            .collect()
+    };
+    if steps.iter().all(|step| *step == Step::Edge) {
+        return Vertical::Edge;
+    }
+    let edge = document_edge(doc.buffer(), direction);
+    let measured: Vec<Cursor> = original
         .iter()
-        .map(|&c| move_row(&view, doc.buffer(), c, delta, extend))
-        .collect();
-    doc.set_cursors(CursorSet::new_from(&first_pass));
-
-    let settled = doc.view();
-    let final_pass: Vec<Cursor> = original
-        .iter()
-        .zip(&first_pass)
-        .map(|(&c, &moved)| {
-            if has_source_geometry(&settled, doc.buffer(), c.position.get()) {
-                move_row(&settled, doc.buffer(), c, delta, extend)
-            } else {
-                moved
-            }
+        .zip(&steps)
+        .map(|(&c, step)| match step {
+            Step::To(landing) => moved_to(c, landing.offset, extend),
+            Step::Edge => moved_to(c, edge, extend),
         })
         .collect();
-    doc.set_cursors(CursorSet::new_from(&final_pass));
+    doc.move_cursors_closing_undo_group(CursorSet::new_from(&measured));
+
+    let settled = doc.view();
+    let caret_rows = CaretRows::new(&settled, doc.buffer());
+    let landed: Vec<Cursor> = original
+        .iter()
+        .zip(&steps)
+        .map(|(&c, step)| match step {
+            Step::To(landing) => moved_to(c, caret_rows.land(*landing, c.desired_col), extend),
+            Step::Edge => moved_to(c, edge, extend),
+        })
+        .collect();
+    doc.move_cursors_closing_undo_group(CursorSet::new_from(&landed));
+    Vertical::Moved
 }
 
-pub fn line_up(doc: &mut Document, extend: Extend) {
-    move_row_cursors(doc, extend, -1);
+/// Moves every cursor to the document's start or end, the fallback a
+/// vertical motion takes once no caret row is left that way.
+pub fn to_document_edge(doc: &mut Document, extend: Extend, direction: Direction) -> Vertical {
+    let edge = document_edge(doc.buffer(), direction);
+    let before: Vec<Cursor> = doc.cursors().all().to_vec();
+    let after: Vec<Cursor> = before.iter().map(|&c| moved_to(c, edge, extend)).collect();
+    if after == before {
+        return Vertical::Edge;
+    }
+    doc.move_cursors_closing_undo_group(CursorSet::new_from(&after));
+    Vertical::Moved
 }
 
-pub fn line_down(doc: &mut Document, extend: Extend) {
-    move_row_cursors(doc, extend, 1);
+pub fn line_up(doc: &mut Document, extend: Extend) -> Vertical {
+    move_rows(doc, extend, Direction::Up, NonZeroUsize::MIN)
 }
 
-pub fn page_up(doc: &mut Document, extend: Extend) {
-    let step = page_step(doc);
-    move_row_cursors(doc, extend, -step);
+pub fn line_down(doc: &mut Document, extend: Extend) -> Vertical {
+    move_rows(doc, extend, Direction::Down, NonZeroUsize::MIN)
 }
 
-pub fn page_down(doc: &mut Document, extend: Extend) {
-    let step = page_step(doc);
-    move_row_cursors(doc, extend, step);
+pub fn page_up(doc: &mut Document, extend: Extend) -> Vertical {
+    let rows = page_step(doc);
+    move_rows(doc, extend, Direction::Up, rows)
 }
 
-fn cursor_wrap_row(doc: &Document, view: &ViewSnapshots) -> WrapRow {
-    let primary = doc.cursors().primary();
-    let bp = doc.buffer().offset_to_line_col(primary.position.get());
-    let sp = view.syntax.buffer_to_syntax(bp);
-    WrapRow(view.wrap.syntax_to_wrap(sp).row)
+pub fn page_down(doc: &mut Document, extend: Extend) -> Vertical {
+    let rows = page_step(doc);
+    move_rows(doc, extend, Direction::Down, rows)
+}
+
+fn display_row_of(view: &ViewSnapshots, buf: &Buffer, offset: usize) -> DisplayRow {
+    CaretRows::new(view, buf)
+        .place(offset.min(buf.len()))
+        .display_row
+}
+
+fn cursor_display_row(doc: &Document, view: &ViewSnapshots) -> DisplayRow {
+    display_row_of(view, doc.buffer(), doc.cursors().primary().position.get())
 }
 
 /// Moves `scroll_row` by `delta` DISPLAY rows (`scroll_row` indexes
@@ -209,11 +186,7 @@ fn scroll_to(doc: &mut Document, target_row: DisplayRow) {
 
 fn display_row_of_byte(doc: &mut Document, target: usize) -> DisplayRow {
     let view = doc.view();
-    let clamped = target.min(doc.buffer().content().len());
-    let bp = doc.buffer().offset_to_line_col(clamped);
-    let sp = view.syntax.buffer_to_syntax(bp);
-    let wrap_row = WrapRow(view.wrap.syntax_to_wrap(sp).row);
-    view.display.wrap_to_display(wrap_row)
+    display_row_of(&view, doc.buffer(), target)
 }
 
 /// Scrolls the viewport so the DISPLAY row containing byte offset `target`
@@ -234,20 +207,20 @@ pub(crate) fn centre_on_byte_offset(doc: &mut Document, target: usize) {
 
 pub fn centre_cursor(doc: &mut Document) {
     let view = doc.view();
-    let row = view.display.wrap_to_display(cursor_wrap_row(doc, &view));
+    let row = cursor_display_row(doc, &view);
     let half = doc.viewport.height as usize / 2;
     scroll_to(doc, row - half);
 }
 
 pub fn cursor_to_top(doc: &mut Document) {
     let view = doc.view();
-    let row = view.display.wrap_to_display(cursor_wrap_row(doc, &view));
+    let row = cursor_display_row(doc, &view);
     scroll_to(doc, row);
 }
 
 pub fn cursor_to_bottom(doc: &mut Document) {
     let view = doc.view();
-    let row = view.display.wrap_to_display(cursor_wrap_row(doc, &view));
+    let row = cursor_display_row(doc, &view);
     let height = doc.viewport.height as usize;
     scroll_to(doc, row - height.saturating_sub(1));
 }
@@ -273,7 +246,7 @@ mod tests {
         let mut doc = Document::new(Buffer::new(content));
         doc.viewport.set_size(80, height);
         doc.viewport.scrolloff = 0;
-        doc.set_cursors(CursorSet::new(0));
+        doc.move_cursors_closing_undo_group(CursorSet::new(0));
         doc
     }
 
@@ -308,7 +281,7 @@ mod tests {
             .buffer()
             .line_start(50)
             .expect("line 50 exists in a 100-line fixture");
-        doc.set_cursors(CursorSet::new(offset));
+        doc.move_cursors_closing_undo_group(CursorSet::new(offset));
         centre_cursor(&mut doc);
         assert_eq!(doc.viewport.scroll_row, DisplayRow(40));
     }
@@ -320,7 +293,7 @@ mod tests {
             .buffer()
             .line_start(50)
             .expect("line 50 exists in a 100-line fixture");
-        doc.set_cursors(CursorSet::new(offset));
+        doc.move_cursors_closing_undo_group(CursorSet::new(offset));
         cursor_to_top(&mut doc);
         assert_eq!(doc.viewport.scroll_row, DisplayRow(50));
     }
@@ -332,7 +305,7 @@ mod tests {
             .buffer()
             .line_start(50)
             .expect("line 50 exists in a 100-line fixture");
-        doc.set_cursors(CursorSet::new(offset));
+        doc.move_cursors_closing_undo_group(CursorSet::new(offset));
         cursor_to_bottom(&mut doc);
         assert_eq!(doc.viewport.scroll_row, DisplayRow(50 - 19));
     }
@@ -366,9 +339,9 @@ mod tests {
             desired_col: rune_core::coords::VisualCol(40),
             id: rune_core::cursor::CursorId::FIRST,
         };
-        doc.set_cursors(CursorSet::new_from(&[cursor]));
+        doc.move_cursors_closing_undo_group(CursorSet::new_from(&[cursor]));
 
-        line_up(&mut doc, Extend::No);
+        assert_eq!(line_up(&mut doc, Extend::No), Vertical::Moved);
 
         let landed = doc.cursors().primary().position.get();
         assert!(

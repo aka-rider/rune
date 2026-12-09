@@ -4,9 +4,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use super::*;
-use crate::journal_append::EditBatch;
 use crate::load::load;
-use rune_core::undo::EditKind;
+use rune_core::undo::Step;
 use rune_vfs::{Mem, VfsTestExt};
 use std::path::Path;
 
@@ -17,16 +16,14 @@ fn edit_at(conn: &mut Connection, session_id: SessionId, doc_id: DocId, at: Syst
         session_id,
         at,
         doc_id,
-        EditBatch {
-            edits: &[rune_core::buffer::AppliedEdit {
+        &Step {
+            edits: vec![rune_core::buffer::AppliedEdit {
                 start: 0,
                 end: 0,
                 deleted: String::new(),
                 insert: "x".to_string(),
             }],
-            cursors_before: &[],
-            cursors_after: &[],
-            kind: EditKind::Other,
+            ..Step::default()
         },
     )
     .expect("append_edit");

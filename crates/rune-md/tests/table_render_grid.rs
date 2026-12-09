@@ -17,6 +17,7 @@
 
 mod table_render_common;
 
+use rune_core::coords::SyntaxPoint;
 use rune_md::emit::emit;
 use rune_md::table::layout::{TableLayout, choose};
 use rune_syntax::SyntaxSpan;
@@ -368,4 +369,24 @@ fn grid_row_chars_carry_their_own_rows_role_scope_not_the_others() {
         body_scopes.iter().all(|&s| s != header_scope),
         "body row must never carry the header role scope: {body_scopes:?}"
     );
+}
+
+/// A source column of a rendered Grid row places on the rendered char it
+/// came from, and that char maps back to the same source column.
+#[test]
+fn a_source_column_places_on_its_own_rendered_char_and_back() {
+    let (buf, doc) = synced(NAME_AGE_TABLE, 0, false);
+    let (lines, _snap) = emit(buf.content(), doc.blocks(), 80);
+    let wrap = rune_syntax::wrap::WrapMap::new(80).sync(buf.content(), &lines);
+    let body = 2;
+    let lice = SyntaxPoint {
+        line: body,
+        col: buf.line(body).find("lice").unwrap(),
+    };
+
+    let wp = wrap.syntax_to_wrap(lice);
+
+    let row_text = joined_line(&lines, body, buf.content());
+    assert!(row_text[wp.col..].starts_with("lice"), "placed at {wp:?}");
+    assert_eq!(wrap.wrap_to_syntax(buf.content(), wp), lice);
 }

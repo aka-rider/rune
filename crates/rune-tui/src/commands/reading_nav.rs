@@ -1,27 +1,22 @@
-use rune_core::coords::{DisplayRow, WrapPoint};
+use rune_core::coords::{DisplayRow, VisualCol};
 use rune_core::cursor::CursorSet;
+use rune_md::snapshot::{CaretRows, Direction};
 use rune_nav::{Ref, RefKind, UseRole};
 use rune_syntax::element::ByteRange;
 
 use crate::app::App;
+use crate::commands::editor_exec::{document_edge_message, up_into_the_title};
 use crate::commands::nav_scroll;
 use crate::document::Document;
 use crate::keymap::{Command, Motion};
+use crate::messages;
 use crate::viewport::ScrollMode;
 
 fn pin_caret_to_first_visible_line(doc: &mut Document) {
     let view = doc.view();
-    let wrap_row = view.display.display_to_wrap(doc.viewport.scroll_row);
-    let syntax_point = view.wrap.wrap_to_syntax(
-        doc.buffer().content(),
-        WrapPoint {
-            row: wrap_row.0,
-            col: 0,
-        },
-    );
-    let buffer_point = view.syntax.syntax_to_buffer(syntax_point);
-    let offset = doc.buffer().caret_offset(buffer_point);
-    doc.set_cursors(CursorSet::new(offset));
+    let offset =
+        CaretRows::new(&view, doc.buffer()).at_or_below(doc.viewport.scroll_row, VisualCol(0));
+    doc.move_cursors_closing_undo_group(CursorSet::new(offset.get()));
 }
 
 pub fn intercept(app: &mut App, command: Command) -> bool {
@@ -46,48 +41,45 @@ pub fn intercept(app: &mut App, command: Command) -> bool {
         _ => {}
     }
 
-    let scrolled = match command {
-        Command::Motion(Motion::LineDown, _) => {
-            nav_scroll::scroll_lines(app.active_doc_mut(), 1);
-            true
-        }
+    let page = nav_scroll::page_step(app.active_doc()).get() as isize;
+    let (direction, scroll) = match command {
+        Command::Motion(Motion::LineDown, _) => (Direction::Down, Scroll::Rows(1)),
         Command::Motion(Motion::LineUp, _) => {
             if app.active_doc().viewport.scroll_row == DisplayRow(0) {
-                app.focus_title();
-                false
-            } else {
-                nav_scroll::scroll_lines(app.active_doc_mut(), -1);
-                true
+                up_into_the_title(app);
+                return true;
             }
+            (Direction::Up, Scroll::Rows(-1))
         }
-        Command::Motion(Motion::CharLeft, _)
-        | Command::Motion(Motion::WordLeft, _)
-        | Command::Motion(Motion::PageUp, _) => {
-            let step = nav_scroll::page_step(app.active_doc());
-            nav_scroll::scroll_lines(app.active_doc_mut(), -step);
-            true
+        Command::Motion(Motion::CharLeft | Motion::WordLeft | Motion::PageUp, _) => {
+            (Direction::Up, Scroll::Rows(-page))
         }
-        Command::Motion(Motion::CharRight, _)
-        | Command::Motion(Motion::WordRight, _)
-        | Command::Motion(Motion::PageDown, _) => {
-            let step = nav_scroll::page_step(app.active_doc());
-            nav_scroll::scroll_lines(app.active_doc_mut(), step);
-            true
+        Command::Motion(Motion::CharRight | Motion::WordRight | Motion::PageDown, _) => {
+            (Direction::Down, Scroll::Rows(page))
         }
-        Command::Motion(Motion::LineStart | Motion::DocStart, _) => {
-            nav_scroll::scroll_to_document_top(app.active_doc_mut());
-            true
-        }
-        Command::Motion(Motion::LineEnd | Motion::DocEnd, _) => {
-            nav_scroll::scroll_to_document_bottom(app.active_doc_mut());
-            true
-        }
+        Command::Motion(Motion::LineStart | Motion::DocStart, _) => (Direction::Up, Scroll::Top),
+        Command::Motion(Motion::LineEnd | Motion::DocEnd, _) => (Direction::Down, Scroll::Bottom),
         _ => return false,
     };
-    if scrolled {
-        pin_caret_to_first_visible_line(app.active_doc_mut());
+    let doc = app.active_doc_mut();
+    let before = doc.viewport.scroll_row;
+    match scroll {
+        Scroll::Rows(rows) => nav_scroll::scroll_lines(doc, rows),
+        Scroll::Top => nav_scroll::scroll_to_document_top(doc),
+        Scroll::Bottom => nav_scroll::scroll_to_document_bottom(doc),
+    }
+    let scrolled = doc.viewport.scroll_row != before;
+    pin_caret_to_first_visible_line(doc);
+    if !scrolled {
+        messages::info(app, document_edge_message(direction));
     }
     true
+}
+
+enum Scroll {
+    Rows(isize),
+    Top,
+    Bottom,
 }
 
 #[derive(Clone, Copy)]
@@ -140,6 +132,6 @@ fn focus_link(app: &mut App, step: LinkStep) {
 
     let doc = app.active_doc_mut();
     doc.reading_link_focus = Some(site);
-    doc.set_cursors(CursorSet::new(site.start));
+    doc.move_cursors_closing_undo_group(CursorSet::new(site.start));
     doc.viewport.mode = ScrollMode::EnsureVisible;
 }

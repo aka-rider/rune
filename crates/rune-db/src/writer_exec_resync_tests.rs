@@ -6,7 +6,7 @@ use std::time::SystemTime;
 use rusqlite::Connection;
 
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::EditKind;
+use rune_core::undo::Step;
 
 use super::*;
 use crate::failure::{DbFailure, FailureKind};
@@ -45,15 +45,15 @@ impl Journal {
                 session_id: self.session_id,
                 now: SystemTime::now(),
                 doc_id: self.doc_id,
-                edits: vec![AppliedEdit {
-                    start: at,
-                    end: at,
-                    deleted: String::new(),
-                    insert: text.to_string(),
-                }],
-                cursors_before: vec![],
-                cursors_after: vec![],
-                kind: EditKind::Other,
+                step: Step {
+                    edits: vec![AppliedEdit {
+                        start: at,
+                        end: at,
+                        deleted: String::new(),
+                        insert: text.to_string(),
+                    }],
+                    ..Step::default()
+                },
                 token,
                 token_origin: TokenOrigin::at(Seq(0)),
             },

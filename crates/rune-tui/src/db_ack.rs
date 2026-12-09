@@ -1,10 +1,10 @@
 use crate::app::App;
 use crate::db::{DocDb, JournalSync, LoadIssue, LoadPurpose, PublishMode};
 use crate::db_undo_map::{BindOutcome, TokenNumbering, UndoMap};
-use crate::document::{DocumentId, PendingStep, Replica, ReplicaStep};
+use crate::document::{DocumentId, PendingStep, Replica};
 use crate::messages;
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::EditKind;
+use rune_core::undo::{EditKind, Step};
 #[cfg(test)]
 use rune_db::BlobHash;
 use rune_db::LoadResult;
@@ -219,7 +219,7 @@ impl BindMode {
 struct PriorBinding {
     db_id: i64,
     last_known_seq: rune_db::Seq,
-    pending_rebase: Option<ReplicaStep>,
+    pending_rebase: Option<Step>,
     token: rune_db::BindingToken,
     token_origin: rune_db::TokenOrigin,
     undo: UndoMap,
@@ -295,17 +295,16 @@ fn bind_document_row(
             };
             let bridged = base != row_content;
             if bridged {
-                doc_db.pending_rebase = Some(ReplicaStep::new(
-                    &[AppliedEdit {
+                doc_db.pending_rebase = Some(Step {
+                    edits: vec![AppliedEdit {
                         start: 0,
                         end: row_content.len(),
                         deleted: row_content.to_string(),
                         insert: base,
                     }],
-                    &[],
-                    &[],
-                    EditKind::Other,
-                ));
+                    kind: EditKind::Other,
+                    ..Step::default()
+                });
             }
             doc_db.synced_content = row_content.to_string();
             doc_db.undo = UndoMap::of_bind(BindOutcome {

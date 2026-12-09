@@ -19,8 +19,10 @@
 //! DisplaySnapshot` block — both files reach `DisplaySnapshot`'s private
 //! fields, since a child module already sees its parent's private items.
 
+mod caret_rows;
 mod image_rows;
 
+pub use caret_rows::{CaretPlace, CaretRows, Direction, Landing, Step};
 pub use image_rows::{ImageDims, collect_standalone_images};
 
 use rune_core::coords::{DisplayRow, WrapRow};

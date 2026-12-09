@@ -34,7 +34,7 @@
 //!   `CELL-NO-EOL`, `CELL-ORDER`, `TABLE-ROW-WIDTH`,
 //!   `TABLE-SYNTHETIC-DECORATIVE`
 //! - `wrap` — `WRAP-RT`
-//! - `undo` — `REDO-CLEAR`, `UNDO-TOTAL`, `REDO-TOTAL`
+//! - `undo` — `REDO-CLEAR`, `UNDO-TOTAL`, `REDO-TOTAL`, `UNDO-GROUP`
 //! - `session` — `SAVE-INFLIGHT-SM`, `QUIT-CHORD`, `CONFIRM-GEN`,
 //!   `GUARD-ANSWERED` (plan WP2)
 //! - `save` — `SAVE-VERBATIM`, `SAVE-CLEAN-MATCHES-DISK`,
@@ -92,7 +92,10 @@ pub use restart::{
 };
 pub use save::{save_clean_matches_disk, save_no_trailing_ws, save_verbatim};
 pub use session::{confirm_gen, guard_answered, quit_chord, save_inflight_sm};
-pub use undo::{redo_clear, redo_total, undo_total};
+pub use undo::{
+    RedoOvershoot, UndoPress, redo_clear, redo_overshoot, redo_total, undo_back, undo_group,
+    undo_round_trip, undo_total,
+};
 pub use wrap::{wrap_line_lens, wrap_rt};
 
 use std::fmt;

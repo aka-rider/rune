@@ -14,7 +14,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use rune_fuzz::Session;
-use rune_fuzz::action::Action;
 use rune_tui::db::Db;
 use rune_tui::keymap::{KeyCode, KeyInput, Mods};
 use rune_tui::workspace;
@@ -66,10 +65,10 @@ fn prebind_edits_replay_at_bind() {
     // nothing else may enqueue against the store meanwhile, so `db_ops`
     // must still hold only the one Load op.
     assert!(session.key(END).is_none());
-    assert!(session.type_("abc").is_none());
+    assert!(session.type_("a b").is_none());
     assert_eq!(
         session.app().doc(id).unwrap().buffer().content(),
-        "helloabc"
+        "helloa b"
     );
     assert_eq!(
         session.app().db_ops.len(),
@@ -92,7 +91,7 @@ fn prebind_edits_replay_at_bind() {
     );
     assert_eq!(
         session.app().doc(id).unwrap().buffer().content(),
-        "helloabc"
+        "helloa b"
     );
     assert_eq!(
         session.app().doc(id).unwrap().journal.len(),
@@ -123,7 +122,7 @@ fn prebind_edits_replay_at_bind() {
     // (or fail outright once the desync ran past the end of `local_seq`).
     assert!(session.key(UNDO).is_none());
     assert!(session.deliver_db().is_none());
-    assert_eq!(session.app().doc(id).unwrap().buffer().content(), "helloab");
+    assert_eq!(session.app().doc(id).unwrap().buffer().content(), "helloa");
     assert!(
         !session.app().db.as_ref().unwrap().degraded,
         "an undo resolving cleanly must never degrade the store"
@@ -187,26 +186,32 @@ fn undo_after_adoption_resolves() {
     assert_eq!(session_b.snapshot().content, "hello world!");
     assert!(session_b.deliver_db_all().is_none());
 
-    let undone = [
-        "hello world",
-        "hello worl",
-        "hello wor",
-        "hello wo",
-        "hello w",
-        "hello ",
-        "hello",
-    ];
-    for expected in undone {
-        press_after_ladder_reset(&mut session_b, UNDO);
-        assert_eq!(session_b.snapshot().content, expected);
+    let mut undone = Vec::new();
+    while session_b.snapshot().journal_pos != 0 {
+        press(&mut session_b, UNDO);
+        undone.push(session_b.snapshot().content);
         assert!(!session_b.app().db.as_ref().unwrap().degraded);
     }
+    assert_eq!(
+        undone.last().map(String::as_str),
+        Some("hello"),
+        "undoing the whole lineage must reach the pre-crash disk anchor"
+    );
+    assert_eq!(
+        undone,
+        ["hello world", "hello"],
+        "the adopted lineage must undo as one group per typing run"
+    );
 
-    for expected in undone.iter().rev().skip(1).chain(["hello world!"].iter()) {
-        press_after_ladder_reset(&mut session_b, REDO);
-        assert_eq!(session_b.snapshot().content, *expected);
+    let mut redone = Vec::new();
+    while session_b.snapshot().journal_pos != session_b.snapshot().journal_len {
+        press(&mut session_b, REDO);
+        redone.push(session_b.snapshot().content);
         assert!(!session_b.app().db.as_ref().unwrap().degraded);
     }
+    let mut expected_redone: Vec<String> = undone.iter().rev().skip(1).cloned().collect();
+    expected_redone.push("hello world!".to_string());
+    assert_eq!(redone, expected_redone);
 
     assert!(
         rune_tui::messages::newest_text(session_b.app())
@@ -286,9 +291,7 @@ fn detached_document_buffers_nothing() {
     assert!(!session.app().active_doc().is_store_bound());
 }
 
-fn press_after_ladder_reset(session: &mut Session, key: KeyInput) {
-    let millis = u64::try_from(rune_tui::undogroup::LADDER_RESET.as_millis()).expect("fits");
-    assert!(session.act(Action::AdvanceClock(millis)).is_none());
+fn press(session: &mut Session, key: KeyInput) {
     assert!(session.key(key).is_none());
     assert!(session.deliver_db().is_none());
 }

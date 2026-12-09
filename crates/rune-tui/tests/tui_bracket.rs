@@ -39,7 +39,7 @@ fn app_for(content: &str, cursor_offset: usize) -> App {
     let mut app = App::new(Buffer::new(content), None, Arc::new(Mem::new()), None);
     app.active_doc_mut().focused = true;
     app.active_doc_mut()
-        .set_cursors(CursorSet::new(cursor_offset.min(content.len())));
+        .move_cursors_closing_undo_group(CursorSet::new(cursor_offset.min(content.len())));
     app.active_doc_mut().viewport.set_size(WIDTH, HEIGHT - 1);
     app.sync_view();
     app

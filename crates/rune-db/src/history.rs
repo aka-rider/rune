@@ -236,7 +236,7 @@ fn fold(window: Window, position: Seq, shown: &str) -> Option<Replay> {
     let older = kept.drain(..dropped);
     let mut buf = Buffer::new(anchor.content);
     for row in older {
-        buf = reapply_verified(&buf, &row.edits).ok()?;
+        buf = reapply_verified(&buf, &row.step.edits).ok()?;
     }
     let base_seq = floor_seq.unwrap_or(anchor.seq);
     let floor = floor_seq.map(|seq| Floor {
@@ -248,18 +248,11 @@ fn fold(window: Window, position: Seq, shown: &str) -> Option<Replay> {
     let mut at_position = (done_count == 0).then(|| buf.content().to_string());
     let mut steps = Vec::with_capacity(kept.len());
     for (i, row) in kept.into_iter().enumerate() {
-        let cursors_before = clamp_cursors(buf.content(), row.cursors_before);
-        buf = reapply_verified(&buf, &row.edits).ok()?;
-        let cursors_after = clamp_cursors(buf.content(), row.cursors_after);
-        steps.push(LineageStep {
-            seq: row.seq,
-            step: Step {
-                edits: row.edits,
-                cursors_before,
-                cursors_after,
-                kind: row.kind,
-            },
-        });
+        let EditRow { seq, mut step } = row;
+        step.cursors_before = clamp_cursors(buf.content(), step.cursors_before);
+        buf = reapply_verified(&buf, &step.edits).ok()?;
+        step.cursors_after = clamp_cursors(buf.content(), step.cursors_after);
+        steps.push(LineageStep { seq, step });
         if i + 1 == done_count {
             at_position = Some(buf.content().to_string());
         }

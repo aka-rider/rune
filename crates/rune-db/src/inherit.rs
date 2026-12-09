@@ -162,12 +162,11 @@ mod tests {
     use std::time::SystemTime;
 
     use rune_core::buffer::AppliedEdit;
-    use rune_core::undo::EditKind;
+    use rune_core::undo::Step;
 
     use super::*;
     use crate::adopt;
     use crate::confirmation::Confirmation;
-    use crate::journal_append::EditBatch;
     use crate::obs_origin::ObsOrigin;
     use crate::test_support::{always_dead, open};
 
@@ -230,16 +229,14 @@ mod tests {
                 session_a,
                 SystemTime::now(),
                 doc_id,
-                EditBatch {
-                    edits: &[AppliedEdit {
+                &Step {
+                    edits: vec![AppliedEdit {
                         start: 0,
                         end: 0,
                         deleted: String::new(),
                         insert: "UNSAVED ".to_string(),
                     }],
-                    cursors_before: &[],
-                    cursors_after: &[],
-                    kind: EditKind::Other,
+                    ..Step::default()
                 },
             )
             .expect("append_edit");
@@ -317,16 +314,14 @@ mod tests {
                 session_a,
                 SystemTime::now(),
                 doc_id,
-                EditBatch {
-                    edits: &[AppliedEdit {
+                &Step {
+                    edits: vec![AppliedEdit {
                         start: 0,
                         end: 0,
                         deleted: String::new(),
                         insert: "UNSAVED ".to_string(),
                     }],
-                    cursors_before: &[],
-                    cursors_after: &[],
-                    kind: EditKind::Other,
+                    ..Step::default()
                 },
             )
             .expect("append_edit");
@@ -433,16 +428,14 @@ mod tests {
                 session_a,
                 SystemTime::now(),
                 doc_id,
-                EditBatch {
-                    edits: &[AppliedEdit {
+                &Step {
+                    edits: vec![AppliedEdit {
                         start: 0,
                         end: 0,
                         deleted: String::new(),
                         insert: "UNSAVED ".to_string(),
                     }],
-                    cursors_before: &[],
-                    cursors_after: &[],
-                    kind: EditKind::Other,
+                    ..Step::default()
                 },
             )
             .expect("append_edit");

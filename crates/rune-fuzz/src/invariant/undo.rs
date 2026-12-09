@@ -20,6 +20,11 @@
 //! untitled draft active no longer misreads "the keys went somewhere else"
 //! as "undo doesn't converge".
 
+use std::ops::Range;
+
+use rune_core::buffer::BufferError;
+use rune_core::undo::{EditKind, Step};
+
 use super::{Violation, trunc};
 use crate::snapshot::Snapshot;
 
@@ -135,4 +140,157 @@ pub fn redo_total(pre_undo: &Snapshot, after: &Snapshot) -> Option<Violation> {
         ));
     }
     None
+}
+
+pub struct UndoPress<'a> {
+    pub history: &'a [&'a Step],
+    pub pos_before: usize,
+    pub pos_after: usize,
+}
+
+pub fn undo_group(press: &UndoPress<'_>) -> Option<Violation> {
+    let Some(undone) = press.history.get(press.pos_after..press.pos_before) else {
+        return Some(Violation::new(
+            "UNDO-GROUP",
+            format!(
+                "one undo press moved the journal from pos={} to pos={} over a history of {} \
+                 steps; an undo press only ever moves back within the history",
+                press.pos_before,
+                press.pos_after,
+                press.history.len()
+            ),
+        ));
+    };
+    if undone.len() > 1
+        && let Some(step) = undone.iter().find(|s| is_isolated(s.kind))
+    {
+        return Some(Violation::new(
+            "UNDO-GROUP",
+            format!(
+                "one undo press crossed {} steps including an isolated {:?} step",
+                undone.len(),
+                step.kind
+            ),
+        ));
+    }
+    if let Some(offset) = undone.iter().skip(1).position(|s| s.seals_before) {
+        return Some(Violation::new(
+            "UNDO-GROUP",
+            format!(
+                "one undo press crossed a sealed step at pos={} inside its group of {} steps",
+                press.pos_after + 1 + offset,
+                undone.len()
+            ),
+        ));
+    }
+    for pair in undone.windows(2) {
+        let [earlier, later] = pair else { continue };
+        if later.cursors_before != earlier.cursors_after {
+            return Some(Violation::new(
+                "UNDO-GROUP",
+                format!(
+                    "one undo press crossed a cursor move: a step ended with cursors {:?} and the \
+                     next began with {:?}",
+                    earlier.cursors_after, later.cursors_before
+                ),
+            ));
+        }
+    }
+    None
+}
+
+pub fn undo_round_trip(departed: &Snapshot, landed: &Snapshot) -> Option<Violation> {
+    if landed.journal_pos == departed.journal_pos && landed.content == departed.content {
+        return None;
+    }
+    Some(Violation::new(
+        "UNDO-GROUP",
+        format!(
+            "redoing the group one undo press removed did not land where that press started: \
+             expected pos={} content={:?}, landed at pos={} content={:?}",
+            departed.journal_pos,
+            trunc(&departed.content, 80),
+            landed.journal_pos,
+            trunc(&landed.content, 80)
+        ),
+    ))
+}
+
+pub struct RedoOvershoot<'a> {
+    pub pre_undo_pos: usize,
+    pub group: Option<Range<usize>>,
+    pub replayed: Result<&'a str, &'a BufferError>,
+    pub landed: &'a Snapshot,
+}
+
+pub fn redo_overshoot(o: &RedoOvershoot<'_>) -> Option<Violation> {
+    let Some(group) = o.group.clone().filter(|g| g.start < o.pre_undo_pos) else {
+        return Some(Violation::new(
+            "UNDO-GROUP",
+            format!(
+                "redo ran past the pre-undo-drive pos={} to pos={}, but that pos is not inside an \
+                 undo group (its group: {:?})",
+                o.pre_undo_pos, o.landed.journal_pos, o.group
+            ),
+        ));
+    };
+    if o.landed.journal_pos != group.end {
+        return Some(Violation::new(
+            "UNDO-GROUP",
+            format!(
+                "redo from inside the group {group:?} must land on its end pos={}, landed at pos={}",
+                group.end, o.landed.journal_pos
+            ),
+        ));
+    }
+    match o.replayed {
+        Err(e) => Some(Violation::new(
+            "UNDO-GROUP",
+            format!(
+                "replaying the journal from pos={} to pos={} failed: {e}",
+                o.pre_undo_pos, group.end
+            ),
+        )),
+        Ok(expected) if expected != o.landed.content => Some(Violation::new(
+            "UNDO-GROUP",
+            format!(
+                "redo landed on the group end pos={} with content={:?}, but replaying the journal \
+                 gives {:?}",
+                group.end,
+                trunc(&o.landed.content, 80),
+                trunc(expected, 80)
+            ),
+        )),
+        Ok(_) => None,
+    }
+}
+
+pub fn undo_back(first_landing: &Snapshot, landed: &Snapshot) -> Option<Violation> {
+    if landed.journal_pos == first_landing.journal_pos && landed.content == first_landing.content {
+        return None;
+    }
+    Some(Violation::new(
+        "UNDO-GROUP",
+        format!(
+            "undoing again after the redo drive ended past a mid-group start did not land where \
+             the first undo press landed: expected pos={} content={:?}, landed at pos={} \
+             content={:?}",
+            first_landing.journal_pos,
+            trunc(&first_landing.content, 80),
+            landed.journal_pos,
+            trunc(&landed.content, 80)
+        ),
+    ))
+}
+
+fn is_isolated(kind: EditKind) -> bool {
+    match kind {
+        EditKind::Insert | EditKind::DeleteLeft | EditKind::DeleteRight => false,
+        EditKind::DeleteWordLeft
+        | EditKind::DeleteWordRight
+        | EditKind::Paste
+        | EditKind::Cut
+        | EditKind::StripTrailingWhitespace
+        | EditKind::Other => true,
+    }
 }

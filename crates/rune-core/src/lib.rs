@@ -17,6 +17,7 @@ pub mod codec;
 pub mod coords;
 pub mod cursor;
 pub mod undo;
+mod undo_group;
 
 /// The chokepoint every "this should never happen, but let's be sure"
 /// producer-bug check in the workspace routes through instead of a bare

@@ -296,7 +296,10 @@ fn arrowing_to_the_last_tab_keeps_it_painted_above_the_preview_row() {
     let (mut app, _open) = app_showing_preview(PREVIEW_BODY, OPEN_BODY);
     let pane = overfill_tabs(&mut app);
     let mut effects = Effects::default();
-    app.set_focus_pane(Pane::Tabs, &mut effects);
+    assert_eq!(
+        app.set_focus_pane(Pane::Tabs, &mut effects),
+        crate::focus::FocusChange::Moved
+    );
     let last = app.documents.order().len() - 1;
 
     for _ in 0..=last {

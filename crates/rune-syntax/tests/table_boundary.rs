@@ -15,9 +15,7 @@ use rune_syntax::wrap::WrapMap;
 
 const SCOPE: ScopeId = ScopeId(0);
 
-/// One 4-byte-wide `Identical` span, used as filler for every row so
-/// `start_col` accumulation has a known, non-zero visible length to check
-/// against.
+/// One 4-byte-wide `Identical` span, used as filler for every row.
 fn filler_span(content: &str, range: std::ops::Range<usize>) -> Vec<SyntaxSpan> {
     vec![SyntaxSpan::identical(content, SCOPE, range)]
 }
@@ -43,7 +41,7 @@ fn table_line(content: &str, boundary: RowBoundary, extra_rows: usize) -> Syntax
 fn boundaries_for(boundary: RowBoundary, extra_rows: usize) -> Vec<RowBoundary> {
     // 4 bytes per row is enough content for `extra_rows` extra segments plus
     // row 1; the exact text doesn't matter, only that each row's filler span
-    // has a distinct byte range so `start_col` accumulation is checkable.
+    // has a distinct byte range.
     let content = "x".repeat(4 + extra_rows * 4);
     let line = table_line(&content, boundary, extra_rows);
     let width = 999; // wide enough that only the table branch ever fires
@@ -136,15 +134,15 @@ fn middle_boundary_with_extra_rows_never_synthesises_a_border_anywhere() {
 }
 
 #[test]
-fn extra_row_start_col_accumulates_the_previous_rows_own_visible_length() {
-    let content = "x".repeat(12); // row1 (4) + 2 extra rows (4 each)
+fn row_one_owns_the_whole_source_line_and_extra_rows_own_none() {
+    let content = "x".repeat(12);
     let line = table_line(&content, RowBoundary::Only, 2);
     let wrap = WrapMap::new(999).sync(&content, &[line]);
     let segs = wrap.segments();
     assert_eq!(segs.len(), 3);
-    assert_eq!(segs[0].start_col, 0);
-    assert_eq!(segs[1].start_col, 4);
-    assert_eq!(segs[2].start_col, 8);
+    assert_eq!(segs[0].source, 0..4);
+    assert_eq!(segs[1].source, 4..4);
+    assert_eq!(segs[2].source, 4..4);
 }
 
 #[test]

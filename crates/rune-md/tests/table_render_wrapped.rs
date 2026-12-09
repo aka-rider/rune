@@ -13,6 +13,7 @@
 mod table_render_common;
 
 use rune_core::buffer::Buffer;
+use rune_core::coords::{SyntaxPoint, WrapPoint};
 use rune_core::cursor::CursorSet;
 use rune_md::element::doc::DocMachine;
 use rune_md::emit::emit;
@@ -89,12 +90,9 @@ fn wrapped_layout_keeps_a_long_url_intact_with_equal_width_visual_rows() {
 }
 
 /// WP4.S7: for a Wrapped source line, the wrap pass must yield exactly
-/// `1 + extra_rows.len()` segments for that line, each one's `start_col`
-/// the running sum of the PREVIOUS rows' own visible lengths — the
-/// existing `wrap_table_line` machinery this package builds on, exercised
-/// end to end through a real Wrapped table for the first time.
+/// `1 + extra_rows.len()` segments for that line.
 #[test]
-fn wrapped_line_produces_one_wrap_segment_per_visual_row_at_running_start_cols() {
+fn wrapped_line_produces_one_wrap_segment_per_visual_row() {
     let content = wrap_pivot_url();
     let (buf, doc) = synced(&content, 0, false);
     let width = 100u16;
@@ -111,13 +109,6 @@ fn wrapped_line_produces_one_wrap_segment_per_visual_row_at_running_start_cols()
         .filter(|s| s.model_line == body_line)
         .collect();
     assert_eq!(segs.len(), expected_segments);
-
-    let mut expected_start = 0usize;
-    for seg in &segs {
-        assert_eq!(seg.start_col, expected_start);
-        let seg_len: usize = seg.spans.iter().map(|s| s.text(buf.content()).len()).sum();
-        expected_start += seg_len;
-    }
 }
 
 /// Regression found via screen-capture comparison of a narrow-table
@@ -246,4 +237,41 @@ fn wrapped_row_chars_carry_their_own_rows_role_scope_not_the_others() {
         body_scopes.iter().all(|&s| s != header_scope),
         "body row must never carry the header role scope: {body_scopes:?}"
     );
+}
+
+fn rendered_wrapped_body_line() -> (Buffer, rune_syntax::wrap::WrapSnapshot, usize) {
+    let content = wrap_pivot_url();
+    let (buf, doc) = synced(&content, 0, false);
+    let width = 100u16;
+    let (lines, _snap) = emit(buf.content(), doc.blocks(), width);
+    let wrap = WrapMap::new(width).sync(buf.content(), &lines);
+    (buf, wrap, 2)
+}
+
+#[test]
+fn every_source_column_of_a_wrapped_table_line_places_on_its_first_row() {
+    let (buf, wrap, line) = rendered_wrapped_body_line();
+    let first_row = wrap.model_line_to_first_row(line);
+    for col in 0..=buf.line(line).len() {
+        let wp = wrap.syntax_to_wrap(SyntaxPoint { line, col });
+        assert_eq!(wp.row, first_row, "source column {col} left the first row");
+    }
+}
+
+#[test]
+fn an_extra_row_of_a_wrapped_table_line_maps_back_inside_its_source_line() {
+    let (buf, wrap, line) = rendered_wrapped_body_line();
+    let first_row = wrap.model_line_to_first_row(line);
+    let extra_rows =
+        (first_row + 1..wrap.total_rows()).take_while(|&r| wrap.row_to_model_line(r) == line);
+    for row in extra_rows {
+        for col in 0..=wrap.segment_len_at(row) {
+            let sp = wrap.wrap_to_syntax(buf.content(), WrapPoint { row, col });
+            assert_eq!(sp.line, line);
+            assert!(
+                sp.col <= buf.line(line).len(),
+                "row {row} col {col} mapped past the source line to {sp:?}"
+            );
+        }
+    }
 }

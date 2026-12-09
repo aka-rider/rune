@@ -1,9 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use super::*;
-use crate::journal_append::EditBatch;
 use crate::test_support::{always_alive, always_dead, open, text_insert};
-use rune_core::undo::EditKind;
+use rune_core::undo::Step;
 use std::time::SystemTime;
 
 #[test]
@@ -26,11 +25,9 @@ fn empty_scratch_is_gc_d_but_the_kept_id_and_history_bearing_rows_survive() {
             session_id,
             SystemTime::now(),
             with_history_id,
-            EditBatch {
-                edits: &text_insert("x"),
-                cursors_before: &[],
-                cursors_after: &[],
-                kind: EditKind::Other,
+            &Step {
+                edits: text_insert("x"),
+                ..Step::default()
             },
         )
         .expect("append edit");
@@ -126,11 +123,9 @@ fn evicted_bound_row_is_neither_offered_nor_gc_d() {
             session_id,
             SystemTime::now(),
             DocId(evicted_id),
-            EditBatch {
-                edits: &text_insert("real file content"),
-                cursors_before: &[],
-                cursors_after: &[],
-                kind: EditKind::Other,
+            &Step {
+                edits: text_insert("real file content"),
+                ..Step::default()
             },
         )
         .expect("append edit");

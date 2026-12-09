@@ -173,7 +173,7 @@ fn down_advances_both_cursors_when_one_sits_inside_an_inline_code_span() {
 
     let row_without_a_code_span = 1;
     app.active_doc_mut()
-        .set_cursors(CursorSet::new_from_positions(&[
+        .move_cursors_closing_undo_group(CursorSet::new_from_positions(&[
             row_without_a_code_span,
             between_the_backticks,
         ]));
@@ -243,7 +243,8 @@ fn resize_then_key_in_the_same_batch_sees_the_post_resize_wrap() {
     let content = "0123456789\n";
     let mut app = App::new(Buffer::new(content), None, Arc::new(Mem::new()), None);
     app.active_doc_mut().focused = true;
-    app.active_doc_mut().set_cursors(CursorSet::new(0));
+    app.active_doc_mut()
+        .move_cursors_closing_undo_group(CursorSet::new(0));
     app.active_doc_mut()
         .viewport
         .set_size(80, tui_edit_common::HEIGHT - 1);
@@ -372,36 +373,21 @@ fn line_of(app: &mut App, pos: usize) -> usize {
 }
 
 /// The table's last source line carries several wrap segments once the
-/// table is rendered (caret elsewhere), and its raw end-of-line column
-/// lies before the final segment's start column — the geometry in which
-/// measuring a raw caret against the rendered layout overshoots the line.
+/// table is rendered (caret elsewhere): the geometry in which the caret
+/// leaves a layout that reflows under it.
 fn assert_last_row_wraps_when_rendered(table: &WideTable) {
     let mut app = app_with_wide_table(0);
     let view = app.active_doc_mut().view();
     let line = line_of(&mut app, table.last_row_start);
-    let first_row = view
+    let segments = view
         .wrap
-        .syntax_to_wrap(rune_core::coords::SyntaxPoint { line, col: 0 })
-        .row;
-    let last_row = view
-        .wrap
-        .syntax_to_wrap(rune_core::coords::SyntaxPoint {
-            line,
-            col: usize::MAX,
-        })
-        .row;
+        .segments()
+        .iter()
+        .filter(|seg| seg.model_line == line)
+        .count();
     assert!(
-        last_row > first_row + 1,
+        segments >= 3,
         "fixture must render the last table row as 3+ wrap segments"
-    );
-    let raw_len = table.last_row_end - table.last_row_start;
-    let end_row = view
-        .wrap
-        .syntax_to_wrap(rune_core::coords::SyntaxPoint { line, col: raw_len })
-        .row;
-    assert!(
-        end_row < last_row,
-        "fixture must put the raw end-of-line column before the last rendered segment"
     );
 }
 

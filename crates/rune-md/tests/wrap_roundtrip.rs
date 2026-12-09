@@ -1,5 +1,5 @@
 //! WP4.S2: round-trip proptest, plus pinned CJK/emoji/tab cases, for
-//! `visual_col`/`byte_col_from_visual`.
+//! `visual_col`/`cluster_columns`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use proptest::prelude::*;
@@ -122,7 +122,7 @@ proptest! {
 }
 
 // ---------------------------------------------------------------------
-// Pinned CJK / emoji / tab cases for visual_col / byte_col_from_visual.
+// Pinned CJK / emoji / tab cases for visual_col / cluster_columns.
 // ---------------------------------------------------------------------
 
 fn wrap_for(
@@ -141,15 +141,17 @@ fn wrap_for(
 }
 
 #[test]
-fn cjk_double_width_visual_col_is_inverse_of_byte_col_from_visual() {
+fn cjk_double_width_cluster_columns_agree_with_visual_col() {
     let (buf, wrap) = wrap_for("汉字テスト\n", 80);
     // Each of these 5 chars is double-width (visual width 2), 3 bytes each.
-    for byte_col in [0, 3, 6, 9, 12, 15] {
-        let visual = wrap.visual_col(buf.content(), 0, byte_col);
-        let back = wrap.byte_col_from_visual(buf.content(), 0, visual);
-        assert_eq!(back, byte_col, "byte_col={byte_col} visual={visual}");
+    let columns = wrap.cluster_columns(buf.content(), 0);
+    assert_eq!(
+        columns,
+        vec![(0, 0), (3, 2), (6, 4), (9, 6), (12, 8), (15, 10)]
+    );
+    for (byte_col, cells) in columns {
+        assert_eq!(wrap.visual_col(buf.content(), 0, byte_col), cells);
     }
-    assert_eq!(wrap.visual_col(buf.content(), 0, 15), 10); // 5 double-width chars = 10 cols
 }
 
 #[test]
@@ -157,15 +159,17 @@ fn emoji_zwj_family_width_round_trips() {
     let content = "a \u{1F469}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466} b\n";
     let (buf, wrap) = wrap_for(content, 80);
     let line_len = wrap.segment_len_at(0);
-    // visual_col is monotonic non-decreasing with byte_col, and
-    // byte_col_from_visual never returns past the line length.
+    // visual_col is monotonic non-decreasing with byte_col, and every
+    // cluster boundary stays within the line.
     let mut last_visual = 0usize;
     for byte_col in 0..=line_len {
         let visual = wrap.visual_col(buf.content(), 0, byte_col);
         assert!(visual >= last_visual);
         last_visual = visual;
-        let back = wrap.byte_col_from_visual(buf.content(), 0, visual);
-        assert!(back <= line_len);
+    }
+    for (byte_col, cells) in wrap.cluster_columns(buf.content(), 0) {
+        assert!(byte_col <= line_len);
+        assert_eq!(wrap.visual_col(buf.content(), 0, byte_col), cells);
     }
 }
 
@@ -177,5 +181,5 @@ fn tab_expands_to_next_stop_of_four() {
     assert_eq!(wrap.visual_col(buf.content(), 0, 0), 0); // before 'a'
     assert_eq!(wrap.visual_col(buf.content(), 0, 1), 1); // before '\t', after 'a'
     assert_eq!(wrap.visual_col(buf.content(), 0, 2), 4); // before 'b', after the tab stop
-    assert_eq!(wrap.byte_col_from_visual(buf.content(), 0, 4), 2); // 'b' starts at byte 2
+    assert!(wrap.cluster_columns(buf.content(), 0).contains(&(2, 4))); // 'b' starts at byte 2
 }

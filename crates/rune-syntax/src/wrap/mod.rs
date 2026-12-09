@@ -17,7 +17,7 @@
 //! computes wrap segments (`WrapMap`, `wrap_line`,
 //! `slice_spans`); the sibling `query` submodule answers coordinate
 //! questions about them (`WrapSnapshot`'s `syntax_to_wrap`/`wrap_to_syntax`/
-//! `visual_col`/`byte_col_from_visual`/etc). `WrapSegment` is defined here,
+//! `visual_col`/`cluster_columns`/etc). `WrapSegment` is defined here,
 //! where it's produced, and read by both halves.
 
 mod decor;
@@ -35,6 +35,8 @@ pub use width::{
 
 use width::next_grapheme;
 
+use std::ops::Range;
+
 use crate::syntax::{SyntaxLine, SyntaxSpan};
 use rune_core::assert_invariant;
 
@@ -42,9 +44,10 @@ use rune_core::assert_invariant;
 pub struct WrapSegment {
     pub spans: Vec<SyntaxSpan>,
     pub model_line: usize,
-    /// Start offset of this segment within its line's syntax-space text, in
-    /// BYTES.
-    pub start_col: usize,
+    /// The syntax columns of its line this segment owns. A prose segment's
+    /// extent is its own text's byte range within the line. A rendered table
+    /// line's first row owns the whole line and its extra rows own none.
+    pub source: Range<usize>,
     /// `Some` only for a segment that came from a table source line —
     /// `None` for every other segment, prose included.
     pub table: Option<TableSegInfo>,
@@ -113,7 +116,7 @@ impl WrapMap {
         segments.push(WrapSegment {
             spans: line.spans.clone(),
             model_line: line_idx,
-            start_col: 0,
+            source: 0..line.spans.iter().map(query::span_visible_len).sum(),
             table: None,
             decor: seg_decor,
         });
@@ -200,7 +203,7 @@ impl WrapMap {
             segments.push(WrapSegment {
                 spans: seg_spans,
                 model_line: line_idx,
-                start_col: seg_start,
+                source: seg_start..seg_end,
                 table: None,
                 decor: seg_decor,
             });

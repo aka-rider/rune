@@ -1,7 +1,9 @@
 //! Unit tests for `NAV-PROGRESS`. Same controlled-experiment pattern as
-//! every other file here: a hand-built stuck-caret pair that must fire, and
-//! companions of the same shape that must stay silent.
+//! every other file here: a hand-built pair in which the key changed
+//! nothing must fire, and companions that changed one visible thing must
+//! stay silent.
 
+use rune_core::coords::DisplayRow;
 use rune_fuzz::invariant::nav_progress;
 use rune_fuzz::snapshot::Snapshot;
 use rune_fuzz::step::{MsgTag, StepCtx};
@@ -37,48 +39,84 @@ fn with_caret(position: usize) -> Snapshot {
 }
 
 #[test]
-fn nav_progress_detects_a_down_that_leaves_the_caret_mid_buffer() {
+fn nav_progress_detects_a_down_that_changes_nothing() {
     let snap = with_caret(4);
-    let v = nav_progress(&snap, &snap, &down()).expect("caret did not move");
+    let v = nav_progress(&snap, &snap, &down()).expect("nothing changed");
     assert_eq!(v.id, "NAV-PROGRESS");
 }
 
 #[test]
-fn nav_progress_detects_an_up_that_leaves_the_caret_below_the_first_line() {
-    let snap = with_caret(4);
-    let v = nav_progress(&snap, &snap, &up()).expect("caret did not move");
-    assert_eq!(v.id, "NAV-PROGRESS");
-}
-
-#[test]
-fn nav_progress_accepts_a_caret_that_moved() {
-    assert_eq!(nav_progress(&with_caret(1), &with_caret(4), &down()), None);
-}
-
-#[test]
-fn nav_progress_accepts_down_at_the_buffer_end() {
-    let snap = with_caret(CONTENT.len());
-    assert_eq!(nav_progress(&snap, &snap, &down()), None);
-}
-
-#[test]
-fn nav_progress_accepts_up_on_the_first_line_which_hands_focus_to_the_title() {
+fn nav_progress_detects_an_up_that_changes_nothing_on_the_first_line() {
     let snap = with_caret(1);
-    assert_eq!(nav_progress(&snap, &snap, &up()), None);
+    assert!(nav_progress(&snap, &snap, &up()).is_some());
 }
 
 #[test]
-fn nav_progress_ignores_the_extending_variant() {
+fn nav_progress_detects_a_down_that_changes_nothing_at_the_buffer_end() {
+    let snap = with_caret(CONTENT.len());
+    assert!(nav_progress(&snap, &snap, &down()).is_some());
+}
+
+#[test]
+fn nav_progress_detects_every_vertical_motion_that_changes_nothing() {
     let snap = with_caret(4);
-    let ctx = motion_ctx(Motion::LineDown, Extend::Yes);
-    assert_eq!(nav_progress(&snap, &snap, &ctx), None);
+    for motion in [
+        Motion::LineUp,
+        Motion::LineDown,
+        Motion::PageUp,
+        Motion::PageDown,
+    ] {
+        for extend in [Extend::No, Extend::Yes] {
+            let ctx = motion_ctx(motion, extend);
+            assert!(
+                nav_progress(&snap, &snap, &ctx).is_some(),
+                "{motion:?} {extend:?} changed nothing"
+            );
+        }
+    }
 }
 
 #[test]
-fn nav_progress_ignores_multi_cursor_sets() {
+fn nav_progress_detects_a_multi_cursor_set_that_changes_nothing() {
     let mut snap = with_caret(4);
     snap.cursors.push(collapsed_cursor(2, 7));
-    assert_eq!(nav_progress(&snap, &snap, &down()), None);
+    assert!(nav_progress(&snap, &snap, &down()).is_some());
+}
+
+#[test]
+fn nav_progress_detects_a_down_that_moves_the_caret_up() {
+    assert!(nav_progress(&with_caret(4), &with_caret(1), &down()).is_some());
+}
+
+#[test]
+fn nav_progress_accepts_a_caret_that_moved_with_the_key() {
+    assert_eq!(nav_progress(&with_caret(1), &with_caret(4), &down()), None);
+    assert_eq!(nav_progress(&with_caret(4), &with_caret(1), &up()), None);
+}
+
+#[test]
+fn nav_progress_accepts_a_message_saying_the_document_ends() {
+    let before = with_caret(CONTENT.len());
+    let mut after = before.clone();
+    after.message_posts += 1;
+    assert_eq!(nav_progress(&before, &after, &down()), None);
+}
+
+#[test]
+fn nav_progress_accepts_up_handing_focus_to_the_title() {
+    let before = with_caret(1);
+    let mut after = before.clone();
+    after.focus_target = FocusTarget::Title;
+    assert_eq!(nav_progress(&before, &after, &up()), None);
+}
+
+#[test]
+fn nav_progress_accepts_a_reading_view_that_scrolled() {
+    let mut before = with_caret(0);
+    before.read_only = ReadOnly::Reading;
+    let mut after = before.clone();
+    after.painted.scroll_row = DisplayRow(1);
+    assert_eq!(nav_progress(&before, &after, &down()), None);
 }
 
 #[test]
@@ -98,8 +136,4 @@ fn nav_progress_ignores_a_key_the_editor_did_not_receive() {
     let mut guarded = with_caret(4);
     guarded.modal_open = true;
     assert_eq!(nav_progress(&guarded, &guarded, &down()), None);
-
-    let mut reading = with_caret(4);
-    reading.read_only = ReadOnly::Reading;
-    assert_eq!(nav_progress(&reading, &reading, &down()), None);
 }

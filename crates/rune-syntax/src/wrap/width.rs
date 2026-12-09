@@ -66,7 +66,7 @@ pub fn rune_width_with_tab(r: char, current_width: usize) -> usize {
 /// `control_aware_width`/`rune_width_with_tab` above, used by BOTH
 /// `wrap_line`'s greedy line-breaking (this module's sibling) and
 /// `rune-tui`'s `render::push_grapheme_cells`/the sibling `query`
-/// submodule's `WrapSnapshot::visual_col`/`byte_col_from_visual` — every
+/// submodule's `WrapSnapshot::visual_col`/`cluster_columns` — every
 /// place that walks text one visual unit at a time, not one rune at a
 /// time, must agree on this number or the caret lands on the wrong cell
 /// (this module's own load-bearing property).
@@ -84,7 +84,7 @@ pub fn rune_width_with_tab(r: char, current_width: usize) -> usize {
 /// symbol must equal what ratatui derives for that same symbol** — every
 /// place that walks text one visual unit at a time (this module's
 /// `wrap_line`, the `query` submodule's `WrapSnapshot::visual_col`/
-/// `byte_col_from_visual`, and `rune-tui`'s `push_grapheme_cells`) has to
+/// `cluster_columns`, and `rune-tui`'s `push_grapheme_cells`) has to
 /// agree with the buffer ratatui actually diffs and writes to the
 /// terminal, or a `Cell`'s reserved column count stops matching what the
 /// terminal consumes for it — under-reserving drops a neighboring cell,

@@ -4,10 +4,11 @@
 //! questions about the segments `super::WrapMap` already computed. It
 //! stores no copy of the document — an `Identical` span's visible text is
 //! recovered from the caller-supplied `content: &str` on every query that
-//! needs it (`visual_col`/`byte_col_from_visual`), never cached here, so a
+//! needs it (`visual_col`/`cluster_columns`), never cached here, so a
 //! `WrapSnapshot` never owns an O(document) allocation of its own.
 
 use super::WrapSegment;
+use super::table;
 use super::width::{grapheme_width_with_tab, next_grapheme};
 use crate::syntax::SyntaxSpan;
 use rune_core::coords::{SyntaxPoint, WrapPoint};
@@ -15,10 +16,7 @@ use rune_core::coords::{SyntaxPoint, WrapPoint};
 /// A span's visible byte length: `Identical`'s is its `range`'s length (no
 /// `content` needed); `Substituted`'s is its own `text`'s length, which
 /// differs from `range`'s length once wrap-sliced (see this module tree's
-/// own docs). `pub(super)` because the table branch of the wrap pass needs
-/// the same visible-length count to compute a Wrapped/Pivoted extra row's
-/// `start_col` — one shared chokepoint rather than a second copy of this
-/// match.
+/// own docs).
 pub(super) fn span_visible_len(span: &SyntaxSpan) -> usize {
     match span {
         SyntaxSpan::Identical { range, .. } => range.end - range.start,
@@ -62,24 +60,38 @@ pub(super) fn visual_col(content: &str, spans: &[SyntaxSpan], byte_col: usize) -
 /// `bounds` they're handed, so the two callers can never disagree on how a
 /// cluster is measured.
 fn cells_up_to(text: &str, bounds: &[usize], byte_col: usize) -> usize {
-    let mut visual = 0usize;
-    let mut bytes = 0usize;
-    while bytes < text.len() && bytes < byte_col {
-        let Some(cluster) = next_grapheme(text, bounds, bytes) else {
+    let mut start = 0usize;
+    let mut cells = 0usize;
+    for (end, through) in cluster_ends(text, bounds) {
+        if start >= byte_col {
             break;
-        };
+        }
+        start = end;
+        cells = through;
+    }
+    cells
+}
+
+/// Every grapheme cluster's end byte with the cells counted through it, in
+/// order: the one width walk every cell-column query shares.
+fn cluster_ends<'a>(
+    text: &'a str,
+    bounds: &'a [usize],
+) -> impl Iterator<Item = (usize, usize)> + 'a {
+    let mut bytes = 0usize;
+    let mut visual = 0usize;
+    std::iter::from_fn(move || {
+        let cluster = next_grapheme(text, bounds, bytes)?;
         visual += grapheme_width_with_tab(cluster, visual);
         bytes += cluster.len();
-    }
-    visual
+        Some((bytes, visual))
+    })
 }
 
 /// The largest grapheme-cluster boundary in `spans`' concatenated visible
 /// text at or before `byte_col` — the `wrap_to_syntax` counterpart of
 /// `cells_up_to`'s width walk, over the exact same `next_grapheme` chokepoint
-/// so the two can never disagree about where a cluster starts. Unlike
-/// `byte_col_from_visual` (which structurally can't return mid-cluster,
-/// since it only ever advances `bytes` by whole `cluster.len()`s),
+/// so the two can never disagree about where a cluster starts.
 /// `wrap_to_syntax`'s `wp.col` arrives as an already-computed byte offset
 /// that a caller could hand in landing anywhere — this snaps it DOWN to the
 /// nearest cluster start rather than trusting it.
@@ -112,30 +124,6 @@ fn snap_to_grapheme_boundary(content: &str, spans: &[SyntaxSpan], byte_col: usiz
 pub fn line_visual_col(line_text: &str, byte_col: usize) -> usize {
     let bounds = [line_text.len()];
     cells_up_to(line_text, &bounds, byte_col)
-}
-
-/// The width-walking core of `WrapSnapshot::byte_col_from_visual` — the
-/// `visual_col` counterpart, same rationale (WP3.S3).
-pub(super) fn byte_col_from_visual(
-    content: &str,
-    spans: &[SyntaxSpan],
-    visual_col: usize,
-) -> usize {
-    let (text, bounds) = spans_text_and_bounds(content, spans);
-    let mut visual = 0usize;
-    let mut bytes = 0usize;
-    while bytes < text.len() {
-        let Some(cluster) = next_grapheme(&text, &bounds, bytes) else {
-            break;
-        };
-        let rw = grapheme_width_with_tab(cluster, visual);
-        if visual + rw > visual_col {
-            break;
-        }
-        visual += rw;
-        bytes += cluster.len();
-    }
-    bytes
 }
 
 #[derive(Clone, Debug, Default)]
@@ -187,67 +175,60 @@ impl WrapSnapshot {
         };
         let first_row = self.line_to_first_row.get(line).copied().unwrap_or(0);
 
-        let mut last_seg_row = first_row;
-        let mut last_seg_len = 0usize;
-        let mut i = first_row;
-        while let Some(seg) = self.segments.get(i) {
+        let mut owner = first_row;
+        let mut row = first_row;
+        while let Some(seg) = self.segments.get(row) {
             if seg.model_line != line {
                 break;
             }
-            let seg_len = Self::segment_len(seg);
-            last_seg_row = i;
-            last_seg_len = seg_len;
-
-            let next_is_same_line = self.segments.get(i + 1).map(|s| s.model_line) == Some(line);
-            let upper_inclusive = !next_is_same_line;
-
-            let fits = if upper_inclusive {
-                sp.col >= seg.start_col && sp.col <= seg.start_col + seg_len
-            } else {
-                sp.col >= seg.start_col && sp.col < seg.start_col + seg_len
-            };
-            if fits {
-                return WrapPoint {
-                    row: i,
-                    col: sp.col.saturating_sub(seg.start_col),
-                };
+            if seg.source.contains(&sp.col) {
+                owner = row;
+                break;
             }
-            i += 1;
+            if !seg.source.is_empty() && seg.source.start <= sp.col {
+                owner = row;
+            }
+            row += 1;
         }
+        let col = self
+            .segments
+            .get(owner)
+            .map_or(0, |seg| Self::visible_col_of(seg, sp.col));
+        WrapPoint { row: owner, col }
+    }
 
-        WrapPoint {
-            row: last_seg_row,
-            col: last_seg_len,
+    fn visible_col_of(seg: &WrapSegment, source_col: usize) -> usize {
+        if seg.table.is_some() {
+            return table::visible_col(&seg.spans, source_col.saturating_sub(seg.source.start));
         }
+        source_col
+            .saturating_sub(seg.source.start)
+            .min(Self::segment_len(seg))
     }
 
     /// `content` is needed to snap `wp.col` down to a grapheme-cluster
-    /// boundary ([rune-syntax 3]): clamping to `seg_len` alone (as
-    /// `byte_col_from_visual`'s sibling used to) still lets a byte column
-    /// land mid-codepoint inside a multi-byte cluster, since a byte length
-    /// clamp knows nothing about where characters actually start. Every
-    /// current caller already has the buffer content in hand for the same
-    /// reason `byte_col_from_visual` takes it.
+    /// boundary ([rune-syntax 3]): clamping to `seg_len` alone still lets a
+    /// byte column land mid-codepoint inside a multi-byte cluster, since a
+    /// byte length clamp knows nothing about where characters actually
+    /// start.
     pub fn wrap_to_syntax(&self, content: &str, wp: WrapPoint) -> SyntaxPoint {
         let Some(seg) = self.segment_at(wp.row) else {
             return SyntaxPoint { line: 0, col: 0 };
         };
-        let seg_len = Self::segment_len(seg);
-        let col = snap_to_grapheme_boundary(content, &seg.spans, wp.col.min(seg_len));
+        let local = if seg.table.is_some() {
+            table::source_col(&seg.spans, wp.col).min(seg.source.len())
+        } else {
+            let seg_len = Self::segment_len(seg);
+            snap_to_grapheme_boundary(content, &seg.spans, wp.col.min(seg_len))
+        };
         SyntaxPoint {
             line: seg.model_line,
-            col: seg.start_col + col,
+            col: seg.source.start + local,
         }
     }
 
     pub fn segment_len_at(&self, row: usize) -> usize {
         self.segment_at(row).map_or(0, Self::segment_len)
-    }
-
-    /// Whether `row` is a rendered table row. Such a row's `start_col` counts
-    /// RENDERED bytes, so its syntax columns are not the line's source columns.
-    pub fn is_table_row(&self, row: usize) -> bool {
-        self.segment_at(row).is_some_and(|seg| seg.table.is_some())
     }
 
     pub fn visual_col(&self, content: &str, row: usize, byte_col: usize) -> usize {
@@ -257,11 +238,17 @@ impl WrapSnapshot {
         visual_col(content, &seg.spans, byte_col)
     }
 
-    pub fn byte_col_from_visual(&self, content: &str, row: usize, visual_col: usize) -> usize {
+    /// `row`'s grapheme cluster boundaries as `(byte column, cells before
+    /// it)`, from `(0, 0)` through the row's end. `visual_col` of a byte
+    /// column is the cells of the first boundary at or past it.
+    pub fn cluster_columns(&self, content: &str, row: usize) -> Vec<(usize, usize)> {
         let Some(seg) = self.segment_at(row) else {
-            return 0;
+            return vec![(0, 0)];
         };
-        byte_col_from_visual(content, &seg.spans, visual_col)
+        let (text, bounds) = spans_text_and_bounds(content, &seg.spans);
+        std::iter::once((0, 0))
+            .chain(cluster_ends(&text, &bounds))
+            .collect()
     }
 
     pub fn model_line_to_first_row(&self, line: usize) -> usize {

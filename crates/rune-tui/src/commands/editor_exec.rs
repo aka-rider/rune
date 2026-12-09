@@ -1,15 +1,19 @@
 use crate::app::App;
+use crate::commands::nav_scroll::Vertical;
 use crate::commands::{
     clipboard, edit, edit_lines, edit_lines_move, edit_newline, multi, nav, nav_line, nav_scroll,
     reading_nav, wrap,
 };
+use crate::focus::{self, FocusTarget};
 use crate::keymap::{self, Command, Extend, Motion, QuitKey};
+use crate::messages;
 use crate::navigate;
 use crate::pane;
 use crate::pane_refusal::{registry_refusal, report_refusal};
 use crate::registry::CommandId;
 use crate::runtime::{Effects, PasteTarget};
 use crate::save;
+use rune_md::snapshot::Direction;
 
 pub(crate) fn run(
     app: &mut App,
@@ -30,17 +34,17 @@ pub(crate) fn run(
         Command::Motion(Motion::CharLeft, extend) => nav::char_left(app.active_doc_mut(), extend),
         Command::Motion(Motion::CharRight, extend) => nav::char_right(app.active_doc_mut(), extend),
         Command::Motion(Motion::LineUp, Extend::No) => {
-            if at_buffer_top(app) {
-                app.focus_title();
-            } else {
-                nav_scroll::line_up(app.active_doc_mut(), Extend::No);
+            if nav_scroll::line_up(app.active_doc_mut(), Extend::No) == Vertical::Edge {
+                up_into_the_title(app);
             }
         }
         Command::Motion(Motion::LineUp, Extend::Yes) => {
-            nav_scroll::line_up(app.active_doc_mut(), Extend::Yes);
+            let outcome = nav_scroll::line_up(app.active_doc_mut(), Extend::Yes);
+            past_the_last_row(app, outcome, Direction::Up, Extend::Yes);
         }
         Command::Motion(Motion::LineDown, extend) => {
-            nav_scroll::line_down(app.active_doc_mut(), extend)
+            let outcome = nav_scroll::line_down(app.active_doc_mut(), extend);
+            past_the_last_row(app, outcome, Direction::Down, extend);
         }
         Command::Motion(Motion::WordLeft, extend) => nav::word_left(app.active_doc_mut(), extend),
         Command::Motion(Motion::WordRight, extend) => nav::word_right(app.active_doc_mut(), extend),
@@ -53,10 +57,12 @@ pub(crate) fn run(
         Command::Motion(Motion::DocStart, extend) => nav::doc_start(app.active_doc_mut(), extend),
         Command::Motion(Motion::DocEnd, extend) => nav::doc_end(app.active_doc_mut(), extend),
         Command::Motion(Motion::PageUp, extend) => {
-            nav_scroll::page_up(app.active_doc_mut(), extend)
+            let outcome = nav_scroll::page_up(app.active_doc_mut(), extend);
+            past_the_last_row(app, outcome, Direction::Up, extend);
         }
         Command::Motion(Motion::PageDown, extend) => {
-            nav_scroll::page_down(app.active_doc_mut(), extend)
+            let outcome = nav_scroll::page_down(app.active_doc_mut(), extend);
+            past_the_last_row(app, outcome, Direction::Down, extend);
         }
         Command::Motion(Motion::MatchBracket, extend) => {
             nav::match_bracket(app.active_doc_mut(), extend)
@@ -112,10 +118,32 @@ pub(crate) fn run(
     keymap::KeyOutcome::Consumed
 }
 
-fn at_buffer_top(app: &App) -> bool {
-    let doc = app.active_doc();
-    let offset = doc.cursors().primary().position.get();
-    doc.buffer().offset_to_line_col(offset).line == 0
+/// With no caret row left that way, the cursors go to the document's edge;
+/// once they are there, a message says so.
+fn past_the_last_row(app: &mut App, outcome: Vertical, direction: Direction, extend: Extend) {
+    if outcome == Vertical::Moved {
+        return;
+    }
+    if nav_scroll::to_document_edge(app.active_doc_mut(), extend, direction) == Vertical::Edge {
+        messages::info(app, document_edge_message(direction));
+    }
+}
+
+/// Up past the first row hands focus to the title; where the title cannot
+/// take it and nothing said why, a message says the document starts here.
+pub(crate) fn up_into_the_title(app: &mut App) {
+    let posts = messages::posts(app);
+    app.focus_title();
+    if focus::target(app) != FocusTarget::Title && messages::posts(app) == posts {
+        messages::info(app, document_edge_message(Direction::Up));
+    }
+}
+
+pub(crate) fn document_edge_message(direction: Direction) -> &'static str {
+    match direction {
+        Direction::Up => "Start of document",
+        Direction::Down => "End of document",
+    }
 }
 
 #[cfg(test)]

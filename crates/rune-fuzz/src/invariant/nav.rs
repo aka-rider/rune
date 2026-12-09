@@ -1,6 +1,6 @@
 use rune_tui::document::ReadOnly;
 use rune_tui::focus::FocusTarget;
-use rune_tui::keymap::{Command, Extend, Motion};
+use rune_tui::keymap::{Command, Motion};
 
 use super::{Violation, trunc};
 use crate::snapshot::Snapshot;
@@ -34,54 +34,69 @@ pub fn nav_bounds(snap: &Snapshot) -> Option<Violation> {
     None
 }
 
-/// `NAV-PROGRESS` (L2) — a plain (non-extending) `LineDown`/`LineUp` that
-/// reaches the editor moves the lone caret, unless it already sits where
-/// vertical motion has nowhere to go: the end of the buffer for `LineDown`,
-/// the first buffer line for `LineUp` (there `LineUp` hands focus to the
-/// title instead of moving the caret).
+/// `NAV-PROGRESS` (L2) — every `LineUp`/`LineDown`/`PageUp`/`PageDown`,
+/// extending or not, that reaches the editor shows the user something: a
+/// cursor moves, the viewport scrolls, focus moves (Up past the first row
+/// focuses the title), or a message is posted (the document ends there).
+/// On an editable document a lone cursor never moves against the key.
 ///
 /// Only checked when the key demonstrably dispatched to the editor's motion
 /// command: the step is a `Key` that resolved to the motion, no Guard is
-/// up, the editor (not an overlay or another pane) owns the keystroke, and
-/// the document is editable (a read-only document scrolls instead of moving
-/// the caret). Multi-cursor sets and extending variants are out of scope.
+/// up, and the editor (not an overlay or another pane) owns the keystroke.
 pub fn nav_progress(prev: &Snapshot, next: &Snapshot, ctx: &StepCtx) -> Option<Violation> {
     let MsgTag::Key {
-        command: Some(Command::Motion(motion @ (Motion::LineDown | Motion::LineUp), Extend::No)),
+        command:
+            Some(Command::Motion(
+                motion @ (Motion::LineDown | Motion::LineUp | Motion::PageDown | Motion::PageUp),
+                _,
+            )),
         ..
     } = &ctx.msg
     else {
         return None;
     };
-    if prev.modal_open
-        || prev.focus_target != FocusTarget::Editor
-        || prev.read_only != ReadOnly::No
-        || prev.active != next.active
-    {
+    if prev.modal_open || prev.focus_target != FocusTarget::Editor || prev.active != next.active {
         return None;
+    }
+    let shown = prev.cursors != next.cursors
+        || prev.painted.scroll_row != next.painted.scroll_row
+        || prev.focus_target != next.focus_target
+        || prev.message_posts != next.message_posts;
+    if !shown {
+        return Some(violation(
+            prev,
+            format!("{motion:?} changed nothing the user can see"),
+        ));
     }
     let ([before], [after]) = (prev.cursors.as_slice(), next.cursors.as_slice()) else {
         return None;
     };
-    let from = before.position.get();
-    let nowhere_to_go = match motion {
-        Motion::LineDown => from == prev.content.len(),
-        _ => prev
-            .line_ends
-            .first()
-            .is_none_or(|&first_line_end| from <= first_line_end),
+    let (from, to) = (before.position.get(), after.position.get());
+    let backwards = match motion {
+        Motion::LineDown | Motion::PageDown => to < from,
+        _ => to > from,
     };
-    if nowhere_to_go || after.position.get() != from {
-        return None;
+    if prev.read_only == ReadOnly::No && backwards {
+        return Some(violation(
+            prev,
+            format!("{motion:?} moved the caret the other way, from {from} to {to}"),
+        ));
     }
-    Some(Violation::new(
+    None
+}
+
+fn violation(prev: &Snapshot, what: String) -> Violation {
+    Violation::new(
         "NAV-PROGRESS",
         format!(
-            "{motion:?} left the caret at {from} (buffer len {}, {} lines) though vertical \
-             motion had somewhere to go; content={:?}",
+            "{what} (caret at {:?}, buffer len {}, {} lines); content={:?}",
+            prev.cursors
+                .iter()
+                .map(|c| c.position.get())
+                .collect::<Vec<_>>(),
             prev.content.len(),
             prev.line_count,
             trunc(&prev.content, 120)
         ),
-    ))
+    )
 }

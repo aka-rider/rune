@@ -122,7 +122,7 @@ pub(crate) fn apply_cursor_overlays(
         }
 
         let CaretCell {
-            wrap_point,
+            wrap_row,
             display_row,
             col,
         } = caret_cell(view, buf, cursor.position.get());
@@ -143,7 +143,7 @@ pub(crate) fn apply_cursor_overlays(
         let boxed = view
             .wrap
             .segments()
-            .get(wrap_point.row)
+            .get(wrap_row.0)
             .and_then(|seg| seg.table.as_ref())
             .is_some_and(|t| t.boxed);
         place_caret(row, col.0, cursor.position.get(), boxed);

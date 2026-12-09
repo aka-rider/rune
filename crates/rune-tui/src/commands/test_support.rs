@@ -11,7 +11,7 @@ pub(crate) fn selecting(app: &mut App, id: DocumentId, anchor: usize, position: 
     let primary = app.doc(id).unwrap().cursors().primary();
     app.doc_mut(id)
         .unwrap()
-        .set_cursors(CursorSet::new_from(&[Cursor {
+        .move_cursors_closing_undo_group(CursorSet::new_from(&[Cursor {
             anchor: BufferOffset(anchor),
             position: BufferOffset(position),
             ..primary
@@ -29,5 +29,5 @@ pub(crate) fn cursors(app: &mut App, id: DocumentId, sel: &[(usize, usize)]) {
         .collect();
     app.doc_mut(id)
         .unwrap()
-        .set_cursors(CursorSet::new_from_specs(&specs));
+        .move_cursors_closing_undo_group(CursorSet::new_from_specs(&specs));
 }

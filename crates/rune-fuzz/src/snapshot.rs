@@ -320,9 +320,7 @@ impl Snapshot {
             journal_tip_strip_run: doc
                 .journal
                 .steps()
-                .get(..doc.journal.pos())
-                .unwrap_or_default()
-                .iter()
+                .take(doc.journal.pos())
                 .rev()
                 .take_while(|step| step.kind == EditKind::StripTrailingWhitespace)
                 .count(),

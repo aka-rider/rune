@@ -158,7 +158,7 @@ fn rendered_span_text_and_cell_map_split_together_buffer_range_stays_whole() {
 /// joins to the ZWJ starting the next span, because that span's text
 /// is segmented on its own, starting fresh — two single-width cells,
 /// not one fused cluster (a lone ZWJ has nothing to join to at the
-/// start of a string). `visual_col`/`byte_col_from_visual` must agree,
+/// start of a string). `visual_col`/`cluster_columns` must agree,
 /// or a cursor's computed column stops lining up with any real `Cell`
 /// — the caret placer's "no matching column" fallback then
 /// appends a synthetic caret cell at the row's END, out of
@@ -188,8 +188,8 @@ fn visual_col_does_not_fuse_a_zwj_across_a_span_boundary() {
     // being counted separately (1 + 0), so fusing and not fusing
     // happen to agree on 1 for THIS pair; what fusing gets wrong is
     // WHICH byte range the width belongs to, not the row total — the
-    // `byte_col_from_visual` round-trip below is what actually pins
-    // that a span boundary forces the break.
+    // cluster boundaries below are what actually pin that a span boundary
+    // forces the break.
     let end = query::visual_col(content, &spans, content.len());
     assert_eq!(
         end, 3,
@@ -197,11 +197,15 @@ fn visual_col_does_not_fuse_a_zwj_across_a_span_boundary() {
          even before a now-zero-width ZWJ — got {end}"
     );
 
-    // Round-trips: the byte offset for that same visual column is the
-    // whole content, never somewhere mid-cluster.
+    let line = SyntaxLine {
+        spans,
+        table: None,
+        decor: None,
+    };
+    let wrap = WrapMap::new(80).sync(content, &[line]);
     assert_eq!(
-        query::byte_col_from_visual(content, &spans, end),
-        content.len()
+        wrap.cluster_columns(content, 0),
+        vec![(0, 0), (1, 1), (4, 1), (content.len(), 3)]
     );
 }
 

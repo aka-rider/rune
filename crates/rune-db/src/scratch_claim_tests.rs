@@ -1,10 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use super::*;
-use crate::journal_append::EditBatch;
 use crate::test_support::open;
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::EditKind;
+use rune_core::undo::Step;
 use std::time::SystemTime;
 
 const DEAD_PID: i64 = 1;
@@ -31,16 +30,14 @@ fn type_into(conn: &mut Connection, session: SessionId, doc_id: DocId, text: &st
         session,
         SystemTime::now(),
         doc_id,
-        EditBatch {
-            edits: &[AppliedEdit {
+        &Step {
+            edits: vec![AppliedEdit {
                 start: 0,
                 end: 0,
                 deleted: String::new(),
                 insert: text.to_string(),
             }],
-            cursors_before: &[],
-            cursors_after: &[],
-            kind: EditKind::Other,
+            ..Step::default()
         },
     )
     .expect("append edit");

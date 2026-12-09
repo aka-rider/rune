@@ -1,88 +1,74 @@
-//! `WRAP-RT` — `rune-md`'s own `wrap_roundtrip` proptest domain, restated
-//! as a fuzz-time checker: the forward composition
-//! `wrap_to_syntax(syntax_to_wrap(p))` is an identity for every `p` inside
-//! the in-domain rectangle `line in 0..line_lens.len()`, `col in
-//! 0..=line_lens[line]` (G7 — both functions silently clamp outside it,
-//! and the REVERSE composition is deliberately not an identity at a wrap
-//! seam). WP11.S3 narrowed what "in-domain" means: `wrap_to_syntax` now
-//! snaps a byte column that lands mid-grapheme-cluster (e.g. inside the
-//! 3-byte checkbox glyph `push_task_checkbox` substitutes) down to that
-//! cluster's start rather than passing it through — a real cursor position
-//! can never land there, so `col in 0..=line_lens[line]` alone is too wide
-//! a domain to promise identity over; only cluster-boundary-aligned
-//! columns are. `wrap_rt` below still always probes `line_lens[line]`
-//! itself even when it isn't boundary-aligned, so a deliberately corrupted
-//! (too-large) bound still trips a violation the way it always has —
-//! see `wrap_rt_detects_an_out_of_domain_bound`.
+//! `WRAP-RT` — the syntax↔wrap coordinate maps agree with each other over
+//! every caret-reachable syntax column of every line: `line in
+//! 0..line_lens.len()`, `col` a grapheme-cluster boundary in
+//! `0..=line_lens[line]` (both functions clamp outside it, and a caret never
+//! lands mid-cluster). A prose line's round trip
+//! `wrap_to_syntax(syntax_to_wrap(p))` is an identity. A rendered table
+//! line draws only some source columns (pipes and padding are not drawn),
+//! so its round trip snaps an undrawn column to a drawn one: there it must
+//! stay on the line and be idempotent. `wrap_rt` always probes
+//! `line_lens[line]` itself, so a deliberately too-large bound still trips a
+//! violation.
 
 use rune_core::coords::SyntaxPoint;
-use rune_syntax::wrap::WrapSnapshot;
+use rune_syntax::wrap::{WrapSegment, WrapSnapshot};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::Violation;
 
-/// The exact in-domain upper bound per line: the summed byte length of
-/// that model line's syntax-space text, computed by walking its wrap
-/// segments. `ViewSnapshots` doesn't carry the emitter's raw `SyntaxLine`s
-/// separately (G16), so this recovers the same number `rune-md/tests/
-/// wrap_roundtrip.rs`'s `syntax_line_byte_len` derives straight from them,
-/// but from the `WrapSnapshot` this crate already has. Bounded: `row`
-/// only ever advances while `row < wrap.total_rows()`, so a malformed
-/// `WrapSnapshot` can never spin this forever.
-///
-/// Caller-supplied to `wrap_rt` (not baked into it) so a test can hand it a
-/// deliberately wrong bound to fabricate a violation without needing to
-/// construct a broken `WrapSnapshot` — its fields are private to
-/// `rune-md`.
+/// The exact in-domain upper bound per line: the end of the syntax columns
+/// its wrap segments own. Caller-supplied to `wrap_rt` (not baked into it)
+/// so a test can hand it a deliberately wrong bound without constructing a
+/// broken `WrapSnapshot`.
 pub fn wrap_line_lens(wrap: &WrapSnapshot, line_count: usize) -> Vec<usize> {
-    let total_rows = wrap.total_rows();
     (0..line_count)
         .map(|line| {
-            let mut len = 0usize;
-            let mut row = wrap.model_line_to_first_row(line);
-            while row < total_rows && wrap.row_to_model_line(row) == line {
-                len += wrap.segment_len_at(row);
-                row += 1;
-            }
-            len
+            line_segments(wrap, line)
+                .map(|seg| seg.source.end)
+                .max()
+                .unwrap_or(0)
         })
         .collect()
 }
 
-/// `line`'s syntax-space text, reconstructed by walking its wrap segments
-/// and concatenating each span's own visible text — the same text
-/// `wrap_line_lens` sums the byte length of, recovered here in full so
-/// `wrap_rt` can find its actual grapheme-cluster boundaries.
-fn line_text(content: &str, wrap: &WrapSnapshot, line: usize) -> String {
-    let total_rows = wrap.total_rows();
-    let mut row = wrap.model_line_to_first_row(line);
-    let mut text = String::new();
-    while row < total_rows && wrap.row_to_model_line(row) == line {
-        if let Some(seg) = wrap.segments().get(row) {
-            for sp in &seg.spans {
-                text.push_str(sp.text(content));
-            }
-        }
-        row += 1;
-    }
-    text
+fn line_segments(wrap: &WrapSnapshot, line: usize) -> impl Iterator<Item = &WrapSegment> {
+    wrap.segments()
+        .iter()
+        .skip(wrap.model_line_to_first_row(line))
+        .take_while(move |seg| seg.model_line == line)
+}
+
+/// `line`'s syntax-space text, and whether it is a rendered table line: a
+/// prose line's segments concatenate its visible text; a rendered table
+/// line's first segment tiles its source.
+fn line_text(content: &str, wrap: &WrapSnapshot, line: usize) -> (String, bool) {
+    let mut segments = line_segments(wrap, line).peekable();
+    let table = segments.peek().is_some_and(|seg| seg.table.is_some());
+    let text = if table {
+        segments
+            .next()
+            .into_iter()
+            .flat_map(|seg| &seg.spans)
+            .map(|sp| &content[sp.range()])
+            .collect()
+    } else {
+        segments
+            .flat_map(|seg| &seg.spans)
+            .map(|sp| sp.text(content))
+            .collect()
+    };
+    (text, table)
 }
 
 /// `WRAP-RT` (L0, sampled per G19) — see module docs for the domain.
-/// Forward composition only: `wrap_to_syntax(syntax_to_wrap(sp)) == sp`
-/// for every `sp` whose `col` is a grapheme-cluster boundary of `line`'s
-/// own syntax-space text, up to (and including) `line_lens[line]` — plus
-/// `line_lens[line]` itself even when a corrupted bound isn't
-/// boundary-aligned, so a deliberately-too-large bound still trips a
-/// violation (module docs).
 ///
 /// Active-document-switch-safe: takes a single already-synced `WrapSnapshot`
-/// and `content` from `driver/checks.rs::wrap_rt_check`, both read off
-/// whichever document is active at that ONE point in time — never compared
-/// against a different step's document.
+/// and `content`, both read off whichever document is active at that ONE
+/// point in time.
 pub fn wrap_rt(content: &str, wrap: &WrapSnapshot, line_lens: &[usize]) -> Option<Violation> {
+    let round_trip = |sp: SyntaxPoint| wrap.wrap_to_syntax(content, wrap.syntax_to_wrap(sp));
     for (line, &len) in line_lens.iter().enumerate() {
-        let text = line_text(content, wrap, line);
+        let (text, table) = line_text(content, wrap, line);
         let mut cols: Vec<usize> = text
             .grapheme_indices(true)
             .map(|(i, _)| i)
@@ -93,14 +79,17 @@ pub fn wrap_rt(content: &str, wrap: &WrapSnapshot, line_lens: &[usize]) -> Optio
         }
         for col in cols {
             let sp = SyntaxPoint { line, col };
-            let wp = wrap.syntax_to_wrap(sp);
-            let sp2 = wrap.wrap_to_syntax(content, wp);
-            if sp2 != sp {
+            let sp2 = round_trip(sp);
+            let holds = if table {
+                sp2.line == line && sp2.col <= len && round_trip(sp2) == sp2
+            } else {
+                sp2 == sp
+            };
+            if !holds {
+                let kind = if table { "table" } else { "prose" };
                 return Some(Violation::new(
                     "WRAP-RT",
-                    format!(
-                        "wrap_to_syntax(syntax_to_wrap({sp:?})) = {sp2:?}, want {sp:?} (via {wp:?})"
-                    ),
+                    format!("wrap_to_syntax(syntax_to_wrap({sp:?})) = {sp2:?} on a {kind} line"),
                 ));
             }
         }

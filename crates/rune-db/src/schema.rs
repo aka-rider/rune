@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS events (
 	cursors_before BLOB,
 	cursors_after  BLOB,
 	kind           TEXT,
+	seals_before   INTEGER,
 	at             TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_events_doc     ON events(doc_id, seq);
@@ -385,3 +386,7 @@ mod identifier_versioning_tests;
 #[cfg(test)]
 #[path = "schema_foreign_key_tests.rs"]
 mod foreign_key_tests;
+
+#[cfg(test)]
+#[path = "schema_events_seal_tests.rs"]
+mod events_seal_tests;

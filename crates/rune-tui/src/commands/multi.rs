@@ -1,14 +1,11 @@
-use rune_core::buffer::Buffer;
-use rune_core::coords::{BufferOffset, BufferPoint, VisualCol, WrapPoint};
+use rune_core::coords::{BufferPoint, VisualCol};
 use rune_core::cursor::CursorSpec;
-use rune_md::element::doc::ViewSnapshots;
+use rune_md::snapshot::CaretRows;
 
 use crate::document::Document;
 
-/// Targets the next LOGICAL line in plain buffer-line space, ignoring
-/// soft-wrap entirely — deliberately not built on `nav::move_row` (the
-/// wrap-aware vertical motion arrow-up/down uses), which would silently
-/// make this wrap-aware too.
+/// Targets the next LOGICAL line in plain buffer-line space, landing on its
+/// first caret row, rather than the next visual row vertical motion takes.
 fn add_cursor(doc: &mut Document, dir: isize) {
     let all = doc.cursors().all();
     let Some(&first) = all.first() else { return };
@@ -33,44 +30,21 @@ fn add_cursor(doc: &mut Document, dir: isize) {
     let target_line = if dir < 0 { bp.line - 1 } else { bp.line + 1 };
 
     let view = doc.view();
+    let caret_rows = CaretRows::new(&view, doc.buffer());
     let desired = if extreme.desired_col == VisualCol(0) {
-        cell_col_at(&view, doc.buffer(), bp)
+        caret_rows.place(extreme.position.get()).col
     } else {
         extreme.desired_col
     };
-    let new_bp = visual_col_on_line(&view, doc.buffer(), target_line, desired);
-    let new_offset = doc.buffer().caret_offset(new_bp);
+    let new_offset = caret_rows.on_line(target_line, desired);
 
     let new_cursor = CursorSpec {
-        position: BufferOffset(new_offset),
-        anchor: BufferOffset(new_offset),
+        position: new_offset,
+        anchor: new_offset,
         desired_col: desired,
     };
 
-    doc.set_cursors(doc.cursors().add(new_cursor));
-}
-
-fn cell_col_at(view: &ViewSnapshots, buf: &Buffer, bp: BufferPoint) -> VisualCol {
-    let sp = view.syntax.buffer_to_syntax(bp);
-    let wp = view.wrap.syntax_to_wrap(sp);
-    VisualCol(view.wrap.visual_col(buf.content(), wp.row, wp.col))
-}
-
-pub(crate) fn visual_col_on_line(
-    view: &ViewSnapshots,
-    buf: &Buffer,
-    line: usize,
-    desired: VisualCol,
-) -> BufferPoint {
-    let line_start_sp = view.syntax.buffer_to_syntax(BufferPoint { line, col: 0 });
-    let row = view.wrap.syntax_to_wrap(line_start_sp).row;
-    let byte_col = view
-        .wrap
-        .byte_col_from_visual(buf.content(), row, desired.0);
-    let sp = view
-        .wrap
-        .wrap_to_syntax(buf.content(), WrapPoint { row, col: byte_col });
-    view.syntax.syntax_to_buffer(sp)
+    doc.move_cursors_closing_undo_group(doc.cursors().add(new_cursor));
 }
 
 pub fn add_cursor_above(doc: &mut Document) {
@@ -86,11 +60,12 @@ pub fn add_cursor_below(doc: &mut Document) {
 mod tests {
     use super::*;
     use rune_core::buffer::Buffer;
+    use rune_core::coords::BufferOffset;
     use rune_core::cursor::CursorSet;
 
     fn doc_with(content: &str, cursor_offset: usize) -> Document {
         let mut doc = Document::new(Buffer::new(content));
-        doc.set_cursors(CursorSet::new(cursor_offset.min(content.len())));
+        doc.move_cursors_closing_undo_group(CursorSet::new(cursor_offset.min(content.len())));
         doc.viewport.set_size(80, 23);
         doc
     }
@@ -148,7 +123,7 @@ mod tests {
     #[test]
     fn add_cursor_below_converts_desired_col_from_cells_not_raw_bytes() {
         let mut doc = doc_with("x\n日本CDEFGH", 0);
-        doc.set_cursors(CursorSet::new_from_specs(&[CursorSpec {
+        doc.move_cursors_closing_undo_group(CursorSet::new_from_specs(&[CursorSpec {
             position: BufferOffset(0),
             anchor: BufferOffset(0),
             desired_col: VisualCol(5),
@@ -167,7 +142,7 @@ mod tests {
     #[test]
     fn add_cursor_below_targets_the_bottommost_of_multiple_cursors() {
         let mut doc = doc_with("aaa\nbbb\nccc\nddd", 0);
-        doc.set_cursors(doc.cursors().add(CursorSpec {
+        doc.move_cursors_closing_undo_group(doc.cursors().add(CursorSpec {
             position: BufferOffset("aaa\n".len()),
             anchor: BufferOffset("aaa\n".len()),
             desired_col: VisualCol(0),
