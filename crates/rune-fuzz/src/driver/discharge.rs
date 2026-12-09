@@ -5,7 +5,7 @@ use rune_vfs::Vfs;
 use crate::step::MsgTag;
 
 use super::session::{SaveSource, State};
-use super::store_ops::wait_for_db_op;
+use super::store_ops::{acks_op, wait_for_db_op};
 
 pub(super) fn discharge_pending_save(
     state: &mut State,
@@ -128,4 +128,25 @@ pub(super) fn discharge_pending_read(state: &mut State) -> Option<(Msg, MsgTag)>
         }
     }
     None
+}
+
+pub(super) fn discharge_pending_reply(state: &mut State) -> Option<(Msg, MsgTag)> {
+    while let Some(cmd) = state.pending_replies.pop_front() {
+        let kind = cmd.kind();
+        if kind == rune_tui::runtime::CmdKind::SearchHistory {
+            await_history_writes(state);
+        }
+        if let Some(msg) = cmd.run() {
+            return Some((msg, MsgTag::ReadReply { kind }));
+        }
+    }
+    None
+}
+
+fn await_history_writes(state: &State) {
+    for op_id in state.app.history_writes_in_flight() {
+        state
+            .bridge
+            .wait_until_bootstrap_event_arrived(|evt| acks_op(evt, op_id));
+    }
 }

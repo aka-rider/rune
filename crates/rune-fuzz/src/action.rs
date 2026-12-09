@@ -42,6 +42,7 @@ pub enum Action {
     ClipboardReply(String),
     ConfirmTimeout,
     StaleConfirmTimeout(u32),
+    SearchDebounce,
     Deliver,
     FailNextSave,
     DirLoaded {

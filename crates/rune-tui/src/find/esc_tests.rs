@@ -100,7 +100,10 @@ fn esc_does_not_restore_an_origin_cursor_into_a_buffer_edited_since() {
     }
     assert_eq!(app.active_doc().buffer().content(), "", "test setup");
     open_find(&mut app);
-    assert!(find(&app).focused(), "test setup: the panel has focus again");
+    assert!(
+        find(&app).focused(),
+        "test setup: the panel has focus again"
+    );
 
     press(&mut app, esc_key());
 

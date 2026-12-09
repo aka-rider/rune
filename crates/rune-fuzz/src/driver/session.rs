@@ -24,7 +24,7 @@ use super::RunResult;
 use super::boot_app::boot_app;
 use super::checks;
 use super::in_flight::discharge_in_flight;
-use super::sibling_seed::seed_project;
+use super::sibling_seed::{seed_project, sibling_paths};
 use super::store_home::{StoreHome, StoreOpen};
 use super::store_ops::{
     Recovery, drain_all_db_ops, drain_all_pending_setup, open_file_store, open_store,
@@ -48,6 +48,8 @@ pub(super) struct State {
     pub(super) pending_trash: Option<Cmd>,
     pub(super) pending_highlights: std::collections::VecDeque<Cmd>,
     pub(super) pending_reads: std::collections::VecDeque<Cmd>,
+    pub(super) pending_replies: std::collections::VecDeque<Cmd>,
+    pub(super) siblings: Vec<PathBuf>,
     pub(super) saves_delivered_ok: usize,
     pub(super) steps: usize,
     pub(super) seed_doc: DocumentId,
@@ -124,6 +126,7 @@ struct Seed {
 }
 
 fn new_state(app: App, seed: Seed, seed_doc: DocumentId, draft_doc: DocumentId) -> (State, String) {
+    let siblings = sibling_paths(&seed.path);
     let state = State {
         app,
         mem: seed.mem,
@@ -133,6 +136,8 @@ fn new_state(app: App, seed: Seed, seed_doc: DocumentId, draft_doc: DocumentId) 
         pending_trash: None,
         pending_highlights: std::collections::VecDeque::new(),
         pending_reads: std::collections::VecDeque::new(),
+        pending_replies: std::collections::VecDeque::new(),
+        siblings,
         saves_delivered_ok: 0,
         steps: 0,
         seed_doc,

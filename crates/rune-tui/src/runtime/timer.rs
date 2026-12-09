@@ -88,6 +88,14 @@ impl TimerService {
         self.condvar.notify_one();
     }
 
+    pub fn take_armed(&self, key: TimerKey) -> Option<Msg> {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.pending.remove(&key).map(|(_, msg)| msg)
+    }
+
     pub fn cancel(&self, key: TimerKey) {
         let mut state = self
             .state

@@ -82,6 +82,7 @@ fn round_trips_every_action_variant() {
         Action::ClipboardReply("clipboard text".to_string()),
         Action::ConfirmTimeout,
         Action::StaleConfirmTimeout(3),
+        Action::SearchDebounce,
         Action::Deliver,
         Action::FailNextSave,
         Action::DirLoaded {

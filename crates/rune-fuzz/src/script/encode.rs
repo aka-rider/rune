@@ -55,6 +55,7 @@ fn encode_action(out: &mut String, action: &Action) {
         }
         Action::OpenFileSearch
         | Action::ConfirmTimeout
+        | Action::SearchDebounce
         | Action::Deliver
         | Action::FailNextSave => {
             out.push('\n');

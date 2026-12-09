@@ -176,7 +176,7 @@ pub fn check_all(prev: &Snapshot, next: &Snapshot, ctx: &StepCtx) -> Option<Viol
         .or_else(|| table_synthetic_decorative(&next.painted))
         .or_else(|| redo_clear(prev, next))
         .or_else(|| pane_no_bleed(prev, next, ctx))
-        .or_else(|| overlay_title_exclusive(next))
+        .or_else(|| overlay_title_exclusive(prev, next, ctx))
         .or_else(|| layout_fits(next))
         .or_else(|| layout_tiles(next))
         .or_else(|| save_inflight_sm(prev, next, ctx))
@@ -202,6 +202,6 @@ pub fn check_all(prev: &Snapshot, next: &Snapshot, ctx: &StepCtx) -> Option<Viol
         .or_else(|| palette_guard(next))
         .or_else(|| find_preview_pure(prev, next, ctx))
         .or_else(|| find_replace_no_disk(prev, ctx))
-        .or_else(|| find_walk_drains(next))
+        .or_else(|| find_walk_drains(prev, next, ctx))
         .or_else(|| find_esc_closes(prev, next, ctx))
 }

@@ -188,6 +188,7 @@ pub(crate) fn base_ctx() -> StepCtx {
         raw: Vec::new(),
         disk: None,
         disk_before: None,
+        files_changed: Vec::new(),
         save_parked: false,
         save_newly_parked: false,
         delivered_save: None,

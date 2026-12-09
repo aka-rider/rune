@@ -200,7 +200,7 @@ fn overlay_title_exclusive_fires_when_the_palette_owns_a_title_focused_key() {
     let mut next = base_snapshot("abc");
     next.focus = Pane::Title;
     next.focus_target = FocusTarget::Palette;
-    let v = overlay_title_exclusive(&next)
+    let v = overlay_title_exclusive(&base_snapshot("abc"), &next, &base_ctx())
         .expect("the palette must never own a keystroke while the title holds focus");
     assert_eq!(v.id, "OVERLAY-TITLE-EXCLUSIVE");
 }
@@ -210,7 +210,10 @@ fn overlay_title_exclusive_silent_when_the_title_itself_owns_the_key() {
     let mut next = base_snapshot("abc");
     next.focus = Pane::Title;
     next.focus_target = FocusTarget::Title;
-    assert_eq!(overlay_title_exclusive(&next), None);
+    assert_eq!(
+        overlay_title_exclusive(&base_snapshot("abc"), &next, &base_ctx()),
+        None
+    );
 }
 
 #[test]
@@ -218,7 +221,59 @@ fn overlay_title_exclusive_silent_when_the_palette_owns_an_editor_focused_key() 
     let mut next = base_snapshot("abc");
     next.focus = Pane::Editor;
     next.focus_target = FocusTarget::Palette;
-    assert_eq!(overlay_title_exclusive(&next), None);
+    assert_eq!(
+        overlay_title_exclusive(&base_snapshot("abc"), &next, &base_ctx()),
+        None
+    );
+}
+
+fn reply_ctx() -> rune_fuzz::step::StepCtx {
+    let mut ctx = base_ctx();
+    ctx.msg = MsgTag::ReadReply {
+        kind: rune_tui::runtime::CmdKind::ProjectQuery,
+    };
+    ctx
+}
+
+fn with_target(target: FocusTarget) -> rune_fuzz::snapshot::Snapshot {
+    let mut snap = base_snapshot("abc");
+    snap.focus_target = target;
+    snap
+}
+
+#[test]
+fn overlay_title_exclusive_fires_when_a_reply_hands_the_find_panel_the_keyboard() {
+    for from in [
+        FocusTarget::Editor,
+        FocusTarget::Title,
+        FocusTarget::Explorer,
+    ] {
+        let v = overlay_title_exclusive(
+            &with_target(from),
+            &with_target(FocusTarget::Find),
+            &reply_ctx(),
+        )
+        .expect("only a key or a click may focus the find panel");
+        assert_eq!(v.id, "OVERLAY-TITLE-EXCLUSIVE");
+    }
+}
+
+#[test]
+fn overlay_title_exclusive_fires_when_a_navigation_lands_with_the_title_beside_the_panel() {
+    let mut next = with_target(FocusTarget::Find);
+    next.focus = Pane::Title;
+    let v = overlay_title_exclusive(&with_target(FocusTarget::Find), &next, &reply_ctx())
+        .expect("a navigation landing must not leave the title focused under the panel");
+    assert_eq!(v.id, "OVERLAY-TITLE-EXCLUSIVE");
+}
+
+#[test]
+fn overlay_title_exclusive_silent_when_a_key_focuses_the_panel_or_a_reply_keeps_it() {
+    let panel = with_target(FocusTarget::Find);
+    let editor = with_target(FocusTarget::Editor);
+    assert_eq!(overlay_title_exclusive(&editor, &panel, &key_ctx()), None);
+    assert_eq!(overlay_title_exclusive(&panel, &panel, &reply_ctx()), None);
+    assert_eq!(overlay_title_exclusive(&panel, &editor, &reply_ctx()), None);
 }
 
 #[test]

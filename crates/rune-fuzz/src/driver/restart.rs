@@ -232,6 +232,7 @@ fn relaunch(
     state.pending_trash = None;
     state.pending_highlights.clear();
     state.pending_reads.clear();
+    state.pending_replies.clear();
     state.rediverge = invariant::RedivergenceTracker::default();
     state.divergent_save = invariant::DivergentSaveTracker::default();
     Ok(Relaunched {

@@ -77,7 +77,25 @@ pub fn pane_no_bleed(prev: &Snapshot, next: &Snapshot, ctx: &StepCtx) -> Option<
     ))
 }
 
-pub fn overlay_title_exclusive(next: &Snapshot) -> Option<Violation> {
+pub fn overlay_title_exclusive(
+    prev: &Snapshot,
+    next: &Snapshot,
+    ctx: &StepCtx,
+) -> Option<Violation> {
+    let user_input = matches!(ctx.msg, MsgTag::Key { .. } | MsgTag::Mouse(_));
+    if !user_input
+        && prev.focus_target != FocusTarget::Find
+        && next.focus_target == FocusTarget::Find
+    {
+        return Some(Violation::new(
+            "OVERLAY-TITLE-EXCLUSIVE",
+            format!(
+                "the find panel took the keyboard from {:?} on a {:?} step, which no user \
+                 input asked for",
+                prev.focus_target, ctx.msg
+            ),
+        ));
+    }
     if next.focus != Pane::Title {
         return None;
     }

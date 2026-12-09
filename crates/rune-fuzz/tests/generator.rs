@@ -127,6 +127,7 @@ fn action_variant_name(action: &Action) -> &'static str {
         Action::ClipboardReply(_) => "ClipboardReply",
         Action::ConfirmTimeout => "ConfirmTimeout",
         Action::StaleConfirmTimeout(_) => "StaleConfirmTimeout",
+        Action::SearchDebounce => "SearchDebounce",
         Action::Deliver => "Deliver",
         Action::FailNextSave => "FailNextSave",
         Action::DirLoaded { .. } => "DirLoaded",
@@ -164,6 +165,7 @@ fn every_action_variant_witness() -> [Action; 22] {
         Action::ClipboardReply(String::new()),
         Action::ConfirmTimeout,
         Action::StaleConfirmTimeout(0),
+        Action::SearchDebounce,
         Action::Deliver,
         Action::FailNextSave,
         Action::DirLoaded {

@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rune_vfs::{Mem, VfsTestExt};
 
@@ -11,8 +11,17 @@ const SIBLINGS: &[(&str, &str)] = &[
     ("sub/deep.md", "Nested note about another tea.\n"),
 ];
 
+fn project_dir(doc_path: &Path) -> &Path {
+    doc_path.parent().unwrap_or_else(|| Path::new("/"))
+}
+
+pub(super) fn sibling_paths(doc_path: &Path) -> Vec<PathBuf> {
+    let dir = project_dir(doc_path);
+    SIBLINGS.iter().map(|(name, _)| dir.join(name)).collect()
+}
+
 pub(super) fn seed_project(mem: &Mem, doc_path: &Path, content: &str) -> Result<(), String> {
-    let dir = doc_path.parent().unwrap_or_else(|| Path::new("/"));
+    let dir = project_dir(doc_path);
     let siblings = SIBLINGS
         .iter()
         .map(|(name, text)| (dir.join(name), text.as_bytes().to_vec()));

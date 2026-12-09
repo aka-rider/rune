@@ -137,16 +137,18 @@
 //! - `SCROLL-IN-DOC` — `Painted.scroll_row` is strictly less than
 //!   `Painted.total_rows`: the viewport never scrolls past the last row.
 //! - `OVERLAY-TITLE-EXCLUSIVE` — the title never holds focus while an
-//!   overlay owns the keystroke.
+//!   overlay owns the keystroke, and only a key or a click gives the find
+//!   panel the keyboard: a reply or a navigation landing never does.
 //! - `PALETTE-FOCUS-STABLE` — a key sent while the palette is open never
 //!   moves pane focus.
 //! - `PALETTE-GUARD` — no Guard is raised while the palette overlay is open.
 //! - `FIND-PREVIEW-PURE` — typing into the Replace field never edits a
 //!   document.
 //! - `FIND-REPLACE-NO-DISK` — replace-all in the find panel never changes
-//!   the file on disk.
+//!   a file on disk, neither the seed document nor its seeded siblings.
 //! - `FIND-WALK-DRAINS` — a project replace walk with nothing queued does
-//!   not survive the step.
+//!   not survive the step, and a reply that advances a walk changes no file
+//!   on disk.
 //! - `FIND-ESC-CLOSES` — a plain Esc pressed while the find panel owns the
 //!   keystroke closes the panel instead of leaving it open.
 //! - `MERGE-UNDO-NEVER-COMPLETES` — an undo that retires an `Active` merge

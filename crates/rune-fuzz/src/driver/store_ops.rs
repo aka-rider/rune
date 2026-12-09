@@ -16,7 +16,7 @@ use super::session::{Outcome, State};
 use super::step_exec::step_and_check;
 use super::store_home::{StoreHome, StoreOpen};
 
-fn acks_op(evt: &rune_db::DbEvent, op_id: u64) -> bool {
+pub(super) fn acks_op(evt: &rune_db::DbEvent, op_id: u64) -> bool {
     match evt {
         rune_db::DbEvent::Ok { id, .. } | rune_db::DbEvent::Err { id, .. } => *id == op_id,
         rune_db::DbEvent::Fatal { .. } => true,

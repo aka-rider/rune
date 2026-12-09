@@ -33,20 +33,29 @@ pub fn find_replace_no_disk(prev: &Snapshot, ctx: &StepCtx) -> Option<Violation>
     if !is_replace_all_key(*input) || prev.focus_target != FocusTarget::Find {
         return None;
     }
-    if ctx.disk_before == ctx.disk {
+    if ctx.files_changed.is_empty() {
         return None;
     }
     Some(Violation::new(
         "FIND-REPLACE-NO-DISK",
         format!(
-            "replace-all in the find panel changed the file on disk: {} -> {} bytes",
-            ctx.disk_before.as_ref().map_or(0, Vec::len),
-            ctx.disk.as_ref().map_or(0, Vec::len)
+            "replace-all in the find panel changed files on disk: {:?}",
+            ctx.files_changed
         ),
     ))
 }
 
-pub fn find_walk_drains(next: &Snapshot) -> Option<Violation> {
+pub fn find_walk_drains(prev: &Snapshot, next: &Snapshot, ctx: &StepCtx) -> Option<Violation> {
+    let walk_step = prev.find_walk_queued.is_some() && matches!(ctx.msg, MsgTag::ReadReply { .. });
+    if walk_step && !ctx.files_changed.is_empty() {
+        return Some(Violation::new(
+            "FIND-WALK-DRAINS",
+            format!(
+                "a project replace walk step changed files on disk: {:?}",
+                ctx.files_changed
+            ),
+        ));
+    }
     if next.find_walk_queued != Some(0) {
         return None;
     }

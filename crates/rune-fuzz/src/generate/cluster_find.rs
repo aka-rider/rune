@@ -76,6 +76,7 @@ pub(super) fn cluster_find() -> impl Strategy<Value = Vec<Action>> {
             }
             actions.extend(keys);
             if open == PROJECT_FIND_KEY_CTRL {
+                actions.extend([Action::SearchDebounce, Action::Deliver, Action::Deliver]);
                 actions.extend(results);
                 actions.push(Action::Deliver);
             }

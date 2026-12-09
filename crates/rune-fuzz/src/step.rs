@@ -53,6 +53,7 @@ pub enum MsgTag {
     ConfirmTimeout {
         generation: u32,
     },
+    SearchDebounce,
     /// `Msg::DirLoaded` (plan WP4.S6) — no checker keys off this yet; the
     /// point of driving it is simply that `update` never panics and never
     /// touches the active document (proved structurally: `explorer::
@@ -157,6 +158,7 @@ pub struct StepCtx {
     /// consults the one-shot fault injector.
     pub disk: Option<Vec<u8>>,
     pub disk_before: Option<Vec<u8>>,
+    pub files_changed: Vec<std::path::PathBuf>,
     /// Whether a save `Cmd` is deferred right now, whichever document it
     /// is for.
     pub save_parked: bool,

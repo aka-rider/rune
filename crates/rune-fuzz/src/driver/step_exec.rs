@@ -159,6 +159,7 @@ pub(super) fn step_and_check(
     state.steps += 1;
     let step_index = state.steps;
     let disk_before = state.mem.read(&state.path).ok();
+    let files_before = read_project_files(state);
     let is_save_done_ok = tag_delivers_seed_save(&tag, state.seed_doc);
     let publishes_seed_doc = tag_publishes_seed_doc(&tag, state.seed_doc);
     if publishes_seed_doc {
@@ -211,7 +212,9 @@ pub(super) fn step_and_check(
             CmdKind::ImageDecode
             | CmdKind::ImageEncode
             | CmdKind::SearchHistory
-            | CmdKind::BootstrapView => {}
+            | CmdKind::BootstrapView => {
+                state.pending_replies.push_back(cmd);
+            }
         }
     }
 
@@ -256,6 +259,7 @@ pub(super) fn step_and_check(
         outcome.merge_activated = true;
     }
     let disk = state.mem.read(&state.path).ok();
+    let files_changed = changed_files(state, files_before);
     let delivered_save = save_source.map(|source| DeliveredSave {
         disk_at_target: state.mem.read(&source.path).ok(),
         target: source.path,
@@ -269,6 +273,7 @@ pub(super) fn step_and_check(
         raw: raw_bytes,
         disk,
         disk_before,
+        files_changed,
         save_parked: !state.pending_saves.is_empty(),
         save_newly_parked,
         delivered_save,
@@ -319,4 +324,21 @@ fn run_update_catching_panic(app: &mut App, msg: Msg) -> Result<Effects, Violati
         app.sync_view();
         effects
     })
+}
+
+type FileBytes = (std::path::PathBuf, Option<Vec<u8>>);
+
+fn read_project_files(state: &State) -> Vec<FileBytes> {
+    std::iter::once(&state.path)
+        .chain(&state.siblings)
+        .map(|path| (path.clone(), state.mem.read(path).ok()))
+        .collect()
+}
+
+fn changed_files(state: &State, before: Vec<FileBytes>) -> Vec<std::path::PathBuf> {
+    before
+        .into_iter()
+        .filter(|(path, bytes)| state.mem.read(path).ok() != *bytes)
+        .map(|(path, _)| path)
+        .collect()
 }

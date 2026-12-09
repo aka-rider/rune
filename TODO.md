@@ -14,39 +14,6 @@ no automatic updates. Follow-up work for usable Linux distribution support:
 Prerelease versions skip package publishing (gated in workflow); future repos should
 inherit that behavior.
 
-## Audit the other overlays' focus paths for the title-focus-exclusivity bug class
-
-`find::take_focus` fixed a bug (OVERLAY-TITLE-EXCLUSIVE, repro `overlay-title-exclusive-03`) where a
-way of focusing Find left the title field holding focus too, so two widgets took the same keystrokes.
-It now refuses unless `clear_title_for_overlay` succeeds, that is, unless the title can be blurred.
-
-Done: every title-blur caller that opens a document or a tab stops on a refused blur. The global
-gate skips the commands that move focus or switch the document (`moves_focus` in `pane_command.rs`,
-including search next and previous) while a refused title keeps the keyboard. A refused name posts
-its warning once, and the document never switches under the name being typed.
-
-Also done: the focused pane is written in one place (`App::land` in `focus/mod.rs`, behind the
-private `PaneFocus` field), so `focus_title` and `refocus_title` now clear the explorer type-ahead
-search and refresh the messages pane flag like every other focus move. `FocusChange` is
-`#[must_use]`; callers that have nothing left to decide call `set_focus_pane(..).ignore_refused()`.
-
-Still open: the find panel's own `focused` flag. `take_focus` sets it, `accept_location` clears it,
-and `navigating_as_panel` writes back whatever value it saved before a navigation, which can focus
-the panel without the title-blur check. Fix: make that flag writable only through those three
-functions (a private-field type like `PaneFocus`), then extend the OVERLAY-TITLE-EXCLUSIVE fuzz
-invariant to cover a navigation that lands while the panel is focused.
-
-## The fuzzer still drops four effect kinds and never fires the search debounce
-
-The session driver now parks `ReadDir`, `ReadFile`, `ProjectIndex` and `ProjectQuery` cmds and answers
-them on `Action::Deliver`. Four kinds are still dropped without a reply: `ImageDecode`, `ImageEncode`,
-`SearchHistory` and `BootstrapView`. Each needs its own reply path (the history ones read through the
-store's reader thread, so a replay must wait for that thread first). Also, the app's timers have no
-channel in the fuzz session, so `ProjectSearchDebounce` never fires: a query typed after the index has
-finished never reaches `ProjectQuery`. Fix candidate: an `Action` that delivers a `Msg::Timer` for it,
-like `ConfirmTimeout`. The invariants `FIND-REPLACE-NO-DISK` and `FIND-WALK-DRAINS` only look at the
-seed document's file, not at the seeded sibling files.
-
 ## Word wrap off: Up and Down on a very long line cost O(line)
 
 A frame and a Left, Right or typed key at the end of a 1 MB unwrapped line now cost what the viewport

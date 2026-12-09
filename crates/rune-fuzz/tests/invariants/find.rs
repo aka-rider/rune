@@ -97,10 +97,13 @@ fn find_preview_pure_ignores_a_document_that_only_exists_after_the_step() {
     );
 }
 
-fn replace_all_ctx(disk_before: Option<&[u8]>, disk: Option<&[u8]>) -> StepCtx {
+fn changed(paths: &[&str]) -> Vec<std::path::PathBuf> {
+    paths.iter().map(std::path::PathBuf::from).collect()
+}
+
+fn replace_all_ctx(files_changed: &[&str]) -> StepCtx {
     let mut ctx = key_ctx(KeyCode::Enter, SHIFT);
-    ctx.disk_before = disk_before.map(<[u8]>::to_vec);
-    ctx.disk = disk.map(<[u8]>::to_vec);
+    ctx.files_changed = changed(files_changed);
     ctx
 }
 
@@ -113,23 +116,21 @@ fn panel_focused(content: &str) -> Snapshot {
 #[test]
 fn find_replace_no_disk_detects_a_disk_change_on_replace_all() {
     let prev = panel_focused("dog");
-    let v = find_replace_no_disk(&prev, &replace_all_ctx(Some(b"dog"), Some(b"cat")))
-        .expect("replace-all rewrote the file on disk");
-    assert_eq!(v.id, "FIND-REPLACE-NO-DISK");
+    for files in [
+        &["/fuzz/doc.md"][..],
+        &["/fuzz/sub/deep.md"],
+        &["/fuzz/doc.md", "/fuzz/todo.md"],
+    ] {
+        let v = find_replace_no_disk(&prev, &replace_all_ctx(files))
+            .expect("replace-all rewrote a file on disk");
+        assert_eq!(v.id, "FIND-REPLACE-NO-DISK");
+    }
 }
 
 #[test]
 fn find_replace_no_disk_accepts_an_unchanged_disk() {
     let prev = panel_focused("dog");
-    assert_eq!(
-        find_replace_no_disk(&prev, &replace_all_ctx(Some(b"dog"), Some(b"dog"))),
-        None
-    );
-    assert_eq!(
-        find_replace_no_disk(&prev, &replace_all_ctx(None, None)),
-        None,
-        "a never-saved file stays never-saved"
-    );
+    assert_eq!(find_replace_no_disk(&prev, &replace_all_ctx(&[])), None);
 }
 
 #[test]
@@ -137,12 +138,12 @@ fn find_replace_no_disk_ignores_steps_outside_the_panel() {
     let mut prev = panel_focused("dog");
     prev.focus_target = FocusTarget::Editor;
     assert_eq!(
-        find_replace_no_disk(&prev, &replace_all_ctx(Some(b"dog"), Some(b"cat"))),
+        find_replace_no_disk(&prev, &replace_all_ctx(&["/fuzz/doc.md"])),
         None,
         "a save chord in the editor is allowed to change the disk"
     );
     let prev = panel_focused("dog");
-    let mut ctx = replace_all_ctx(Some(b"dog"), Some(b"cat"));
+    let mut ctx = replace_all_ctx(&["/fuzz/doc.md"]);
     ctx.msg = MsgTag::Key {
         input: key(KeyCode::Enter, Mods::NONE),
         command: None,
@@ -154,20 +155,62 @@ fn find_replace_no_disk_ignores_steps_outside_the_panel() {
     );
 }
 
+fn walking(queued: Option<usize>) -> Snapshot {
+    let mut snap = base_snapshot("dog");
+    snap.find_walk_queued = queued;
+    snap
+}
+
+fn walk_reply_ctx(files_changed: &[&str]) -> StepCtx {
+    let mut ctx = base_ctx();
+    ctx.msg = MsgTag::ReadReply {
+        kind: rune_tui::runtime::CmdKind::ReadFile,
+    };
+    ctx.files_changed = changed(files_changed);
+    ctx
+}
+
 #[test]
 fn find_walk_drains_detects_an_idle_walk_that_survived_the_step() {
-    let mut next = base_snapshot("dog");
-    next.find_walk_queued = Some(0);
-    let v = find_walk_drains(&next).expect("an empty queue must finish the walk");
+    let v = find_walk_drains(&walking(None), &walking(Some(0)), &base_ctx())
+        .expect("an empty queue must finish the walk");
     assert_eq!(v.id, "FIND-WALK-DRAINS");
 }
 
 #[test]
-fn find_walk_drains_accepts_a_waiting_walk_and_no_walk() {
-    let mut next = base_snapshot("dog");
-    assert_eq!(find_walk_drains(&next), None);
-    next.find_walk_queued = Some(2);
-    assert_eq!(find_walk_drains(&next), None);
+fn find_walk_drains_detects_a_walk_reply_that_wrote_a_sibling_file() {
+    for queued in [Some(0), Some(2)] {
+        let v = find_walk_drains(
+            &walking(queued),
+            &walking(None),
+            &walk_reply_ctx(&["/fuzz/ideas.md"]),
+        )
+        .expect("a walk only edits buffers, never a file on disk");
+        assert_eq!(v.id, "FIND-WALK-DRAINS");
+    }
+}
+
+#[test]
+fn find_walk_drains_accepts_a_waiting_walk_no_walk_and_disk_changes_outside_a_walk() {
+    let ctx = base_ctx();
+    assert_eq!(find_walk_drains(&walking(None), &walking(None), &ctx), None);
+    assert_eq!(
+        find_walk_drains(&walking(None), &walking(Some(2)), &ctx),
+        None
+    );
+    assert_eq!(
+        find_walk_drains(&walking(Some(1)), &walking(None), &walk_reply_ctx(&[])),
+        None
+    );
+    assert_eq!(
+        find_walk_drains(
+            &walking(None),
+            &walking(None),
+            &walk_reply_ctx(&["/fuzz/ideas.md"])
+        ),
+        None,
+        "a read reply outside a walk is not the walk's doing"
+    );
 }
 
 fn panel_snapshot(open: bool) -> Snapshot {

@@ -187,7 +187,10 @@ fn a_reply_arriving_after_the_user_clicked_into_the_editor_navigates_nowhere() {
     type_into(&mut app, "needle", &mut effects);
     fire_debounce(&mut app, &mut effects);
     click_into_editor(&mut app);
-    assert!(!find(&app).focused(), "test setup: the click left the panel");
+    assert!(
+        !find(&app).focused(),
+        "test setup: the click left the panel"
+    );
 
     deliver_query(&mut app, &mut effects);
 

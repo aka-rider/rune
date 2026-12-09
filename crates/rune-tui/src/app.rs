@@ -320,6 +320,24 @@ impl App {
         self.active_doc().file_name()
     }
 
+    pub fn take_armed_timer(&self, key: crate::runtime::TimerMsgKey) -> Option<Msg> {
+        self.timers.take_armed(crate::runtime::TimerKey::from(key))
+    }
+
+    pub fn history_writes_in_flight(&self) -> Vec<u64> {
+        [
+            &self.search_history.ops,
+            &self.replace_history.ops,
+            &self.command_history.ops,
+        ]
+        .into_iter()
+        .flatten()
+        .chain(&self.doc_search_history.ops)
+        .chain(&self.scope_persistence.ops)
+        .copied()
+        .collect()
+    }
+
     pub fn set_root(&mut self, root: PathBuf) {
         self.root = Some(root);
     }
