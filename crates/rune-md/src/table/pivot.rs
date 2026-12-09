@@ -1,10 +1,3 @@
-//! Pivoted layout (WP4.S5): the last-resort layout for a table too wide to
-//! render as any box at all — one BODY row becomes `n_cols` `"Label: Value"`
-//! lines, no `│` anywhere. Split out of `layout.rs` on its own —
-//! Pivoted's row builder shares `layout`'s
-//! `FlatChar`/`group_runs` plumbing but is otherwise a distinct concern
-//! from Grid geometry.
-
 use super::CellSrc;
 use super::layout::{FlatChar, group_runs};
 use super::render::RenderedCell;
@@ -12,29 +5,6 @@ use crate::emit::style;
 use rune_syntax::ScopeId;
 use rune_syntax::wrap::grapheme_width;
 
-/// Renders one BODY table row as `n_cols` `"  Label: Value"` lines (header/
-/// separator rows are suppressed to nothing by the caller — this function
-/// only ever sees a body row), with a `─`-filled horizontal rule inserted
-/// BEFORE the whole group when `include_separator` (every record but the
-/// first). No `│` anywhere: Pivoted abandons the box shape entirely.
-///
-/// Label characters carry `buf = None` (the `CELL-ORDER` fuzz invariant
-/// forbids a row's real `buf_offset`s from decreasing, and a label comes
-/// from the HEADER line while `body_cells` comes from THIS row's own line
-/// — mixing them would go backwards; `None` is also the honest answer,
-/// since a label isn't this row's own byte at all). Value
-/// characters keep whatever real buffer offset `render_cell` resolved for
-/// them — unlike Wrapped, which never keeps a real per-char mapping,
-/// Pivoted preserves it verbatim.
-///
-/// A line longer than `width` display cells wraps onto hanging-indented
-/// continuation rows (word-wise, else mid-word), so no row passes the pane.
-///
-/// Returns one `Vec` of runs per VISUAL row, top to bottom (the separator
-/// rule first, if included, then each column's line and its continuation rows) — the caller takes
-/// the first entry as row 1 (tiled onto the source line via
-/// `table::row_spans`) and the rest as `TableRowInfo::extra_rows` (via
-/// `table::extra_row_spans`, Gotcha 2: they claim no bytes).
 pub fn pivot_rows(
     header_cells: &[RenderedCell],
     body_cells: &[RenderedCell],
@@ -66,6 +36,8 @@ pub fn pivot_rows(
             .filter(|t| !t.is_empty())
             .map_or_else(|| format!("Col{}", i + 1), str::to_string);
 
+        // A label comes from the header line, so a real offset on it would run
+        // backwards against this row's value offsets; labels carry none.
         let mut flat: Vec<FlatChar> = Vec::new();
         for ch in "  ".chars() {
             flat.push(FlatChar {
@@ -101,14 +73,8 @@ pub fn pivot_rows(
     rows
 }
 
-/// Continuation rows of a wrapped record are indented by this many cells
-/// (less in a pane too narrow to spare them).
 const HANGING_INDENT: usize = 4;
 
-/// Breaks one `"  Label: Value"` line into visual rows of at most `width`
-/// display cells: at the last space that fits, else mid-word. Continuation
-/// rows start with a hanging indent of decorative (`buf = None`) spaces. A
-/// `width` of 0 means "unknown" and leaves the line whole.
 fn wrap_flat(flat: Vec<FlatChar>, width: usize) -> Vec<Vec<FlatChar>> {
     if width == 0 {
         return vec![flat];
@@ -127,13 +93,14 @@ fn wrap_flat(flat: Vec<FlatChar>, width: usize) -> Vec<Vec<FlatChar>> {
             .collect::<Vec<_>>()
     };
     let cell_width = |c: &FlatChar| grapheme_width(c.ch.encode_utf8(&mut [0; 4]));
+    // Break at the last space that fits, else mid-word, until the char fits.
 
     let mut lines: Vec<Vec<FlatChar>> = Vec::new();
     let mut line: Vec<FlatChar> = Vec::new();
     let mut line_width = 0usize;
     for c in flat {
         let w = cell_width(&c);
-        if line_width + w > width {
+        while line_width + w > width && line_width > hang {
             let break_at = line
                 .iter()
                 .rposition(|p| p.ch == ' ')

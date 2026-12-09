@@ -14,7 +14,7 @@ mod table_render_common;
 
 use rune_md::emit::emit;
 use rune_md::table::layout::{TableLayout, choose};
-use table_render_common::{display_rows_at, joined_line, synced, wrap_pivot_url};
+use table_render_common::{display_rows_at, display_width, joined_line, synced, wrap_pivot_url};
 
 /// WP4.S7: the SAME table collapses to Pivoted at width 20 (verified
 /// against `choose`'s own thresholds: every column is atomic-dominant once
@@ -130,4 +130,23 @@ fn only_the_first_pivoted_body_row_skips_its_own_leading_rule() {
         extra_text.contains("Name:") && extra_text.contains("Bob"),
         "the second record's own label:value pairs must still appear, just pushed into extra_rows: {extra_text:?}"
     );
+}
+
+#[test]
+fn a_wide_char_after_a_pivoted_word_break_stays_inside_the_width() {
+    let url = format!("https://{}", "a".repeat(57));
+    let content = format!(
+        "| k | URL |\n| --- | --- |\n| abcdefghijklmno\u{4e2d}\u{6587}\u{5b57} | {url} |\n"
+    );
+    let (buf, doc) = synced(&content, 0, false);
+
+    let rows = display_rows_at(&buf, &doc, 20);
+
+    assert!(
+        rows.iter().any(|r| r.starts_with("  k:")) && !rows.iter().any(|r| r.contains('│')),
+        "fixture must collapse to Pivoted at this width: {rows:#?}"
+    );
+    for row in &rows {
+        assert!(display_width(row) <= 20, "{row:?} overflows: {rows:#?}");
+    }
 }
