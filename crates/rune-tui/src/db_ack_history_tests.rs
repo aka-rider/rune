@@ -46,7 +46,7 @@ fn load_with_one_step(db_id: i64, disk: &str, recovered: &str) -> rune_db::LoadR
         history_losses: Vec::new(),
         resumable_merge: None,
         disk_moved_under_clean_buffer: false,
-        word_wrap: None,
+        word_wrap: rune_db::StoredWrap::Unset,
     }
 }
 
@@ -240,4 +240,24 @@ fn every_kind_of_history_loss_is_reported_to_the_user_at_its_severity() {
             messages::log_text(&app)
         );
     }
+}
+
+#[test]
+fn an_unreadable_stored_word_wrap_is_reported_as_a_warning() {
+    let mut app = app_on("hello");
+    let id = app.active;
+    let mut load_result = load_with_one_step(5, "hello", "hello");
+    load_result.word_wrap = rune_db::StoredWrap::Unreadable;
+
+    load_ack(&mut app, id, load_result);
+
+    let reported = messages::log(&app)
+        .iter()
+        .find(|m| m.text.contains("word wrap choice could not be read"));
+    assert_eq!(
+        reported.map(|m| m.severity),
+        Some(messages::Severity::Warn),
+        "{}",
+        messages::log_text(&app)
+    );
 }

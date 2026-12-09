@@ -68,7 +68,7 @@ pub struct LoadResult {
     /// longer matches, in which case the row was flipped to `abandoned`).
     pub resumable_merge: Option<crate::merge_state::ResumableMerge>,
     pub disk_moved_under_clean_buffer: bool,
-    pub word_wrap: Option<crate::WordWrap>,
+    pub word_wrap: crate::StoredWrap,
 }
 
 /// Reports whether `doc_id` has any events or snapshots RECORDED BY
@@ -297,6 +297,8 @@ pub fn load_from_read(
         Resumption::Unreadable => (None, Some(HistoryLoss::MergeNotResumed)),
     };
 
+    let word_wrap = retry::with_retry(conn, |tx| crate::word_wrap::get(tx, doc_id))?;
+
     let history_losses: Vec<HistoryLoss> = [
         adoption_loss,
         lineage_loss,
@@ -313,8 +315,6 @@ pub fn load_from_read(
         observation::saved_obs_for(tx, session_id, doc_id)
     })?
     .map(|o| o.id);
-
-    let word_wrap = crate::word_wrap::get(conn, doc_id)?;
 
     Ok(LoadResult {
         doc_id,

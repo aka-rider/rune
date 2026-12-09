@@ -3,7 +3,7 @@ use crate::app::App;
 use crate::document::{DocumentId, Hydration};
 use crate::messages;
 use rune_core::undo::Journal;
-use rune_db::{HistoryLoss, Lineage, LoadResult, ScratchRecovery};
+use rune_db::{HistoryLoss, Lineage, LoadResult, ScratchRecovery, StoredWrap};
 
 #[derive(Clone, Copy)]
 pub(super) enum Declined {
@@ -134,6 +134,17 @@ fn report_losses(app: &mut App, id: DocumentId, losses: &[HistoryLoss]) {
     }
 }
 
+fn report_wrap(app: &mut App, id: DocumentId, stored: StoredWrap) {
+    if stored == StoredWrap::Unreadable {
+        messages::history_loss(
+            app,
+            messages::Severity::Warn,
+            id,
+            "the saved word wrap choice could not be read \u{2014} using the default",
+        );
+    }
+}
+
 pub(super) fn report_history(
     app: &mut App,
     id: DocumentId,
@@ -141,6 +152,7 @@ pub(super) fn report_history(
     declined: Option<Declined>,
 ) {
     report_losses(app, id, &load_result.history_losses);
+    report_wrap(app, id, load_result.word_wrap);
     let history = &load_result.history;
     let discarded = !history.done.is_empty() || !history.undone.is_empty();
     if let Some(reason) = declined
@@ -177,6 +189,7 @@ fn restore_scratch(app: &mut App, id: DocumentId, recovery: &ScratchRecovery) ->
         }
     }
     report_losses(app, id, &recovery.history_losses);
+    report_wrap(app, id, recovery.word_wrap);
     true
 }
 

@@ -461,3 +461,46 @@ fn load_from_read_with_an_unconfirmed_read_records_an_unconfirmed_observation() 
         "an unconfirmed taken read must record an unconfirmed observation"
     );
 }
+
+#[test]
+fn a_file_with_an_unreadable_stored_word_wrap_still_opens_and_reports_it() {
+    let mut conn = open();
+    let vfs = Mem::new();
+    let path = Path::new("/doc.md");
+    publish(&vfs, path, b"hello world");
+    let session_id = crate::session::establish_session(&conn, SystemTime::now()).expect("session");
+    load(
+        &mut conn,
+        &vfs,
+        session_id,
+        &always_alive,
+        path,
+        SystemTime::now(),
+    )
+    .expect("first load");
+    for literal in ["7", "'x'", "2.5"] {
+        conn.execute(&format!("UPDATE documents SET word_wrap={literal}"), [])
+            .expect("corrupt the preference");
+
+        let result = load(
+            &mut conn,
+            &vfs,
+            session_id,
+            &always_alive,
+            path,
+            SystemTime::now(),
+        )
+        .expect("a bad preference must not block the open");
+
+        assert_eq!(
+            result.recovered.content, "hello world",
+            "word_wrap={literal}"
+        );
+        assert_eq!(
+            result.word_wrap,
+            crate::StoredWrap::Unreadable,
+            "word_wrap={literal}"
+        );
+        assert_eq!(result.history_losses, vec![], "word_wrap={literal}");
+    }
+}

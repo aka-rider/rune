@@ -35,15 +35,21 @@ fn apply_adds_the_word_wrap_column_in_place_and_old_rows_read_no_choice() {
 
     apply(&mut conn).expect("apply reconciles the missing column");
 
-    assert_eq!(crate::word_wrap::get(&conn, old).unwrap(), None);
+    assert_eq!(
+        crate::word_wrap::get(&conn, old).unwrap(),
+        crate::StoredWrap::Unset
+    );
     crate::word_wrap::set(&conn, old, WordWrap::Off).unwrap();
     let fresh = seed_document(&conn, "/fresh.md");
-    assert_eq!(crate::word_wrap::get(&conn, fresh).unwrap(), None);
+    assert_eq!(
+        crate::word_wrap::get(&conn, fresh).unwrap(),
+        crate::StoredWrap::Unset
+    );
 
     apply(&mut conn).expect("a second apply against an already-reconciled file is a no-op");
     assert_eq!(
         crate::word_wrap::get(&conn, old).unwrap(),
-        Some(WordWrap::Off)
+        crate::StoredWrap::Chosen(WordWrap::Off)
     );
 }
 
@@ -56,5 +62,8 @@ fn an_older_binary_insert_that_omits_the_column_still_works_after_reconciliation
 
     let id = seed_document(&conn, "/older-binary.md");
 
-    assert_eq!(crate::word_wrap::get(&conn, id).unwrap(), None);
+    assert_eq!(
+        crate::word_wrap::get(&conn, id).unwrap(),
+        crate::StoredWrap::Unset
+    );
 }

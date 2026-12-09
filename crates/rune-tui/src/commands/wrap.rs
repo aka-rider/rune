@@ -1,4 +1,4 @@
-use rune_db::WordWrap;
+use rune_db::{StoredWrap, WordWrap};
 use rune_syntax::wrap::WrapMode;
 
 use crate::app::App;
@@ -25,7 +25,7 @@ pub(crate) fn settle_on_bind(
     app: &mut App,
     id: DocumentId,
     prior_row: Option<i64>,
-    stored: Option<WordWrap>,
+    stored: StoredWrap,
 ) {
     let Some(row) = app.doc_db_id(id) else { return };
     if prior_row == Some(row) {
@@ -34,13 +34,13 @@ pub(crate) fn settle_on_bind(
     let Some(doc) = app.doc_mut(id) else { return };
     let current = doc.viewport.wrap_mode;
     let shown = match (prior_row, stored) {
-        (None, Some(stored)) if !doc.viewport.wrap_chosen => from_store(stored),
+        (None, StoredWrap::Chosen(stored)) if !doc.viewport.wrap_chosen => from_store(stored),
         _ => current,
     };
     if shown != current {
         doc.viewport.set_wrap(shown);
     }
-    let stored_mode = stored.map_or(WrapMode::default(), from_store);
+    let stored_mode = stored.chosen().map_or(WrapMode::default(), from_store);
     if shown != stored_mode && app.db.as_ref().is_some_and(|db| !db.degraded) {
         enqueue(app, row, shown);
     }

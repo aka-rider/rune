@@ -37,7 +37,7 @@ pub fn bind_scratch_doc(app: &mut App, id: DocumentId, row_id: i64) {
         &rune_db::Lineage::default(),
         "",
         BindMode::Restarted,
-        None,
+        rune_db::StoredWrap::Unset,
     );
 }
 
@@ -48,7 +48,7 @@ pub(super) fn bind_scratch_row(
     history: &rune_db::Lineage,
     row_content: &str,
     mode: BindMode,
-    stored_wrap: Option<rune_db::WordWrap>,
+    stored_wrap: rune_db::StoredWrap,
 ) {
     if app.doc(id).is_none() {
         return;

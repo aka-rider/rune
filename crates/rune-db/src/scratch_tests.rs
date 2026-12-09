@@ -156,3 +156,54 @@ fn reconstruct_scratch_refuses_an_empty_draft_when_the_candidates_footprint_has_
         "a candidate whose footprint vanished must never surface as an empty draft"
     );
 }
+
+#[test]
+fn a_draft_with_an_unreadable_stored_word_wrap_is_still_taken_over_and_reports_it() {
+    for literal in ["7", "'x'", "2.5"] {
+        let mut conn = open();
+        let dead_session =
+            crate::session::establish_session(&conn, SystemTime::now()).expect("dead session");
+        let doc_id = create_scratch_with_intent(&mut conn, dead_session, SystemTime::now(), None)
+            .expect("create scratch");
+        {
+            let tx = conn.transaction().expect("tx");
+            crate::journal::append_edit(
+                &tx,
+                dead_session,
+                SystemTime::now(),
+                doc_id,
+                &Step {
+                    edits: text_insert("unsaved draft"),
+                    ..Step::default()
+                },
+            )
+            .expect("append edit");
+            tx.commit().expect("commit");
+        }
+        conn.execute(&format!("UPDATE documents SET word_wrap={literal}"), [])
+            .expect("corrupt the preference");
+        let this_session =
+            crate::session::establish_session(&conn, SystemTime::now()).expect("this session");
+
+        let recovery = reconstruct_scratch(
+            &mut conn,
+            &always_dead,
+            this_session,
+            doc_id,
+            SystemTime::now(),
+        )
+        .expect("reconstruct_scratch")
+        .expect("the draft is taken over");
+
+        assert_eq!(
+            recovery.recovered.content, "unsaved draft",
+            "word_wrap={literal}"
+        );
+        assert_eq!(
+            recovery.word_wrap,
+            crate::StoredWrap::Unreadable,
+            "word_wrap={literal}"
+        );
+        assert_eq!(recovery.history_losses, vec![], "word_wrap={literal}");
+    }
+}

@@ -9,8 +9,8 @@
     clippy::panic
 )]
 use super::*;
-use crate::WordWrap;
 use crate::writer::QUEUE_DEPTH;
+use crate::{StoredWrap, WordWrap};
 
 fn temp_dir(label: &str) -> std::path::PathBuf {
     conn::test_temp_dir(label)
@@ -343,7 +343,8 @@ fn a_word_wrap_choice_survives_a_reopen() {
             ..
         } => {
             assert_eq!(
-                load.word_wrap, None,
+                load.word_wrap,
+                StoredWrap::Unset,
                 "a document never toggled has no choice"
             );
             load.doc_id
@@ -366,7 +367,7 @@ fn a_word_wrap_choice_survives_a_reopen() {
         DbEvent::Ok {
             result: OpOutcome::Load(load),
             ..
-        } => assert_eq!(load.word_wrap, Some(WordWrap::Off)),
+        } => assert_eq!(load.word_wrap, StoredWrap::Chosen(WordWrap::Off)),
         other => panic!("expected a load result, got {other:?}"),
     }
     store

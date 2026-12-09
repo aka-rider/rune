@@ -283,7 +283,7 @@ fn bind_document_row(
     doc_db: DocDb,
     row_content: &str,
     mode: BindMode,
-    stored_wrap: Option<rune_db::WordWrap>,
+    stored_wrap: rune_db::StoredWrap,
 ) -> Vec<PendingStep> {
     let prior_row = app.doc_db_id(id);
     let pending = replace_binding(app, id, doc_db, row_content, mode);

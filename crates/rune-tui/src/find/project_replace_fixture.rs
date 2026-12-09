@@ -177,7 +177,7 @@ impl Fixture {
             history_losses: Vec::new(),
             resumable_merge: None,
             disk_moved_under_clean_buffer: false,
-            word_wrap: None,
+            word_wrap: rune_db::StoredWrap::Unset,
         };
         crate::app::update(
             &mut self.app,
