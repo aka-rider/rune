@@ -72,7 +72,12 @@ pub fn cut(app: &mut App, id: DocumentId, effects: &mut Effects) {
     let read_only_reason = doc.read_only.refusal_message();
     let copied = write_to_clipboard_or_report(app, &text, effects);
     match (read_only_reason, copied) {
-        (None, _) => edit::delete_selection_or_line(app, id),
+        (None, true) => edit::delete_selection_or_line(app, id),
+        (None, false) if text.is_empty() => {}
+        (None, false) => messages::warn(
+            app,
+            "selection was not cut: it could not be copied to the clipboard",
+        ),
         (Some(reason), true) => messages::warn(app, format!("copied, not cut: {reason}")),
         (Some(reason), false) => messages::warn(app, reason),
     }
@@ -228,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn cut_over_the_osc52_cap_posts_a_message_but_still_deletes() {
+    fn cut_over_the_osc52_cap_keeps_the_text_and_says_it_was_not_cut() {
         let huge = "x".repeat(OSC52_MAX_PAYLOAD_BYTES + 1);
         let mut app = app_with(&huge, 0);
         let id = app.active;
@@ -240,14 +245,14 @@ mod tests {
             effects.raw_bytes().is_empty(),
             "an over-cap selection must never reach the OSC 52 raw output"
         );
-        assert!(
-            crate::messages::newest_text(&app).is_some(),
-            "an over-cap cut must post a message reporting the failure"
+        assert_eq!(
+            crate::messages::newest_text(&app),
+            Some("selection was not cut: it could not be copied to the clipboard")
         );
         assert_eq!(
             app.doc(id).unwrap().buffer().content(),
-            "",
-            "the delete must still proceed even when the clipboard write is refused"
+            &huge,
+            "text that never reached the clipboard must not be deleted"
         );
     }
 
