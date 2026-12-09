@@ -10,7 +10,9 @@ use rune_core::buffer::Buffer;
 use rune_core::coords::DisplayRow;
 
 use crate::app::App;
-use crate::commands::clipboard::{extract_copy_text, write_to_clipboard_or_report};
+use crate::commands::clipboard::{
+    NOTHING_TO_COPY, copy_text_or_report, extract_copy_text, write_to_clipboard_or_report,
+};
 use crate::commands::mouse::{WHEEL_ROWS, extend_drag_cursor, place_click_cursor};
 use crate::commands::mouse_hit::hit_test;
 use crate::document::{Document, DocumentId, ReadOnly};
@@ -425,9 +427,13 @@ fn mouse_drag(app: &mut App, input: MouseInput) {
 
 fn copy_selection(app: &mut App, effects: &mut Effects) {
     if !app.messages.doc.cursors().primary().has_selection() {
+        info(app, NOTHING_TO_COPY);
         return;
     }
-    let text = extract_copy_text(app.messages.doc.buffer(), app.messages.doc.cursors());
+    let extracted = extract_copy_text(app.messages.doc.buffer(), app.messages.doc.cursors());
+    let Some(text) = copy_text_or_report(app, extracted) else {
+        return;
+    };
     write_to_clipboard_or_report(app, &text, effects);
 }
 

@@ -13,13 +13,17 @@ pub enum ReadOnly {
 }
 
 impl ReadOnly {
+    pub fn reading_message() -> String {
+        format!(
+            "reading view — {} to edit",
+            crate::global::label_for(crate::global::GlobalCommand::ToggleReadOnly)
+        )
+    }
+
     pub fn refusal_message(&self) -> Option<String> {
         match self {
             ReadOnly::No => None,
-            ReadOnly::Reading => Some(format!(
-                "reading view — {} to edit",
-                crate::global::label_for(crate::global::GlobalCommand::ToggleReadOnly)
-            )),
+            ReadOnly::Reading => Some(Self::reading_message()),
             ReadOnly::Always => Some("this document is read-only".to_string()),
         }
     }
@@ -48,6 +52,10 @@ mod tests {
             Some(format!("reading view — {chord} to edit"))
         );
         assert_eq!(chord, "^\u{21e7}P");
+        assert_eq!(
+            ReadOnly::reading_message(),
+            format!("reading view — {chord} to edit")
+        );
     }
 
     #[test]

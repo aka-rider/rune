@@ -13,7 +13,7 @@ pub fn toggle(app: &mut App) {
     let announcement = match doc.read_only {
         ReadOnly::No => {
             doc.read_only = ReadOnly::Reading;
-            ReadOnly::Reading.refusal_message().unwrap_or_default()
+            ReadOnly::reading_message()
         }
         ReadOnly::Reading => {
             doc.read_only = ReadOnly::No;
