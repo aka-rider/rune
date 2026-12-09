@@ -3,21 +3,17 @@ use std::sync::mpsc;
 use std::thread;
 
 use super::pool::run_and_reply;
-use super::{Cmd, CmdKind, Msg};
+use super::{Cmd, Msg};
 
 #[derive(Default)]
 pub struct PublishThreads {
     running: Cell<usize>,
-    external_opens: Cell<usize>,
 }
 
 impl PublishThreads {
     pub(crate) fn spawn(&self, cmd: Cmd, tx: mpsc::Sender<Msg>) {
         let kind = cmd.kind();
         self.running.set(self.running.get() + 1);
-        if kind == CmdKind::OpenExternal {
-            self.external_opens.set(self.external_opens.get() + 1);
-        }
         thread::spawn(move || {
             run_and_reply(cmd, &tx);
             let _ = tx.send(Msg::PublishThreadExited { kind });
@@ -25,21 +21,13 @@ impl PublishThreads {
     }
 
     pub(crate) fn observe(&self, msg: &Msg) {
-        if let Msg::PublishThreadExited { kind } = msg {
+        if matches!(msg, Msg::PublishThreadExited { .. }) {
             self.running.set(self.running.get().saturating_sub(1));
-            if *kind == CmdKind::OpenExternal {
-                self.external_opens
-                    .set(self.external_opens.get().saturating_sub(1));
-            }
         }
     }
 
     pub fn running(&self) -> usize {
         self.running.get()
-    }
-
-    pub fn external_opens(&self) -> usize {
-        self.external_opens.get()
     }
 }
 

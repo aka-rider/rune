@@ -28,7 +28,7 @@ its warning once, and the document never switches under the name being typed.
 Also done: the focused pane is written in one place (`App::land` in `focus/mod.rs`, behind the
 private `PaneFocus` field), so `focus_title` and `refocus_title` now clear the explorer type-ahead
 search and refresh the messages pane flag like every other focus move. `FocusChange` is
-`#[must_use]`; callers that have nothing left to decide call `focus_pane`.
+`#[must_use]`; callers that have nothing left to decide call `set_focus_pane(..).ignore_refused()`.
 
 Still open: the find panel's own `focused` flag. `take_focus` sets it, `accept_location` clears it,
 and `navigating_as_panel` writes back whatever value it saved before a navigation, which can focus
@@ -312,6 +312,13 @@ remember which drafts that file still owns. Second, `open_file_store` still refu
 first open is degraded (a full disk): it now names the warning in the error, but the session does not
 start.
 
+## A link opener that fails after quit is not reported
+
+`CmdKind::OpenExternal` runs on its own detached thread with null stdio, and quit never waits for it, because
+`xdg-open` can stay alive as long as the browser does. A spawn failure is posted at once. A non-zero exit
+status that arrives after the loop stopped reading is dropped. Fix candidate: spawn only, and have a
+reaper report its exit status to the next launch through the exit report.
+
 ## `a_save_thread_that_finishes_after_the_wait_began_still_lands_its_reply` flaked once
 
 In `crates/rune-tui/src/runtime/exit_settle_tests.rs`, the test failed its final assertions once in a full
@@ -327,9 +334,9 @@ thread; the announcement text must then cope with an empty `describe`.
 
 ## The exit report loses what fails after the store closes
 
-`exit_report::persist` keeps the settle-time report lines in the recovery store (`ui_settings` key `exit_report`),
-and the next launch posts them as errors and removes the shown text from the key's front
-(`consume_ui_setting_prefix`), so a report appended meanwhile survives. Two gaps remain. Errors that
-`shutdown_store` itself returns come after the write, so they only reach stderr, and `stderr_report` still ignores a failed write (`let _ = writeln!`), which after a hangup drops them.
+`exit_report::persist` keeps the settle-time report lines in the recovery store (one `exit_reports` row per
+exit), and the next launch posts them as errors and deletes only the rows it showed. One gap remains. Errors
+that `shutdown_store` itself returns come after the write, so they only reach stderr, and `stderr_report`
+still ignores a failed write (`let _ = writeln!`), which after a hangup drops them.
 Fix: send `shutdown_store` failures to a sink that survives the terminal, for example a fallback file under the
 state directory, and make `stderr_report` return its write error to the caller.

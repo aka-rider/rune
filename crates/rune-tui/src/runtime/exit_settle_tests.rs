@@ -343,39 +343,26 @@ fn a_dead_terminal_does_not_stop_the_batch_it_cut_short_from_settling_quit() {
 }
 
 #[test]
-fn an_external_open_in_flight_at_quit_is_waited_for_and_named() {
+fn quit_does_not_wait_for_an_external_open_that_never_finishes() {
     let mut app = bare_app();
     let (tx, rx) = mpsc::channel();
     let (gate, gated) = mpsc::channel::<()>();
     let opens = PublishThreads::default();
-    opens.spawn(
+    let pool = Pool::new(1, tx.clone());
+    crate::runtime::spawn_cmd(
         Cmd::open_external(move || {
             gated.recv().ok()?;
-            Some(Msg::Posted {
-                severity: crate::messages::Severity::Warn,
-                text: "could not open the link".to_string(),
-            })
+            None
         }),
         tx.clone(),
+        &opens,
+        &pool,
     );
     app.should_quit = true;
     let posts = crate::messages::posts(&app);
-    let mut frames = Vec::new();
 
-    let errors = settle_exit(&mut app, rx, &tx, &opens, posts, &mut |app| {
-        frames.push(crate::messages::newest_text(app).map(str::to_string));
-        if frames.len() == 1 {
-            gate.send(()).expect("open the gate");
-        }
-    });
+    let errors = settle_exit(&mut app, rx, &tx, &opens, posts, &mut |_| {});
 
-    assert_eq!(
-        frames.first().cloned().flatten().as_deref(),
-        Some("quitting \u{2014} waiting for 1 external open; input is ignored until then")
-    );
-    assert_eq!(
-        errors,
-        ["could not open the link"],
-        "the late warning must reach the exit report"
-    );
+    assert!(errors.is_empty(), "{errors:?}");
+    drop(gate);
 }

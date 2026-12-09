@@ -8,9 +8,9 @@ use crate::term::Screen;
 
 use super::bootstrap;
 use super::exit_settle;
-use super::pool::Pool;
+use super::pool::{Pool, run_and_reply};
 use super::transmit_queue;
-use super::{Cmd, Effects, Msg, PublishThreads, Pumped, Sink, discharge};
+use super::{Cmd, CmdKind, Effects, Msg, PublishThreads, Pumped, Sink, discharge};
 
 pub fn run(app: &mut App) -> io::Result<()> {
     let bootstrap::Bootstrap {
@@ -154,6 +154,8 @@ pub(super) fn spawn_cmd(
 ) {
     if cmd.kind().must_finish_before_exit() {
         publish_threads.spawn(cmd, tx);
+    } else if cmd.kind() == CmdKind::OpenExternal {
+        thread::spawn(move || run_and_reply(cmd, &tx));
     } else {
         pool.submit(cmd);
     }

@@ -22,7 +22,7 @@ impl CmdKind {
     pub(crate) fn must_finish_before_exit(self) -> bool {
         matches!(
             self,
-            CmdKind::Save | CmdKind::Rename | CmdKind::Trash | CmdKind::OpenExternal
+            CmdKind::Save | CmdKind::Rename | CmdKind::Trash
         )
     }
 }

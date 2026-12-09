@@ -1,4 +1,4 @@
-use std::process::Command as ProcessCommand;
+use std::process::{Command as ProcessCommand, Stdio};
 
 use rune_core::buffer::Buffer;
 use rune_core::cursor::CursorSet;
@@ -164,7 +164,12 @@ fn run_opener(program: &str, url: &str) -> Option<Msg> {
             text,
         })
     };
-    match ProcessCommand::new(program).arg(url).status() {
+    match ProcessCommand::new(program)
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status() {
         Ok(status) if status.success() => None,
         Ok(status) => warn(format!("{program} exited with status {status}")),
         Err(e) => warn(format!("could not open {url} with {program}: {e}")),
