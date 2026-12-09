@@ -420,7 +420,6 @@ pub fn resolve_append_ack(app: &mut App, id: DocumentId, seq: rune_db::Seq) {
     }
 }
 
-
 #[cfg(test)]
 #[path = "db_ack_history_tests.rs"]
 mod history_tests;

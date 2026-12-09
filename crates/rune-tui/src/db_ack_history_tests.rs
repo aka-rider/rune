@@ -165,7 +165,11 @@ fn a_load_naming_a_row_another_tab_holds_never_binds_a_second_tab_to_it() {
     load_ack(&mut app, second, load_with_one_step(5, "hello", "hello!"));
 
     assert_eq!(app.doc_db_id(first), Some(5), "the holder keeps its row");
-    assert_eq!(app.doc_db_id(second), None, "the second tab is refused the row");
+    assert_eq!(
+        app.doc_db_id(second),
+        None,
+        "the second tab is refused the row"
+    );
     assert_eq!(
         app.doc(second).expect("doc").buffer().content(),
         "hello",

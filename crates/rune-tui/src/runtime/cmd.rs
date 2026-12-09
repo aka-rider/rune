@@ -24,9 +24,12 @@ impl CmdKind {
     }
 }
 
+type LostReply = Box<dyn FnOnce(Msg) + Send + 'static>;
+
 pub struct Cmd {
     kind: CmdKind,
     run: Box<dyn FnOnce() -> Option<Msg> + Send + 'static>,
+    on_lost_reply: Option<LostReply>,
 }
 
 impl Cmd {
@@ -38,10 +41,25 @@ impl Cmd {
         (self.run)()
     }
 
+    pub(crate) fn into_parts(
+        self,
+    ) -> (
+        Box<dyn FnOnce() -> Option<Msg> + Send + 'static>,
+        Option<LostReply>,
+    ) {
+        (self.run, self.on_lost_reply)
+    }
+
+    pub fn on_lost_reply(mut self, handler: impl FnOnce(Msg) + Send + 'static) -> Cmd {
+        self.on_lost_reply = Some(Box::new(handler));
+        self
+    }
+
     fn of(kind: CmdKind, run: impl FnOnce() -> Option<Msg> + Send + 'static) -> Cmd {
         Cmd {
             kind,
             run: Box::new(run),
+            on_lost_reply: None,
         }
     }
 

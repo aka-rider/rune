@@ -247,7 +247,7 @@ mod publish_threads;
 pub use publish_threads::PublishThreads;
 mod hangup;
 pub use hangup::forward_hangups;
-mod pool;
+pub(crate) mod pool;
 
 mod transmit_queue;
 pub use transmit_queue::{Pumped, TransmitQueue};

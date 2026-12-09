@@ -38,8 +38,15 @@ fn settle(app: &mut App) {
 }
 
 fn assert_own_rows(app: &App, a: DocumentId, b: DocumentId, file_row: Option<i64>) {
-    assert_eq!(app.doc_db_id(b), file_row, "the new tab holds the file's row");
-    assert!(app.doc_db_id(a).is_some(), "the old-path tab stays recoverable");
+    assert_eq!(
+        app.doc_db_id(b),
+        file_row,
+        "the new tab holds the file's row"
+    );
+    assert!(
+        app.doc_db_id(a).is_some(),
+        "the old-path tab stays recoverable"
+    );
     assert_ne!(app.doc_db_id(a), app.doc_db_id(b));
 }
 
@@ -79,7 +86,11 @@ fn a_holder_that_starts_a_merge_while_the_new_tab_waits_keeps_the_row_until_the_
     settle(&mut app);
 
     assert_eq!(app.doc_db_id(a), file_row, "a merging tab is never moved");
-    assert_eq!(app.doc_db_id(b), None, "the new tab still waits for the row");
+    assert_eq!(
+        app.doc_db_id(b),
+        None,
+        "the new tab still waits for the row"
+    );
 
     crate::merge::auto_exit(&mut app);
     settle(&mut app);

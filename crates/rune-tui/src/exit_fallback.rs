@@ -18,6 +18,7 @@ const FILE_SUFFIX: &str = ".txt";
 
 static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
 
+#[derive(Clone)]
 pub struct ExitFallback {
     vfs: Arc<dyn Vfs + Send + Sync>,
     dir: PathBuf,

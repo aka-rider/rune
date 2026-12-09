@@ -17,9 +17,12 @@ pub(crate) fn size() -> usize {
 // `catch_unwind` guards a `Cmd`'s own Rust panic; a crash in linked C
 // aborts the process without unwinding.
 pub(crate) fn run_and_reply(cmd: Cmd, tx: &mpsc::Sender<Msg>) {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cmd.run())) {
+    let (run, on_lost_reply) = cmd.into_parts();
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
         Ok(Some(msg)) => {
-            let _ = tx.send(msg);
+            if let (Err(mpsc::SendError(lost)), Some(handler)) = (tx.send(msg), on_lost_reply) {
+                handler(lost);
+            }
         }
         Ok(None) => {}
         Err(_) => {
@@ -65,6 +68,7 @@ impl Pool {
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used)]
 mod tests {
     use super::*;
 
@@ -93,6 +97,28 @@ mod tests {
         let mut expected: Vec<String> = (0..n).map(|i| i.to_string()).collect();
         expected.sort();
         assert_eq!(seen, expected, "every submitted Cmd's reply must arrive");
+    }
+
+    #[test]
+    fn a_reply_nobody_can_receive_goes_to_the_cmds_lost_reply_handler() {
+        let (tx, rx) = mpsc::channel::<Msg>();
+        let (lost_tx, lost_rx) = mpsc::channel::<String>();
+        drop(rx);
+        let cmd = Cmd::open_external(|| {
+            Some(Msg::Posted {
+                severity: crate::messages::Severity::Warn,
+                text: "opener failed".to_string(),
+            })
+        })
+        .on_lost_reply(move |lost| {
+            if let Msg::Posted { text, .. } = lost {
+                lost_tx.send(text).expect("report the lost reply");
+            }
+        });
+
+        run_and_reply(cmd, &tx);
+
+        assert_eq!(lost_rx.try_recv().as_deref(), Ok("opener failed"));
     }
 
     #[test]

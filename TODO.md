@@ -42,7 +42,6 @@ the text, after the decor. On a list item, quote or heading row, a tab in the re
 previewed with a different width than the same tab in the line itself. Fix: start the column at the summed
 width minus `decor_cell_width(row)`.
 
-
 ## Forge CI: runners, labels, and limits are unverified
 
 `.forgejo/workflows/` was written against the Forgejo docs, not a live runner. To check on the first pushes
@@ -115,10 +114,11 @@ Today a human merges to `main` on the forge and `cut-release.yml` runs on GitHub
   If Forgejo's default token cannot push tags, give the workflow a repository secret with a deploy key.
 
 
-## A link opener that fails while quit is settling is not reported
 
-The opener runs under a `sh` wrapper (`crates/rune-tui/src/opener.rs`) that writes a failure line to the exit fallback
-directory only when rune's process is gone by the time the opener ends. While rune is still alive but its run loop
-has stopped reading (the exit settle, which can last seconds), a non-zero status is posted to a closed channel and
-dropped. Fix: have `settle_exit` keep reading `Msg::Posted` from opener threads until the process exits, or let the
-wrapper also write the line when the reply channel is closed.
+## A reply sent between the exit drain and the channel drop is lost
+
+`settle_exit` detaches the store bridge, drains the channel, then drops the receiver. Store events sent after the
+detach are buffered for the exit report, so the store loses nothing. Any other thread that sends in the gap between
+the last `try_recv` and `drop(rx)` still has its message dropped with the channel: only link-opener replies have a
+lost-reply handler. Fix: give every `Cmd` kind a lost-reply sink, or close the channel under a lock the senders share
+so a send either lands before the drain or fails.
