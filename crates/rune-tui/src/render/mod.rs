@@ -30,6 +30,7 @@ use crate::app::App;
 use crate::document::Document;
 use crate::messages;
 use crate::pane::Pane;
+use hscroll::RowWindow;
 
 pub use blit::blit;
 pub use cell::{Cell, segment_cells, segment_geometry, style_for};
@@ -47,18 +48,26 @@ pub fn build_rows(app: &App, source: RowSource<'_>, view: &ViewSnapshots) -> Vec
     };
     let viewport = &doc.viewport;
     let content = doc.buffer().content();
-    let mut rows: Vec<Vec<Cell>> = crate::viewport::visible_rows(view.display.rows(), viewport)
-        .map(|row| {
-            if let Some(image_ref) = row.image.clone()
-                && let Some(cells) = image::row_cells(app, doc, &image_ref, viewport.width)
-            {
-                return cells;
-            }
-            let mut cells = decor::decor_row_cells(&app.theme, row);
-            cells.extend(segment_cells(&app.theme, content, &row.spans));
-            cells
-        })
-        .collect();
+    let windowing = !replace_preview::shows(app, doc);
+    let (mut rows, windows): (Vec<Vec<Cell>>, Vec<RowWindow>) =
+        crate::viewport::visible_rows(view.display.rows(), viewport)
+            .map(|row| {
+                if let Some(image_ref) = row.image.clone()
+                    && let Some(cells) = image::row_cells(app, doc, &image_ref, viewport.width)
+                {
+                    return (cells, RowWindow::Pinned);
+                }
+                if hscroll::spans_the_viewport(row) {
+                    return (whole_row_cells(app, content, row), RowWindow::Pinned);
+                }
+                match view.wrap.segments().get(row.wrap_row) {
+                    Some(segment) if windowing && !row.synthetic && segment.table.is_none() => {
+                        hscroll::window_cells(&app.theme, content, row, segment, viewport)
+                    }
+                    _ => (whole_row_cells(app, content, row), RowWindow::WHOLE),
+                }
+            })
+            .unzip();
 
     // The code region background is a rectangle painted before token
     // colour, driven off the display snapshot's own `code_regions` —
@@ -66,6 +75,7 @@ pub fn build_rows(app: &App, source: RowSource<'_>, view: &ViewSnapshots) -> Vec
     // make two frames of the same document disagree on where code starts.
     code_bg::paint_code_background(
         &mut rows,
+        &windows,
         view,
         viewport.scroll_row,
         hscroll::right_edge(viewport),
@@ -130,30 +140,21 @@ pub fn build_rows(app: &App, source: RowSource<'_>, view: &ViewSnapshots) -> Vec
         }
     }
 
-    overlay::apply_cursor_overlays(
-        overlay::OverlayGates {
-            caret: doc.has_insertion_point(),
-            selection: doc.shows_selection(),
-        },
-        &mut rows,
-        view,
-        doc.cursors(),
-        doc.buffer(),
-        viewport.scroll_row,
-        &app.theme,
-    );
+    overlay::apply_cursor_overlays(&mut rows, &windows, view, doc, &app.theme);
 
     if let Some(focus) = doc.reading_link_focus {
         apply_reading_link_focus(&mut rows, focus);
     }
 
-    hscroll::scroll_columns(
-        &mut rows,
-        crate::viewport::visible_rows(view.display.rows(), viewport),
-        viewport.scroll_col,
-    );
+    hscroll::scroll_columns(&mut rows, &windows, viewport.scroll_col.0);
 
     rows
+}
+
+fn whole_row_cells(app: &App, content: &str, row: &rune_md::snapshot::SnapshotRow) -> Vec<Cell> {
+    let mut cells = decor::decor_row_cells(&app.theme, row);
+    cells.extend(segment_cells(&app.theme, content, &row.spans));
+    cells
 }
 
 fn apply_reading_link_focus(rows: &mut [Vec<Cell>], focus: rune_syntax::element::ByteRange) {

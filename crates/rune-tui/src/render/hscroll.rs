@@ -1,33 +1,78 @@
-use rune_core::coords::VisualCol;
 use rune_md::snapshot::SnapshotRow;
+use rune_syntax::wrap::{ColumnStop, WrapSegment};
 
 use super::Cell;
+use super::cell::segment_window;
+use super::decor::{decor_cell_width, decor_row_cells};
+use crate::theme::Theme;
 use crate::viewport::Viewport;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RowWindow {
+    Pinned,
+    Columns { origin: usize },
+}
+
+impl RowWindow {
+    pub(super) const WHOLE: RowWindow = RowWindow::Columns { origin: 0 };
+
+    pub(super) fn origin(self) -> usize {
+        match self {
+            RowWindow::Pinned => 0,
+            RowWindow::Columns { origin } => origin,
+        }
+    }
+}
 
 pub(super) fn right_edge(viewport: &Viewport) -> usize {
     usize::from(viewport.width).saturating_add(viewport.scroll_col.0)
 }
 
-pub(super) fn scroll_columns<'a>(
-    rows: &mut [Vec<Cell>],
-    display_rows: impl Iterator<Item = &'a SnapshotRow>,
-    scroll_col: VisualCol,
-) {
-    if scroll_col.0 == 0 {
-        return;
+pub(super) fn spans_the_viewport(row: &SnapshotRow) -> bool {
+    row.image.is_some() || row.decor.as_ref().is_some_and(|decor| decor.is_rule)
+}
+
+// The cells of the columns `viewport` shows, starting from the column index
+// stop before its left edge: the cells between that stop and the edge
+// stay, so the passes keyed by column see the same cells they would on the
+// whole row, offset by the window's origin.
+pub(super) fn window_cells(
+    theme: &Theme,
+    content: &str,
+    row: &SnapshotRow,
+    segment: &WrapSegment,
+    viewport: &Viewport,
+) -> (Vec<Cell>, RowWindow) {
+    let decor = usize::from(decor_cell_width(row));
+    let scroll = viewport.scroll_col.0;
+    let from = if scroll > decor {
+        segment.columns().seek_before(scroll - decor)
+    } else {
+        ColumnStop::default()
+    };
+    let limit = right_edge(viewport).saturating_sub(decor);
+    let text = segment_window(theme, content, &segment.spans, from, limit);
+    if from == ColumnStop::default() {
+        let mut cells = decor_row_cells(theme, row);
+        cells.extend(text);
+        return (cells, RowWindow::WHOLE);
     }
-    for (cells, display) in rows.iter_mut().zip(display_rows) {
-        if !spans_the_viewport(display) {
-            drop_leading_columns(cells, scroll_col.0);
+    let origin = decor + from.cells;
+    (text, RowWindow::Columns { origin })
+}
+
+pub(super) fn scroll_columns(rows: &mut [Vec<Cell>], windows: &[RowWindow], scroll_col: usize) {
+    for (cells, window) in rows.iter_mut().zip(windows) {
+        if let RowWindow::Columns { origin, .. } = *window {
+            drop_leading_columns(cells, scroll_col.saturating_sub(origin));
         }
     }
 }
 
-fn spans_the_viewport(row: &SnapshotRow) -> bool {
-    row.image.is_some() || row.decor.as_ref().is_some_and(|decor| decor.is_rule)
-}
-
 fn drop_leading_columns(cells: &mut Vec<Cell>, columns: usize) {
+    if columns == 0 {
+        return;
+    }
     let mut acc = 0usize;
     let mut kept = Vec::with_capacity(cells.len());
     for cell in cells.drain(..) {
@@ -53,6 +98,7 @@ fn drop_leading_columns(cells: &mut Vec<Cell>, columns: usize) {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod tests {
     use ratatui::style::Style;
+    use rune_core::coords::VisualCol;
 
     use super::*;
 

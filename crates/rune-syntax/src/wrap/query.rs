@@ -44,21 +44,6 @@ pub(super) fn spans_text_and_bounds(content: &str, spans: &[SyntaxSpan]) -> (Str
     (text, bounds)
 }
 
-/// The width-walking core of `WrapSnapshot::visual_col` — moved to a free
-/// function over a plain `&[SyntaxSpan]` (WP3.S3) so any span slice can be
-/// walked identically, not only one already indexed by wrap row.
-pub(super) fn visual_col(content: &str, spans: &[SyntaxSpan], byte_col: usize) -> usize {
-    let (text, bounds) = spans_text_and_bounds(content, spans);
-    cells_up_to(&text, &bounds, byte_col)
-}
-
-/// The shared grapheme-walking core behind `visual_col` (row-relative,
-/// walks a wrap row's concatenated span text) and `line_visual_col`
-/// (line-relative, walks a whole logical line's raw text) — both count
-/// terminal cells up to `byte_col` over the same `next_grapheme`/
-/// `grapheme_width_with_tab` chokepoint, differing only in what `text`/
-/// `bounds` they're handed, so the two callers can never disagree on how a
-/// cluster is measured.
 fn cells_up_to(text: &str, bounds: &[usize], byte_col: usize) -> usize {
     let mut start = 0usize;
     let mut cells = 0usize;
@@ -323,7 +308,7 @@ impl WrapSnapshot {
         let Some(seg) = self.segment_at(row) else {
             return 0;
         };
-        visual_col(content, &seg.spans, byte_col)
+        seg.columns.cells_before(content, &seg.spans, byte_col)
     }
 
     pub fn model_line_to_first_row(&self, line: usize) -> usize {

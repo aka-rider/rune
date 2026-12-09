@@ -54,14 +54,17 @@ pub(super) fn revealed_by_change(
     moved.last().map_or(primary.id, |c| c.id)
 }
 
-fn row_width(row: &rune_md::snapshot::SnapshotRow, content: &str) -> usize {
+fn row_width(view: &ViewSnapshots, row: &rune_md::snapshot::SnapshotRow, content: &str) -> usize {
     let decor = crate::render::decor::decor_cell_width(row) as usize;
-    let text: usize = row
-        .spans
-        .iter()
-        .flat_map(|span| span.text(content).graphemes(true))
-        .map(rune_syntax::wrap::grapheme_width)
-        .sum();
+    let text: usize = if row.synthetic {
+        row.spans
+            .iter()
+            .flat_map(|span| span.text(content).graphemes(true))
+            .map(rune_syntax::wrap::grapheme_width)
+            .sum()
+    } else {
+        view.wrap.visual_col(content, row.wrap_row, usize::MAX)
+    };
     decor + text
 }
 
@@ -174,7 +177,7 @@ impl Document {
         let view = self.view();
         let content = self.buffer.content();
         let widest = crate::viewport::visible_rows(view.display.rows(), &self.viewport)
-            .map(|row| row_width(row, content))
+            .map(|row| row_width(&view, row, content))
             .max()
             .unwrap_or(0);
         let col = self.viewport.scroll_col.0.saturating_add_signed(delta);

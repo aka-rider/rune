@@ -6,8 +6,8 @@
 //! size budget, and because "a pre-laid-out line bypasses greedy
 //! breaking entirely" is a distinct concern from the greedy breaker itself.
 
-use super::WrapSegment;
 use super::query::span_visible_len;
+use super::{ColumnIndex, WrapSegment};
 use crate::syntax::{RowBoundary, SyntaxLine, SyntaxSpan, TableRole, TableRowInfo};
 
 /// A table `WrapSegment`'s own geometry — the `WrapSegment`-level
@@ -84,6 +84,7 @@ pub(super) fn wrap_table_line(
         // A table source line is never decorated (WP2.S5: "Table lines:
         // never decorated") — its own row geometry is described by `table`.
         decor: None,
+        columns: ColumnIndex::default(),
     });
     for (k, extra) in info.extra_rows.iter().enumerate() {
         segments.push(WrapSegment {
@@ -98,6 +99,7 @@ pub(super) fn wrap_table_line(
                 indent: info.indent,
             }),
             decor: None,
+            columns: ColumnIndex::default(),
         });
     }
 }

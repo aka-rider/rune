@@ -43,8 +43,8 @@ use rune_tui::keymap::KeyCode;
 use rune_tui::runtime::Effects;
 use support::{
     RENDER_FRAMES, SHIFT, app_for, average_frame_cost, build_2mb_prose_fixture,
-    build_5k_line_rust_fixture, build_fenced_markdown_fixture, press, press_with,
-    settle_highlights, type_one_char_at_end,
+    build_5k_line_rust_fixture, build_fenced_markdown_fixture, build_megabyte_line_fixture, press,
+    press_with, settle_highlights, type_one_char_at_end,
 };
 
 /// The budget one simulated keystroke's SYNCHRONOUS cost must stay under,
@@ -455,5 +455,82 @@ fn up_and_down_across_a_64k_char_soft_wrapped_paragraph_stay_under_budget() {
         "average Up/Down cost across a 64K-char soft-wrapped paragraph was {:.2} ms (budget: {:.0} ms)",
         per_step.as_secs_f64() * 1_000.0,
         LONG_LINE_STEP_BUDGET.as_secs_f64() * 1_000.0
+    );
+}
+
+/// Measured on a Linux VM (release profile): 0.02 ms per frame at the end of
+/// the line, 7 ms per key press there, against 430 ms and 160 ms before the
+/// frame was windowed to the visible columns and the caret column was read
+/// from the wrap segment's column index. The frame budget is wide; the key
+/// budget is about 4x, since a key press still copies and reparses the
+/// whole document by design.
+const MEGABYTE_LINE_FRAME_BUDGET: Duration = Duration::from_micros(250);
+const MEGABYTE_LINE_KEY_BUDGET: Duration = Duration::from_millis(30);
+
+fn megabyte_line_app() -> rune_tui::app::App {
+    let mut app = app_for(&build_megabyte_line_fixture(), "/x/long.md");
+    app.active_doc_mut().viewport.wrap_mode = WrapMode::Off;
+    app.sync_view();
+    press(&mut app, KeyCode::End);
+    assert!(
+        app.active_doc().viewport.scroll_col.0 > 1_000_000,
+        "the caret must sit at the far end of the line, or this gate measures nothing"
+    );
+    app
+}
+
+#[ignore = "This is a wall-clock bound that must ONLY run via the explicit \
+            release invocation in Make (rust-perf-guard). It is inherently \
+            flaky inside ordinary parallel debug `cargo nextest run` and is marked \
+            #[ignore] for that reason."]
+#[test]
+fn render_frame_cost_under_budget_at_either_end_of_a_megabyte_unwrapped_line() {
+    let mut app = megabyte_line_app();
+    let at_end = average_frame_cost(&app);
+    press(&mut app, KeyCode::Home);
+    assert_eq!(app.active_doc().viewport.scroll_col.0, 0);
+    let at_start = average_frame_cost(&app);
+
+    for (place, per_frame) in [("end", at_end), ("start", at_start)] {
+        assert!(
+            per_frame < MEGABYTE_LINE_FRAME_BUDGET,
+            "average render::build_rows cost at the {place} of a 1 MiB unwrapped line was \
+             {:.3} ms over {RENDER_FRAMES} frames (budget: {:.3} ms)",
+            per_frame.as_secs_f64() * 1_000.0,
+            MEGABYTE_LINE_FRAME_BUDGET.as_secs_f64() * 1_000.0
+        );
+    }
+}
+
+#[ignore = "This is a wall-clock bound that must ONLY run via the explicit \
+            release invocation in Make (rust-perf-guard). It is inherently \
+            flaky inside ordinary parallel debug `cargo nextest run` and is marked \
+            #[ignore] for that reason."]
+#[test]
+fn typing_and_moving_at_the_end_of_a_megabyte_unwrapped_line_stay_under_budget() {
+    let mut app = megabyte_line_app();
+    let keys = [
+        KeyCode::Char('x'),
+        KeyCode::Left,
+        KeyCode::Char('y'),
+        KeyCode::Right,
+    ];
+
+    let start = Instant::now();
+    for key in keys {
+        press(&mut app, key);
+    }
+    let per_key = start.elapsed() / u32::try_from(keys.len()).unwrap_or(1);
+
+    assert!(
+        app.active_doc().buffer().content().ends_with("yx\n"),
+        "the key presses must have typed at the end of the line, or this gate measures nothing"
+    );
+    assert!(
+        per_key < MEGABYTE_LINE_KEY_BUDGET,
+        "average key press cost at the end of a 1 MiB unwrapped line was {:.2} ms \
+         (budget: {:.0} ms)",
+        per_key.as_secs_f64() * 1_000.0,
+        MEGABYTE_LINE_KEY_BUDGET.as_secs_f64() * 1_000.0
     );
 }

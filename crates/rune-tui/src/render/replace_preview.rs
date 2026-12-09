@@ -7,22 +7,42 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::app::App;
 use crate::document::Document;
+use crate::find::matcher::Matcher;
+use crate::find::state::{FieldState, FindState};
 
 use super::{Cell, push_grapheme_cells};
 
+struct Preview<'a> {
+    state: &'a FindState,
+    replace: &'a FieldState,
+    matcher: &'a Matcher,
+}
+
+fn preview<'a>(app: &'a App, doc: &Document) -> Option<Preview<'a>> {
+    let state = app.find().filter(|state| state.focused)?;
+    let replace = state.replace.as_ref()?;
+    let matcher = state.pattern.as_ref().ok()?;
+    let current = state.doc == app.active && state.buffer_version == doc.buffer().version();
+    current.then_some(Preview {
+        state,
+        replace,
+        matcher,
+    })
+}
+
+pub(super) fn shows(app: &App, doc: &Document) -> bool {
+    preview(app, doc).is_some()
+}
+
 pub(super) fn apply(rows: &mut [Vec<Cell>], app: &App, doc: &Document, view: &ViewSnapshots) {
-    let Some(state) = app.find().filter(|state| state.focused) else {
+    let Some(Preview {
+        state,
+        replace,
+        matcher,
+    }) = preview(app, doc)
+    else {
         return;
     };
-    let Some(replace) = state.replace.as_ref() else {
-        return;
-    };
-    let Ok(matcher) = &state.pattern else {
-        return;
-    };
-    if state.doc != app.active || state.buffer_version != doc.buffer().version() {
-        return;
-    }
     let Some(window) = super::overlay::visible_byte_range(rows) else {
         return;
     };

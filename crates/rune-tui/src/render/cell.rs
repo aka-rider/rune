@@ -7,7 +7,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use rune_syntax::ScopeId;
 use rune_syntax::SyntaxSpan;
-use rune_syntax::wrap::{control_aware_width, grapheme_width, rune_width_with_tab};
+use rune_syntax::wrap::{ColumnStop, control_aware_width, grapheme_width, rune_width_with_tab};
 
 use crate::theme::Theme;
 
@@ -118,40 +118,67 @@ pub(crate) fn push_grapheme_cells_with_raw(
 }
 
 pub fn segment_cells(theme: &Theme, content: &str, spans: &[SyntaxSpan]) -> Vec<Cell> {
+    segment_window(theme, content, spans, ColumnStop::default(), usize::MAX)
+}
+
+pub(super) fn segment_window(
+    theme: &Theme,
+    content: &str,
+    spans: &[SyntaxSpan],
+    from: ColumnStop,
+    limit: usize,
+) -> Vec<Cell> {
     segment_cells_with(
         content,
         spans,
+        from,
+        limit,
         |scope| style_for(theme, scope),
         theme.chrome.raw_byte,
     )
 }
 
 pub fn segment_geometry(content: &str, spans: &[SyntaxSpan]) -> Vec<Cell> {
-    segment_cells_with(content, spans, |_| Style::default(), Style::default())
+    segment_cells_with(
+        content,
+        spans,
+        ColumnStop::default(),
+        usize::MAX,
+        |_| Style::default(),
+        Style::default(),
+    )
 }
 
 fn segment_cells_with(
     content: &str,
     spans: &[SyntaxSpan],
+    from: ColumnStop,
+    limit: usize,
     style_of: impl Fn(ScopeId) -> Style,
     raw_overlay: Style,
 ) -> Vec<Cell> {
+    let spans = spans.get(from.span..).unwrap_or_default();
     let capacity: usize = spans
         .iter()
         .map(|sp| match sp {
             SyntaxSpan::Substituted { text, .. } => text.len(),
             SyntaxSpan::Identical { .. } => sp.range().len(),
         })
-        .sum();
+        .sum::<usize>()
+        .min(limit.saturating_sub(from.cells));
     let mut cells = Vec::with_capacity(capacity);
-    let mut visual_col = 0usize;
-    for sp in spans {
+    let mut visual_col = from.cells;
+    for (index, sp) in spans.iter().enumerate() {
+        let skip = if index == 0 { from.span_byte } else { 0 };
         let style = style_of(sp.scope());
         let raw_style = style.patch(raw_overlay);
         match sp {
             SyntaxSpan::Substituted { text, cell_map, .. } => {
-                let mut char_idx = 0usize;
-                for grapheme in text.graphemes(true) {
+                let mut char_idx = text.get(..skip).map_or(0, |head| head.chars().count());
+                for grapheme in text.get(skip..).unwrap_or_default().graphemes(true) {
+                    if visual_col >= limit {
+                        return cells;
+                    }
                     let offset = cell_map.get(char_idx).copied().flatten();
                     push_grapheme_cells_with_raw(
                         &mut cells,
@@ -165,8 +192,16 @@ fn segment_cells_with(
                 }
             }
             SyntaxSpan::Identical { .. } => {
-                let mut offset = sp.range().start;
-                for grapheme in sp.text(content).graphemes(true) {
+                let mut offset = sp.range().start + skip;
+                for grapheme in sp
+                    .text(content)
+                    .get(skip..)
+                    .unwrap_or_default()
+                    .graphemes(true)
+                {
+                    if visual_col >= limit {
+                        return cells;
+                    }
                     let cell_offset = u32::try_from(offset).ok();
                     assert_invariant!(cell_offset.is_some(), || format!(
                         "span byte offset {offset} exceeds the cell offset range"
@@ -242,6 +277,8 @@ mod tests {
         let cells = segment_cells_with(
             "\u{10FFFF}",
             &[span],
+            ColumnStop::default(),
+            usize::MAX,
             |_| scope_style,
             theme.chrome.raw_byte,
         );

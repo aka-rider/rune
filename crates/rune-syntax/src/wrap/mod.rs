@@ -20,11 +20,13 @@
 //! `visual_col`/`cluster_stops`/etc). `WrapSegment` is defined here,
 //! where it's produced, and read by both halves.
 
+mod columns;
 mod decor;
 mod query;
 mod table;
 mod width;
 
+pub use columns::{ColumnIndex, ColumnStop};
 pub use decor::{SegDecor, SegDecorPiece};
 pub use query::{ClusterStop, WrapSnapshot, line_visual_col};
 
@@ -58,6 +60,13 @@ pub struct WrapSegment {
     /// decor didn't fit and (not being a rule) was dropped — see
     /// `decor::attach`.
     pub decor: Option<SegDecor>,
+    columns: ColumnIndex,
+}
+
+impl WrapSegment {
+    pub fn columns(&self) -> &ColumnIndex {
+        &self.columns
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -104,7 +113,13 @@ impl WrapMap {
         WrapSnapshot::new(segments, line_to_first_row)
     }
 
-    fn push_whole_line(&self, line_idx: usize, line: &SyntaxLine, segments: &mut Vec<WrapSegment>) {
+    fn push_whole_line(
+        &self,
+        content: &str,
+        line_idx: usize,
+        line: &SyntaxLine,
+        segments: &mut Vec<WrapSegment>,
+    ) {
         // The only path an hr's `LineDecor` (no visible spans of its own)
         // ever takes — module docs, WP3.S3 — so decor must attach here too,
         // not just in `wrap_line`'s greedy loop below.
@@ -119,6 +134,7 @@ impl WrapMap {
             source: 0..line.spans.iter().map(query::span_visible_len).sum(),
             table: None,
             decor: seg_decor,
+            columns: ColumnIndex::new(content, &line.spans),
         });
     }
 
@@ -134,7 +150,7 @@ impl WrapMap {
             return;
         }
         if line.spans.is_empty() || self.width == 0 || self.mode == WrapMode::Off {
-            self.push_whole_line(line_idx, line, segments);
+            self.push_whole_line(content, line_idx, line, segments);
             return;
         }
         let width = self.width as usize;
@@ -142,7 +158,7 @@ impl WrapMap {
         let (text, bounds) = query::spans_text_and_bounds(content, &line.spans);
 
         if text.is_empty() {
-            self.push_whole_line(line_idx, line, segments);
+            self.push_whole_line(content, line_idx, line, segments);
             return;
         }
 
@@ -200,12 +216,14 @@ impl WrapMap {
                 decor::SegmentPosition::Continuation
             };
             let seg_decor = decor::attach(line.decor.as_ref(), position, width);
+            let columns = ColumnIndex::new(content, &seg_spans);
             segments.push(WrapSegment {
                 spans: seg_spans,
                 model_line: line_idx,
                 source: seg_start..seg_end,
                 table: None,
                 decor: seg_decor,
+                columns,
             });
 
             start_col = seg_end;

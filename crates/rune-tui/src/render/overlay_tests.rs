@@ -110,7 +110,7 @@ fn all_decorative_cells_leave_rows_untouched() {
 fn place_caret_clamps_onto_a_boxed_rows_last_cell_instead_of_appending() {
     let mut row: Vec<Cell> = (0..3).map(cell).collect();
     let before_len = row.len();
-    place_caret(&mut row, 100, 0, true);
+    place_caret(&mut row, RowWindow::WHOLE, 100, 0, true);
     assert_eq!(
         row.len(),
         before_len,
@@ -126,7 +126,7 @@ fn place_caret_clamps_onto_a_boxed_rows_last_cell_instead_of_appending() {
 #[test]
 fn place_caret_appends_a_synthetic_eol_cell_on_an_unboxed_row() {
     let mut row: Vec<Cell> = (0..3).map(cell).collect();
-    place_caret(&mut row, 100, 7, false);
+    place_caret(&mut row, RowWindow::WHOLE, 100, 7, false);
     assert_eq!(
         row.len(),
         4,

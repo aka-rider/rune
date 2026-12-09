@@ -167,3 +167,11 @@ pub fn press_with(app: &mut App, code: KeyCode, mods: Mods) {
     effects.cmds.clear();
     app.sync_view();
 }
+
+/// One 1 MiB line of prose and nothing else: with word wrap off it is one
+/// display row, so a frame and a key press there must cost what the
+/// viewport shows, not what the line holds.
+pub fn build_megabyte_line_fixture() -> String {
+    let line = "lorem ipsum dolor sit amet ".repeat(1_048_576 / 27 + 1);
+    format!("{line}\n")
+}

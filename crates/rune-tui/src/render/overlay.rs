@@ -3,16 +3,15 @@ use std::ops::Range;
 use ratatui::style::{Modifier as RtModifier, Style};
 
 use rune_core::assert_invariant;
-use rune_core::buffer::Buffer;
-use rune_core::coords::DisplayRow;
-use rune_core::cursor::CursorSet;
 use rune_md::element::doc::ViewSnapshots;
 use rune_syntax::ScopeId;
 
+use crate::document::Document;
 use crate::document::sync::{CaretCell, caret_cell};
 use crate::theme::Theme;
 
 use super::Cell;
+use super::hscroll::RowWindow;
 
 // Paints `spans` onto `rows`' `Cell::style`, keyed on `Cell::buf_offset`.
 // `spans` must already be in painter order (`start` ASC, `end` DESC,
@@ -86,32 +85,27 @@ pub(super) fn visible_byte_range(rows: &[Vec<Cell>]) -> Option<Range<usize>> {
     if hi <= lo { None } else { Some(lo..hi) }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct OverlayGates {
-    pub caret: bool,
-    pub selection: bool,
-}
-
 // Paints the caret and, per-cursor, its selection background — under two
-// SEPARATE gates in `gates` rather than one combined gate: a read-only
+// SEPARATE gates rather than one combined gate: a read-only
 // document has no insertion point for a caret to mark, but a mouse
 // selection in it is real (the user can still copy it), so it may show
 // `selection` while `caret` stays false. An unfocused document shows
 // neither.
-pub(crate) fn apply_cursor_overlays(
-    gates: OverlayGates,
+pub(super) fn apply_cursor_overlays(
     rows: &mut [Vec<Cell>],
+    windows: &[RowWindow],
     view: &ViewSnapshots,
-    cursors: &CursorSet,
-    buf: &Buffer,
-    scroll_row: DisplayRow,
+    doc: &Document,
     theme: &Theme,
 ) {
-    let OverlayGates { caret, selection } = gates;
+    let caret = doc.has_insertion_point();
+    let selection = doc.shows_selection();
+    let buf = doc.buffer();
+    let scroll_row = doc.viewport.scroll_row;
     if !caret && !selection {
         return;
     }
-    for cursor in cursors.all() {
+    for cursor in doc.cursors().all() {
         if selection && cursor.has_selection() {
             let (start, end) = cursor.selection_range();
             highlight_selection(rows, start.get(), end.get(), theme);
@@ -129,7 +123,8 @@ pub(crate) fn apply_cursor_overlays(
         if display_row < scroll_row {
             continue;
         }
-        let Some(row) = rows.get_mut(display_row.0 - scroll_row.0) else {
+        let index = display_row.0 - scroll_row.0;
+        let (Some(row), Some(window)) = (rows.get_mut(index), windows.get(index)) else {
             continue;
         };
         let on_image_row = view
@@ -147,7 +142,7 @@ pub(crate) fn apply_cursor_overlays(
             .get(wrap_row.0)
             .and_then(|seg| seg.table.as_ref())
             .is_some_and(|t| t.boxed);
-        place_caret(row, col.0, cursor.position.get(), boxed);
+        place_caret(row, *window, col.0, cursor.position.get(), boxed);
     }
 }
 
@@ -187,7 +182,16 @@ fn highlight_selection(rows: &mut [Vec<Cell>], start: usize, end: usize, theme: 
 // appends the synthetic EOL cell a caret past the last visible char would
 // otherwise get — every row in a boxed table group shares one summed
 // width, so it reverses the row's own last cell instead.
-fn place_caret(row: &mut Vec<Cell>, visual_col: usize, buf_offset: usize, boxed: bool) {
+fn place_caret(
+    row: &mut Vec<Cell>,
+    window: RowWindow,
+    visual_col: usize,
+    buf_offset: usize,
+    boxed: bool,
+) {
+    let Some(visual_col) = visual_col.checked_sub(window.origin()) else {
+        return;
+    };
     let mut col = 0usize;
     let mut matched = false;
     for cell in row.iter_mut() {
