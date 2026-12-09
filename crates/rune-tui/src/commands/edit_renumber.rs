@@ -1,10 +1,9 @@
 use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
 use std::ops::Range;
 
 use rune_core::buffer::{Buffer, Edit};
 use rune_md::continuation::{
-    self, MAX_ORDERED, MarkerKind, NumberEdit, Prefix, format_number, parse_prefix,
+    MAX_ORDERED, MarkerKind, Prefix, Run, Sibling, format_number, parse_prefix,
 };
 
 pub(super) struct Insertion {
@@ -86,27 +85,99 @@ pub(super) struct Numbering {
     pub shifts: Vec<u32>,
 }
 
-pub(super) fn plan(buf: &Buffer, insertions: &[Insertion], claims: &Claims) -> Numbering {
-    let mut numbers: BTreeMap<usize, NumberEdit> = BTreeMap::new();
-    for insertion in insertions {
+struct Tally {
+    run: Run,
+    blocked: Vec<usize>,
+    starts: Vec<usize>,
+    ends: Vec<usize>,
+}
+
+impl Tally {
+    fn scan(buf: &Buffer, claims: &Claims, insertion: &Insertion) -> Option<Self> {
         let first = insertion.caret_line + 1;
         let following = (first..buf.line_count()).map(|n| buf.line(n));
-        for edit in continuation::renumber(&insertion.anchor, following, 1) {
-            let line = first + edit.line;
-            let Some(start) = buf.line_start(line) else {
-                break;
+        let run = Run::scan(&insertion.anchor, first, following)?;
+        let blocked = run
+            .siblings()
+            .iter()
+            .enumerate()
+            .filter(|(_, sibling)| {
+                buf.line_start(sibling.line).is_none_or(|start| {
+                    claims.overlaps(&(start + sibling.range.start..start + sibling.range.end))
+                })
+            })
+            .map(|(index, _)| index)
+            .collect();
+        Some(Tally {
+            run,
+            blocked,
+            starts: Vec::new(),
+            ends: Vec::new(),
+        })
+    }
+
+    fn add(&mut self, from: usize) {
+        let cut = self
+            .blocked
+            .get(self.blocked.partition_point(|&index| index < from))
+            .copied()
+            .unwrap_or(self.run.siblings().len());
+        if from < cut {
+            self.starts.push(from);
+            self.ends.push(cut);
+        }
+    }
+
+    fn settle(mut self, numbers: &mut BTreeMap<usize, (Sibling, u32)>) {
+        self.starts.sort_unstable();
+        self.ends.sort_unstable();
+        for (index, sibling) in self.run.siblings().iter().enumerate() {
+            let opened = self.starts.partition_point(|&start| start <= index);
+            let closed = self.ends.partition_point(|&end| end <= index);
+            let Ok(shift) = u32::try_from(opened - closed) else {
+                continue;
             };
-            let digits = start + edit.range.start..start + edit.range.end;
-            if claims.overlaps(&digits) {
-                break;
+            if shift == 0 {
+                continue;
             }
-            match numbers.entry(line) {
-                Entry::Occupied(mut slot) => slot.get_mut().absorb(&edit),
-                Entry::Vacant(slot) => {
-                    slot.insert(edit);
+            numbers
+                .entry(sibling.line)
+                .and_modify(|(_, total)| *total = total.saturating_add(shift))
+                .or_insert_with(|| (sibling.clone(), shift));
+        }
+    }
+}
+
+pub(super) fn plan(buf: &Buffer, insertions: &[Insertion], claims: &Claims) -> Numbering {
+    let mut numbers: BTreeMap<usize, (Sibling, u32)> = BTreeMap::new();
+    let mut open: Vec<Tally> = Vec::new();
+    let mut top_down: Vec<&Insertion> = insertions.iter().collect();
+    top_down.sort_by_key(|insertion| insertion.caret_line);
+    for insertion in top_down {
+        let first = insertion.caret_line + 1;
+        for tally in std::mem::take(&mut open) {
+            if tally.run.ends_before(first) {
+                tally.settle(&mut numbers);
+            } else {
+                open.push(tally);
+            }
+        }
+        let served = open.iter_mut().find_map(|tally| {
+            let from = tally.run.first_shifted_by(&insertion.anchor, first)?;
+            Some((tally, from))
+        });
+        match served {
+            Some((tally, from)) => tally.add(from),
+            None => {
+                if let Some(mut tally) = Tally::scan(buf, claims, insertion) {
+                    tally.add(0);
+                    open.push(tally);
                 }
             }
         }
+    }
+    for tally in open {
+        tally.settle(&mut numbers);
     }
     let mut earlier_on_line: BTreeMap<usize, u32> = BTreeMap::new();
     let shifts = insertions
@@ -114,7 +185,7 @@ pub(super) fn plan(buf: &Buffer, insertions: &[Insertion], claims: &Claims) -> N
         .map(|insertion| {
             let above = numbers
                 .get(&insertion.anchor_line)
-                .map_or(0, NumberEdit::shift);
+                .map_or(0, |(_, shift)| *shift);
             let siblings = earlier_on_line.entry(insertion.anchor_line).or_insert(0);
             let shift = above + *siblings;
             *siblings += 1;
@@ -123,12 +194,12 @@ pub(super) fn plan(buf: &Buffer, insertions: &[Insertion], claims: &Claims) -> N
         .collect();
     let followers = numbers
         .into_iter()
-        .filter_map(|(line, number)| {
+        .filter_map(|(line, (sibling, shift))| {
             let start = buf.line_start(line)?;
             Some(Edit {
-                start: start + number.range.start,
-                end: start + number.range.end,
-                insert: number.text,
+                start: start + sibling.range.start,
+                end: start + sibling.range.end,
+                insert: sibling.text_shifted_by(shift),
             })
         })
         .collect();

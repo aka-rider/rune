@@ -90,13 +90,6 @@ small multi-file `Mem` project under a root in `Session::open` and run the index
 the way `ReadFile` replies are already driven, so a real walk (tab limit, queued loads, evicted
 origin) is reachable from generated sessions.
 
-## Multi-caret Enter in an ordered list rescans the run once per caret
-
-`commands::edit_renumber::plan` calls `rune_md::continuation::renumber` for every caret that inserts
-an ordered item, and each call walks the sibling run to its end. N carets in one run of M items
-cost O(N x M) `parse_prefix` calls. Fix candidate: scan the run once, then give each caret the
-suffix after its own line, cutting at the first `Claims` overlap.
-
 ## `syntax_to_wrap` mixes column units on rendered table lines
 
 On a rendered (not revealed) table line the syntax-to-buffer map is the identity, so a syntax column

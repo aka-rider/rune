@@ -14,4 +14,4 @@ pub use plan::EnterPlan;
 pub use prefix::{
     Delim, MAX_ORDERED, Marker, MarkerKind, Prefix, Quote, format_number, parse_prefix,
 };
-pub use renumber::{NumberEdit, renumber};
+pub use renumber::{Run, Sibling};
