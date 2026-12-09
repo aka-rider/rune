@@ -6,8 +6,8 @@ use std::sync::mpsc;
 use rusqlite::params;
 
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::Step;
-use rune_db::{DbEvent, OnEvent, Store};
+use rune_core::undo::EditKind;
+use rune_db::{DbEvent, EditBatch, OnEvent, Store};
 
 use crate::support::{
     MARKER_SAFETY_DEADLINE, seed_schema_and_docs, spawn_helper, temp_dir, touch,
@@ -114,9 +114,11 @@ fn child_sigkilled_mid_storm_recovers_and_reaper_spares_its_unmaterialized_footp
             doc_id,
             rune_db::BindingToken::next(),
             &rune_db::TokenOrigin::at(rune_db::Seq(0)),
-            Step {
-                edits: vec![edit],
-                ..Step::default()
+            EditBatch {
+                edits: &[edit],
+                cursors_before: &[],
+                cursors_after: &[],
+                kind: EditKind::Other,
             },
         )
         .expect("enqueue append");
@@ -361,9 +363,11 @@ fn a_second_processs_real_save_is_a_real_divergence_for_merge_prep() {
             doc_id,
             rune_db::BindingToken::next(),
             &rune_db::TokenOrigin::at(rune_db::Seq(0)),
-            Step {
-                edits: vec![edit],
-                ..Step::default()
+            EditBatch {
+                edits: &[edit],
+                cursors_before: &[],
+                cursors_after: &[],
+                kind: EditKind::Other,
             },
         )
         .expect("enqueue session A's edit");

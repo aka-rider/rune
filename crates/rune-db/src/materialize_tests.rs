@@ -372,14 +372,16 @@ fn type_text(
         session_id,
         SystemTime::now(),
         doc_id,
-        &rune_core::undo::Step {
-            edits: vec![rune_core::buffer::AppliedEdit {
+        crate::journal_append::EditBatch {
+            edits: &[rune_core::buffer::AppliedEdit {
                 start: end,
                 end,
                 deleted: String::new(),
                 insert: text.to_string(),
             }],
-            ..rune_core::undo::Step::default()
+            cursors_before: &[],
+            cursors_after: &[],
+            kind: rune_core::undo::EditKind::Other,
         },
     )
     .expect("append");

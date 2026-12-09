@@ -173,7 +173,7 @@ fn down_advances_both_cursors_when_one_sits_inside_an_inline_code_span() {
 
     let row_without_a_code_span = 1;
     app.active_doc_mut()
-        .move_cursors_closing_undo_group(CursorSet::new_from_positions(&[
+        .set_cursors(CursorSet::new_from_positions(&[
             row_without_a_code_span,
             between_the_backticks,
         ]));
@@ -243,8 +243,7 @@ fn resize_then_key_in_the_same_batch_sees_the_post_resize_wrap() {
     let content = "0123456789\n";
     let mut app = App::new(Buffer::new(content), None, Arc::new(Mem::new()), None);
     app.active_doc_mut().focused = true;
-    app.active_doc_mut()
-        .move_cursors_closing_undo_group(CursorSet::new(0));
+    app.active_doc_mut().set_cursors(CursorSet::new(0));
     app.active_doc_mut()
         .viewport
         .set_size(80, tui_edit_common::HEIGHT - 1);

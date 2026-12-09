@@ -1,34 +1,64 @@
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::Step;
+use rune_core::cursor::Cursor;
+use rune_core::undo::EditKind;
+
+use rune_db::EditBatch;
 
 use crate::app::App;
 use crate::db::{JournalSync, LoadIssue, LoadPurpose, PendingOp, Refused};
 use crate::db_failure::enqueue_failed;
 use crate::db_undo_map::UndoMap;
-use crate::document::{DocumentId, PendingStep, Replica};
+use crate::document::{DocumentId, PendingStep, Replica, ReplicaStep};
 
-pub fn append_edit(app: &mut App, id: DocumentId, step: &Step) {
+pub fn append_edit(
+    app: &mut App,
+    id: DocumentId,
+    edits: &[AppliedEdit],
+    cursors_before: &[Cursor],
+    cursors_after: &[Cursor],
+    kind: EditKind,
+) {
     let Ok(_) = app.store() else { return };
     let Some(doc) = app.doc_mut(id) else { return };
     if doc.replica.is_binding() {
-        doc.replica.record_edit(step.clone());
+        doc.replica
+            .record_edit(ReplicaStep::new(edits, cursors_before, cursors_after, kind));
         return;
     }
     if doc.replica.is_detached_draft() {
-        create_scratch_for_edit(app, id, step.clone());
+        create_scratch_for_edit(
+            app,
+            id,
+            ReplicaStep::new(edits, cursors_before, cursors_after, kind),
+        );
         return;
     }
     if !doc.replica.is_bound() {
         return;
     }
-    append_edit_bound(app, id, step);
+    append_edit_bound(app, id, edits, cursors_before, cursors_after, kind);
 }
 
-fn append_edit_bound(app: &mut App, id: DocumentId, step: &Step) {
+fn append_edit_bound(
+    app: &mut App,
+    id: DocumentId,
+    edits: &[AppliedEdit],
+    cursors_before: &[Cursor],
+    cursors_after: &[Cursor],
+    kind: EditKind,
+) {
     if catch_up(app, id) == CaughtUp::Bridged {
         return;
     }
-    send_append(app, id, step, AppendOf::UserEdit);
+    send_append(
+        app,
+        id,
+        edits,
+        cursors_before,
+        cursors_after,
+        kind,
+        AppendOf::UserEdit,
+    );
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -79,7 +109,15 @@ pub(crate) fn flush_pending_rebase(app: &mut App, id: DocumentId) {
     else {
         return;
     };
-    send_append(app, id, &step, AppendOf::Bridge);
+    send_append(
+        app,
+        id,
+        &step.edits,
+        &step.cursors_before,
+        &step.cursors_after,
+        step.kind,
+        AppendOf::Bridge,
+    );
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -88,11 +126,19 @@ enum AppendOf {
     Bridge,
 }
 
-fn send_append(app: &mut App, id: DocumentId, step: &Step, of: AppendOf) {
+fn send_append(
+    app: &mut App,
+    id: DocumentId,
+    edits: &[AppliedEdit],
+    cursors_before: &[Cursor],
+    cursors_after: &[Cursor],
+    kind: EditKind,
+    of: AppendOf,
+) {
     let Some(db_id) = app.doc_db_id(id) else {
         return;
     };
-    let resolved_edits = resolve_drift(app, id, db_id, &step.edits);
+    let resolved_edits = resolve_drift(app, id, db_id, edits);
     let Some(doc_db) = app.doc(id).and_then(crate::document::Document::doc_db) else {
         return;
     };
@@ -103,12 +149,11 @@ fn send_append(app: &mut App, id: DocumentId, step: &Step, of: AppendOf) {
         rune_db::DocId(db_id),
         token,
         &token_origin,
-        Step {
-            edits: resolved_edits,
-            cursors_before: step.cursors_before.clone(),
-            cursors_after: step.cursors_after.clone(),
-            kind: step.kind,
-            seals_before: step.seals_before,
+        EditBatch {
+            edits: &resolved_edits,
+            cursors_before,
+            cursors_after,
+            kind,
         },
     );
     match result {
@@ -220,7 +265,14 @@ pub(crate) fn journal_i64(n: usize) -> i64 {
 pub(crate) fn replay_pending(app: &mut App, id: DocumentId, pending: Vec<PendingStep>) {
     for step in pending {
         match step {
-            PendingStep::Edit(step) => append_edit_bound(app, id, &step),
+            PendingStep::Edit(step) => append_edit_bound(
+                app,
+                id,
+                &step.edits,
+                &step.cursors_before,
+                &step.cursors_after,
+                step.kind,
+            ),
             PendingStep::Move { local_pos } => move_undo_pos_bound(app, id, local_pos),
         }
     }
@@ -313,5 +365,4 @@ mod db_enqueue_load;
 use db_enqueue_load::create_scratch_for_edit;
 pub use db_enqueue_load::{
     LoadIntent, create_scratch, forget_scratch, load_document, load_document_best_effort, probe,
-    probe_all,
 };

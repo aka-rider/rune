@@ -3,7 +3,6 @@ name = "rune-cli"
 version = "1.5.4"
 edition.workspace = true
 description = "TUI markdown editor that protects your words"
-homepage = "https://github.com/aka-rider/rune"
 repository = "https://github.com/aka-rider/rune"
 license = "MIT"
 

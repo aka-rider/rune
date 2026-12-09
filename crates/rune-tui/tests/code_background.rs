@@ -231,7 +231,7 @@ fn a_revealed_fences_delimiter_rows_are_covered() {
         .app_mut()
         .doc_mut(active)
         .expect("doc")
-        .move_cursors_closing_undo_group(CursorSet::new(inside));
+        .set_cursors(CursorSet::new(inside));
     session.app_mut().sync_view();
     let app = session.app();
     let buf = draw(app);

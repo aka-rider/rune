@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rune_fuzz::Session;
+use rune_fuzz::action::Action;
 use rune_tui::db::Db;
 use rune_tui::keymap::{KeyCode, KeyInput, Mods};
 use rune_vfs::{Mem, Vfs, VfsTestExt};
@@ -110,17 +111,19 @@ impl Run {
         self.settle();
     }
 
-    fn press(&mut self, key: KeyInput) {
+    fn press_after_ladder_reset(&mut self, key: KeyInput) {
+        let millis = u64::try_from(rune_tui::undogroup::LADDER_RESET.as_millis()).expect("fits");
+        assert!(self.session.act(Action::AdvanceClock(millis)).is_none());
         assert!(self.session.key(key).is_none());
         self.settle();
     }
 
     fn undo(&mut self) {
-        self.press(UNDO);
+        self.press_after_ladder_reset(UNDO);
     }
 
     fn redo(&mut self) {
-        self.press(REDO);
+        self.press_after_ladder_reset(REDO);
     }
 
     fn assert_nothing_to_undo(&mut self) {
@@ -242,22 +245,6 @@ fn an_outside_change_between_runs_shows_the_disk_text_and_undoes_to_the_last_sav
 }
 
 #[test]
-fn groups_are_identical_after_a_restart() {
-    let mut run = Run::first_launch("restart-undo-groups", b"base");
-    run.type_at_end("foo bar");
-    assert_eq!(run.content(), "basefoo bar");
-
-    let mut run = run.restart();
-    assert_eq!(run.content(), "basefoo bar");
-
-    run.undo();
-    assert_eq!(run.content(), "basefoo");
-    run.undo();
-    assert_eq!(run.content(), "base");
-    run.assert_nothing_to_undo();
-}
-
-#[test]
 fn a_recovered_drafts_undo_position_is_durable_so_it_resumes_after_another_restart() {
     let mut run = Run::first_launch("restart-undo-draft", b"base");
     run.focus_draft();
@@ -287,26 +274,6 @@ fn a_recovered_drafts_undo_position_is_durable_so_it_resumes_after_another_resta
         run.undo();
         assert_eq!(run.content(), expected);
     }
-    run.assert_nothing_to_undo();
-}
-
-#[test]
-fn typing_after_an_undo_stays_its_own_group_after_a_restart() {
-    let mut run = Run::first_launch("restart-undo-seal", b"base");
-    run.type_at_end("foo bar");
-    run.undo();
-    assert_eq!(run.content(), "basefoo");
-    assert!(run.session.type_("x").is_none());
-    run.settle();
-    assert_eq!(run.content(), "basefoox");
-
-    let mut run = run.restart();
-    assert_eq!(run.content(), "basefoox");
-
-    run.undo();
-    assert_eq!(run.content(), "basefoo");
-    run.undo();
-    assert_eq!(run.content(), "base");
     run.assert_nothing_to_undo();
 }
 

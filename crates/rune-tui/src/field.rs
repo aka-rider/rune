@@ -258,7 +258,6 @@ impl TextField {
             cursors_before: vec![before],
             cursors_after: vec![self.cursor],
             kind: EditKind::Other,
-            seals_before: false,
         });
         KeyOutcome::Consumed
     }

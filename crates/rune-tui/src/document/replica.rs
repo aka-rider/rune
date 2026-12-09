@@ -1,9 +1,34 @@
-use rune_core::undo::Step;
+use rune_core::buffer::AppliedEdit;
+use rune_core::cursor::Cursor;
+use rune_core::undo::EditKind;
 
 use crate::db::DocDb;
 
+pub(crate) struct ReplicaStep {
+    pub edits: Vec<AppliedEdit>,
+    pub cursors_before: Vec<Cursor>,
+    pub cursors_after: Vec<Cursor>,
+    pub kind: EditKind,
+}
+
+impl ReplicaStep {
+    pub(crate) fn new(
+        edits: &[AppliedEdit],
+        cursors_before: &[Cursor],
+        cursors_after: &[Cursor],
+        kind: EditKind,
+    ) -> ReplicaStep {
+        ReplicaStep {
+            edits: edits.to_vec(),
+            cursors_before: cursors_before.to_vec(),
+            cursors_after: cursors_after.to_vec(),
+            kind,
+        }
+    }
+}
+
 pub(crate) enum PendingStep {
-    Edit(Step),
+    Edit(ReplicaStep),
     Move { local_pos: usize },
 }
 
@@ -64,7 +89,7 @@ impl Replica {
         matches!(self, Replica::Binding { pending, .. } if !pending.is_empty())
     }
 
-    pub(crate) fn record_edit(&mut self, step: Step) {
+    pub(crate) fn record_edit(&mut self, step: ReplicaStep) {
         if let Replica::Binding { pending, .. } = self {
             pending.push(PendingStep::Edit(step));
         }

@@ -21,5 +21,4 @@ pub mod splitter;
 pub(crate) mod strip_trailing;
 #[cfg(test)]
 pub(crate) mod test_support;
-mod undo_walk;
 pub mod wrap;

@@ -1,9 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use super::*;
+use crate::journal_append::EditBatch;
 use crate::obs_origin::ObsOrigin;
 use crate::test_support::open;
-use rune_core::undo::Step;
+use rune_core::undo::EditKind;
 use rune_vfs::{Mem, VfsTestExt};
 use rusqlite::params;
 use std::path::Path;
@@ -109,14 +110,16 @@ fn merge_prep_on_a_diverged_document_returns_both_sides_bytes() {
             session_id,
             SystemTime::now(),
             doc_id,
-            &Step {
-                edits: vec![rune_core::buffer::AppliedEdit {
+            EditBatch {
+                edits: &[rune_core::buffer::AppliedEdit {
                     start: 0,
                     end: 0,
                     deleted: String::new(),
                     insert: "ours content".to_string(),
                 }],
-                ..Step::default()
+                cursors_before: &[],
+                cursors_after: &[],
+                kind: EditKind::Other,
             },
         )
         .expect("append_edit");
@@ -219,14 +222,16 @@ fn merge_prep_reports_unstable_when_disk_keeps_disagreeing_with_itself() {
             session_id,
             SystemTime::now(),
             doc_id,
-            &Step {
-                edits: vec![rune_core::buffer::AppliedEdit {
+            EditBatch {
+                edits: &[rune_core::buffer::AppliedEdit {
                     start: 0,
                     end: 0,
                     deleted: String::new(),
                     insert: "ours content".to_string(),
                 }],
-                ..Step::default()
+                cursors_before: &[],
+                cursors_after: &[],
+                kind: EditKind::Other,
             },
         )
         .expect("append_edit");

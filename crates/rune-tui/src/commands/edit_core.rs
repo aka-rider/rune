@@ -101,19 +101,24 @@ fn apply_owned_and_followers(
             doc.install(new_buf, CursorSet::new_from(&new_cursors));
             let cursors_after = doc.cursors().all().to_vec();
             let caret = doc.cursors().primary().position.get();
-            let step = doc
-                .journal
-                .push(Step {
-                    edits: applied,
-                    cursors_before: cursors_before.all().to_vec(),
-                    cursors_after,
-                    kind,
-                    seals_before: false,
-                })
-                .clone();
-            db::append_edit(app, id, &step);
-            crate::merge::ranges::remap_after_edit_batch(app, id, &step.edits);
-            for ae in step.edits.iter().rev() {
+            doc.journal.push(Step {
+                edits: applied.clone(),
+                cursors_before: cursors_before.all().to_vec(),
+                cursors_after: cursors_after.clone(),
+                kind,
+            });
+            doc.ladder_presses = 0;
+            doc.ladder_anchor = None;
+            db::append_edit(
+                app,
+                id,
+                &applied,
+                cursors_before.all(),
+                &cursors_after,
+                kind,
+            );
+            crate::merge::ranges::remap_after_edit_batch(app, id, &applied);
+            for ae in applied.iter().rev() {
                 app.nav_history
                     .shift(id, ae.start, ae.deleted.len(), ae.insert.len());
             }

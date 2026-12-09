@@ -1,13 +1,8 @@
 //! In-memory undo journal. The durable store persists every step and hands
 //! the replayable lineage back on load, which `Journal::from_parts` installs.
 
-use crate::buffer::{
-    AppliedEdit, Buffer, BufferError, Edit, SortedEdits, duplicate_applied_start, edit_delta,
-};
+use crate::buffer::{AppliedEdit, Buffer, BufferError, Edit, SortedEdits, duplicate_applied_start};
 use crate::cursor::Cursor;
-use std::ops::Range;
-
-use crate::undo_group::Entry;
 
 /// Merge every pair of adjacent/overlapping edits where the EARLIER edit
 /// is a PURE DELETE (`insert` empty) into one covering their union,
@@ -108,26 +103,62 @@ pub fn inverse_edits(edits: &[AppliedEdit]) -> Result<SortedEdits, BufferError> 
     Ok(SortedEdits::sort(&plain))
 }
 
+/// Apply the inverse of `edits` to `buf` (undo). All-or-nothing: on error
+/// `buf` is untouched by the caller — the journal position must stay put
+/// too.
 pub fn apply_inverse(buf: &Buffer, edits: &[AppliedEdit]) -> Result<Buffer, BufferError> {
-    let mut work = buf.clone();
-    apply_inverse_in_place(&mut work, edits)?;
-    Ok(work)
+    let inverse = inverse_edits(edits)?;
+    let (new_buf, _) = buf.apply_edits(&inverse)?;
+    Ok(new_buf)
 }
 
-pub fn apply_inverse_in_place(buf: &mut Buffer, edits: &[AppliedEdit]) -> Result<(), BufferError> {
-    buf.apply_edits_in_place(&inverse_edits(edits)?)
+/// `reapply`'s own single-edit application boundary — [`SortedEdits::validate`]
+/// rather than [`SortedEdits::sort`], since a persisted journal row replayed
+/// through this function (`rune-db`'s recovery-store snapshot rebuild) is
+/// adversarial, decoded input: a single edit is always trivially ordered,
+/// but proving that rather than assuming it keeps this call site honest if
+/// `reapply` is ever changed to batch more than one edit at a time.
+fn apply_one_validated(buf: &Buffer, edit: Edit) -> Result<Buffer, BufferError> {
+    let sorted = SortedEdits::validate(vec![edit])?;
+    let (new_buf, _) = buf.apply_edits(&sorted)?;
+    Ok(new_buf)
 }
 
+/// Reapply `edits` forward against `buf` (redo), one edit at a time,
+/// ascending by `start`, against a running copy. `AppliedEdit::start`
+/// carries a baked-in cumulative shift that is only valid one edit at a
+/// time against the running buffer. All-or-nothing: any edit's failure
+/// returns the error and the original `buf` is never touched.
+///
+/// Real invariant: no two edits in `edits` may share the same `start` (in
+/// the post-edit coordinate space `AppliedEdit::start` lives in) — a tie
+/// makes the ascending sort's replay order depend on which edit the sort
+/// happened to place first, silently reordering an insert against an
+/// adjacent delete. This invariant is NOT guaranteed by `CursorSet::merge`
+/// alone: `merge` only coalesces cursors whose SELECTIONS touch, but two
+/// cursors can still produce two EDITS whose ranges touch without their
+/// selections doing so (two adjacent single-byte deletes), and
+/// `Buffer::apply_edits` is deliberately permissive of a touching,
+/// non-overlapping batch — see `apply_edits_descending_order_and_overlap`
+/// in `buffer.rs`. The one real enforcement point is `apply_edits` itself:
+/// `BufferError::DuplicateEditStart` refuses any batch whose computed
+/// `AppliedEdit`s would collide, so any `edits` that came from a live
+/// `apply_edits` call can never violate this precondition. What `reapply`
+/// guards here is edits it did NOT produce itself — a persisted journal row
+/// replayed from the recovery store, which predates that guard or was
+/// written by a build that didn't enforce it — by refusing to replay them
+/// rather than silently picking an order.
 pub fn reapply(buf: &Buffer, edits: &[AppliedEdit]) -> Result<Buffer, BufferError> {
     replay(buf, edits, DeletedText::Trusted)
 }
 
+/// [`reapply`] that additionally refuses an edit whose recorded `deleted`
+/// text is not what the buffer holds at that range — the proof that a
+/// persisted step really belongs to the buffer it is replayed onto, which
+/// seeding an undo journal from the recovery store requires and plain
+/// crash recovery deliberately does not.
 pub fn reapply_verified(buf: &Buffer, edits: &[AppliedEdit]) -> Result<Buffer, BufferError> {
     replay(buf, edits, DeletedText::Verified)
-}
-
-pub fn reapply_in_place(buf: &mut Buffer, edits: &[AppliedEdit]) -> Result<(), BufferError> {
-    replay_in_place(buf, edits, DeletedText::Trusted)
 }
 
 #[derive(Clone, Copy)]
@@ -141,75 +172,48 @@ fn replay(
     edits: &[AppliedEdit],
     deleted: DeletedText,
 ) -> Result<Buffer, BufferError> {
-    let mut work = buf.clone();
-    replay_in_place(&mut work, edits, deleted)?;
-    Ok(work)
-}
-
-fn replay_in_place(
-    buf: &mut Buffer,
-    edits: &[AppliedEdit],
-    deleted: DeletedText,
-) -> Result<(), BufferError> {
-    let forward = forward_edits(buf.content(), edits, deleted)?;
-    buf.apply_edits_in_place(&forward)
-}
-
-fn forward_edits(
-    content: &str,
-    edits: &[AppliedEdit],
-    deleted: DeletedText,
-) -> Result<SortedEdits, BufferError> {
+    if edits.is_empty() {
+        return Ok(buf.clone());
+    }
+    let mut sorted: Vec<&AppliedEdit> = edits.iter().collect();
+    sorted.sort_by_key(|e| e.start);
     if let Some(start) = duplicate_applied_start(edits) {
         return Err(BufferError::DuplicateEditStart { start });
     }
-    let mut ascending: Vec<&AppliedEdit> = edits.iter().collect();
-    ascending.sort_by_key(|e| e.start);
-    let mut shift: isize = 0;
-    let mut forward = Vec::with_capacity(ascending.len());
-    for e in ascending {
-        let out_of_bounds = BufferError::OutOfBounds {
-            start: e.start,
-            end: usize::MAX,
-            len: content.len(),
+
+    let mut work = buf.clone();
+    for e in sorted {
+        let start = e.start;
+        let end = match start.checked_add(e.deleted.len()) {
+            Some(end) => end,
+            None => {
+                return Err(BufferError::OutOfBounds {
+                    start,
+                    end: usize::MAX,
+                    len: work.len(),
+                });
+            }
         };
-        let start = shift
-            .checked_neg()
-            .and_then(|back| e.start.checked_add_signed(back))
-            .ok_or(out_of_bounds.clone())?;
-        let end = start
-            .checked_add(e.deleted.len())
-            .ok_or(out_of_bounds.clone())?;
-        if let DeletedText::Verified = deleted {
-            check_deleted_text(content, start..end, e)?;
+        if start > work.len() || end > work.len() || start > end {
+            return Err(BufferError::OutOfBounds {
+                start,
+                end,
+                len: work.len(),
+            });
         }
-        shift = shift
-            .checked_add(edit_delta(e.deleted.len(), e.insert.len()))
-            .ok_or(out_of_bounds)?;
-        forward.push(Edit {
+        if matches!(deleted, DeletedText::Verified)
+            && work.content().get(start..end) != Some(e.deleted.as_str())
+        {
+            return Err(BufferError::DeletedTextMismatch { start });
+        }
+        let edit = Edit {
             start,
             end,
             insert: e.insert.clone(),
-        });
+        };
+        work = apply_one_validated(&work, edit)?;
     }
-    forward.reverse();
-    SortedEdits::validate(forward)
-}
-
-fn check_deleted_text(
-    content: &str,
-    range: Range<usize>,
-    edit: &AppliedEdit,
-) -> Result<(), BufferError> {
-    match content.get(range.clone()) {
-        Some(held) if held == edit.deleted => Ok(()),
-        Some(_) => Err(BufferError::DeletedTextMismatch { start: edit.start }),
-        None => Err(BufferError::OutOfBounds {
-            start: range.start,
-            end: range.end,
-            len: content.len(),
-        }),
-    }
+    Ok(work)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -217,8 +221,6 @@ pub enum EditKind {
     Insert,
     DeleteLeft,
     DeleteRight,
-    DeleteWordLeft,
-    DeleteWordRight,
     Paste,
     Cut,
     StripTrailingWhitespace,
@@ -234,7 +236,6 @@ pub struct Step {
     pub cursors_before: Vec<Cursor>,
     pub cursors_after: Vec<Cursor>,
     pub kind: EditKind,
-    pub seals_before: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -251,134 +252,68 @@ impl JournalCommit {
 /// same peek-then-commit shape, not a new one).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Journal {
-    entries: Vec<Entry>,
+    steps: Vec<Step>,
     pos: usize,
-    sealed: bool,
 }
 
 impl Journal {
     pub fn new() -> Journal {
-        Journal::default()
+        Journal {
+            steps: Vec::new(),
+            pos: 0,
+        }
     }
 
-    pub fn from_parts(done: Vec<Step>, undone: Vec<Step>) -> Journal {
+    pub fn from_parts(mut done: Vec<Step>, undone: Vec<Step>) -> Journal {
         let pos = done.len();
-        let mut journal = Journal::new();
-        for step in done.into_iter().chain(undone) {
-            journal.append(step);
-        }
-        journal.pos = pos;
-        journal
+        done.extend(undone);
+        Journal { steps: done, pos }
     }
 
     /// Record a new step, discarding any redo tail past the current
     /// position.
-    pub fn push(&mut self, mut step: Step) -> &Step {
-        self.entries.truncate(self.pos);
-        step.seals_before |= std::mem::take(&mut self.sealed);
-        self.pos += 1;
-        self.append(step).step()
-    }
-
-    pub fn seal(&mut self) {
-        self.sealed = true;
-    }
-
-    fn append(&mut self, step: Step) -> &Entry {
-        let entry = Entry::after(self.entries.last(), step);
-        self.entries.push_mut(entry)
-    }
-
-    pub fn undo_group_len(&self) -> usize {
-        match self.pos.checked_sub(1) {
-            Some(newest_done) => self.pos - self.group_around(newest_done).start,
-            None => 0,
-        }
-    }
-
-    pub fn redo_group_len(&self) -> usize {
-        if self.pos < self.entries.len() {
-            self.group_around(self.pos).end - self.pos
-        } else {
-            0
-        }
-    }
-
-    pub fn group_of(&self, step: usize) -> Option<Range<usize>> {
-        (step < self.entries.len()).then(|| self.group_around(step))
-    }
-
-    fn group_around(&self, step: usize) -> Range<usize> {
-        let joined_before = self
-            .entries
-            .iter()
-            .take(step + 1)
-            .skip(1)
-            .rev()
-            .take_while(|e| !e.starts_group())
-            .count();
-        let joined_after = self
-            .entries
-            .iter()
-            .skip(step + 1)
-            .take_while(|e| !e.starts_group())
-            .count();
-        step - joined_before..step + 1 + joined_after
-    }
-
-    pub fn undo_steps(&self, count: usize) -> impl Iterator<Item = (&Step, JournalCommit)> {
-        self.entries
-            .iter()
-            .enumerate()
-            .take(self.pos)
-            .skip(self.pos.saturating_sub(count))
-            .rev()
-            .map(|(i, e)| (e.step(), JournalCommit(i)))
-    }
-
-    pub fn redo_steps(&self, count: usize) -> impl Iterator<Item = (&Step, JournalCommit)> {
-        self.entries
-            .iter()
-            .enumerate()
-            .skip(self.pos)
-            .take(count)
-            .map(|(i, e)| (e.step(), JournalCommit(i + 1)))
+    pub fn push(&mut self, step: Step) {
+        self.steps.truncate(self.pos);
+        self.steps.push(step);
+        self.pos = self.steps.len();
     }
 
     pub fn undo_peek(&self) -> Option<(&Step, JournalCommit)> {
-        self.undo_steps(1).next()
+        if self.pos == 0 {
+            return None;
+        }
+        let new_pos = self.pos - 1;
+        self.steps
+            .get(new_pos)
+            .map(|step| (step, JournalCommit(new_pos)))
     }
 
     pub fn redo_peek(&self) -> Option<(&Step, JournalCommit)> {
-        self.redo_steps(1).next()
+        let step = self.steps.get(self.pos)?;
+        Some((step, JournalCommit(self.pos + 1)))
     }
 
     pub fn commit(&mut self, token: JournalCommit) {
         self.pos = token.0;
-        self.sealed = true;
     }
 
     pub fn pos(&self) -> usize {
         self.pos
     }
 
-    pub fn steps(&self) -> impl DoubleEndedIterator<Item = &Step> + ExactSizeIterator {
-        self.entries.iter().map(Entry::step)
+    pub fn steps(&self) -> &[Step] {
+        &self.steps
     }
 
     pub fn len(&self) -> usize {
-        self.entries.len()
+        self.steps.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.steps.is_empty()
     }
 }
 
 #[cfg(test)]
 #[path = "undo_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "undo_in_place_tests.rs"]
-mod in_place_tests;

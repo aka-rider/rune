@@ -3,7 +3,7 @@ use super::*;
 fn window(opened_at: usize, edits: usize, moves: &[usize]) -> ReplicaWindow {
     let mut replica = Replica::binding(Backing::File, "base".to_string(), opened_at);
     for _ in 0..edits {
-        replica.record_edit(Step::default());
+        replica.record_edit(ReplicaStep::new(&[], &[], &[], EditKind::Other));
     }
     for &local_pos in moves {
         replica.record_move(local_pos);

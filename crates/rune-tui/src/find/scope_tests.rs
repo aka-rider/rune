@@ -1,5 +1,6 @@
 #![allow(clippy::panic)]
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use rune_core::buffer::Buffer;
@@ -12,7 +13,7 @@ use super::*;
 use crate::db::{Db, DbBridge, DocDb, PublishMode};
 use crate::document::{DocumentId, Replica};
 use crate::keymap::{KeyCode, KeyInput};
-use crate::runtime::{CmdKind, Effects, Msg, RecentsResult};
+use crate::runtime::{Cmd, CmdKind, Effects, Msg, RecentsResult};
 
 struct Rig {
     app: App,
@@ -62,13 +63,18 @@ fn rig() -> Rig {
     }
 }
 
+/// Runs every history load the effects ask for, and the loads that running them asks for in turn.
+/// Other cmds are not this test's business and stay unrun.
 fn settle_history(app: &mut App, effects: Effects) {
-    for cmd in effects.cmds {
+    let mut queue: VecDeque<Cmd> = effects.cmds.into();
+    while let Some(cmd) = queue.pop_front() {
         if cmd.kind() != CmdKind::SearchHistory {
             continue;
         }
         if let Some(msg) = cmd.run() {
-            crate::app::update(app, msg, &mut Effects::default());
+            let mut next = Effects::default();
+            crate::app::update(app, msg, &mut next);
+            queue.extend(next.cmds);
         }
     }
 }
@@ -89,12 +95,17 @@ impl Rig {
         }
     }
 
+    /// Blocks until the store has acknowledged every write the app is waiting on, handing each
+    /// acknowledgement to the app the way the runtime does. Only then are the loads those
+    /// acknowledgements asked for run, so no read overlaps a write that is still in flight.
     fn await_writes(&mut self) {
+        let mut effects = Effects::default();
         while pending_writes(&self.app) > 0 {
             let evt = self.bridge.wait_for_bootstrap_event(|_| true);
             assert!(matches!(evt, DbEvent::Ok { .. }), "{evt:?}");
-            crate::db_dispatch::handle_db_event(&mut self.app, evt, &mut Effects::default());
+            crate::app::update(&mut self.app, Msg::Db(evt), &mut effects);
         }
+        settle_history(&mut self.app, effects);
     }
 
     fn open_in(&mut self, doc: DocumentId) {

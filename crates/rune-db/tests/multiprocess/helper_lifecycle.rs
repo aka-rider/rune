@@ -44,9 +44,11 @@ pub(crate) fn gc_editor() {
                 doc_id,
                 token,
                 &rune_db::TokenOrigin::at(rune_db::Seq(0)),
-                Step {
-                    edits: vec![insert_a],
-                    ..Step::default()
+                EditBatch {
+                    edits: &[insert_a],
+                    cursors_before: &[],
+                    cursors_after: &[],
+                    kind: EditKind::Other,
                 },
             )
             .expect("enqueue append a");
@@ -76,9 +78,11 @@ pub(crate) fn gc_editor() {
                 doc_id,
                 token,
                 &rune_db::TokenOrigin::at(rune_db::Seq(0)),
-                Step {
-                    edits: vec![insert_b],
-                    ..Step::default()
+                EditBatch {
+                    edits: &[insert_b],
+                    cursors_before: &[],
+                    cursors_after: &[],
+                    kind: EditKind::Other,
                 },
             )
             .expect("enqueue append b");
@@ -126,9 +130,11 @@ pub(crate) fn edit_and_die() {
             doc_id,
             rune_db::BindingToken::next(),
             &rune_db::TokenOrigin::at(rune_db::Seq(0)),
-            Step {
-                edits: vec![edit],
-                ..Step::default()
+            EditBatch {
+                edits: &[edit],
+                cursors_before: &[],
+                cursors_after: &[],
+                kind: EditKind::Other,
             },
         )
         .expect("enqueue append");
@@ -210,9 +216,11 @@ pub(crate) fn save_and_die() {
             doc_id,
             rune_db::BindingToken::next(),
             &rune_db::TokenOrigin::at(rune_db::Seq(0)),
-            Step {
-                edits: vec![edit],
-                ..Step::default()
+            EditBatch {
+                edits: &[edit],
+                cursors_before: &[],
+                cursors_after: &[],
+                kind: EditKind::Other,
             },
         )
         .expect("enqueue append");

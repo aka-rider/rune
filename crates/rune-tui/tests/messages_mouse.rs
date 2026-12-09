@@ -72,14 +72,12 @@ fn the_panes_copy_key_matches_every_editor_copy_binding() {
             .find("hello world")
             .expect("test setup: log document must contain the posted text");
         let end = start + "hello world".len();
-        messages::doc_mut(session.app_mut()).move_cursors_closing_undo_group(CursorSet::new_from(
-            &[Cursor {
-                position: BufferOffset(end),
-                anchor: BufferOffset(start),
-                desired_col: VisualCol(0),
-                id: CursorId::FIRST,
-            }],
-        ));
+        messages::doc_mut(session.app_mut()).set_cursors(CursorSet::new_from(&[Cursor {
+            position: BufferOffset(end),
+            anchor: BufferOffset(start),
+            desired_col: VisualCol(0),
+            id: CursorId::FIRST,
+        }]));
 
         let mut effects = Effects::default();
         app::update(

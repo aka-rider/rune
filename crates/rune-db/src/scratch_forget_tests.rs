@@ -1,8 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use super::*;
+use crate::journal_append::EditBatch;
 use crate::test_support::{always_alive, always_dead, open, text_insert};
-use rune_core::undo::Step;
+use rune_core::undo::EditKind;
 use std::time::SystemTime;
 
 #[test]
@@ -18,9 +19,11 @@ fn forget_scratch_removes_a_row_with_events_and_snapshots_and_its_history() {
             session_id,
             SystemTime::now(),
             doc_id,
-            &Step {
-                edits: text_insert("closed draft"),
-                ..Step::default()
+            EditBatch {
+                edits: &text_insert("closed draft"),
+                cursors_before: &[],
+                cursors_after: &[],
+                kind: EditKind::Other,
             },
         )
         .expect("append edit");

@@ -87,7 +87,7 @@ mod tests {
         let mut app = App::new(Buffer::new(content), None, vfs, None);
         app.active_doc_mut().focused = true;
         app.active_doc_mut()
-            .move_cursors_closing_undo_group(CursorSet::new_from_positions(&[content.len()]));
+            .set_cursors(CursorSet::new_from_positions(&[content.len()]));
         app.frame = Some(crate::app::FrameSize::new(80, 24));
         app.relayout();
         app.sync_view();

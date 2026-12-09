@@ -116,7 +116,7 @@ fn move_row_cursors(doc: &mut Document, extend: Extend, delta: isize) {
         .iter()
         .map(|&c| move_row(&view, doc.buffer(), c, delta, extend))
         .collect();
-    doc.move_cursors_closing_undo_group(CursorSet::new_from(&first_pass));
+    doc.set_cursors(CursorSet::new_from(&first_pass));
 
     let settled = doc.view();
     let final_pass: Vec<Cursor> = original
@@ -130,7 +130,7 @@ fn move_row_cursors(doc: &mut Document, extend: Extend, delta: isize) {
             }
         })
         .collect();
-    doc.move_cursors_closing_undo_group(CursorSet::new_from(&final_pass));
+    doc.set_cursors(CursorSet::new_from(&final_pass));
 }
 
 pub fn line_up(doc: &mut Document, extend: Extend) {
@@ -273,7 +273,7 @@ mod tests {
         let mut doc = Document::new(Buffer::new(content));
         doc.viewport.set_size(80, height);
         doc.viewport.scrolloff = 0;
-        doc.move_cursors_closing_undo_group(CursorSet::new(0));
+        doc.set_cursors(CursorSet::new(0));
         doc
     }
 
@@ -308,7 +308,7 @@ mod tests {
             .buffer()
             .line_start(50)
             .expect("line 50 exists in a 100-line fixture");
-        doc.move_cursors_closing_undo_group(CursorSet::new(offset));
+        doc.set_cursors(CursorSet::new(offset));
         centre_cursor(&mut doc);
         assert_eq!(doc.viewport.scroll_row, DisplayRow(40));
     }
@@ -320,7 +320,7 @@ mod tests {
             .buffer()
             .line_start(50)
             .expect("line 50 exists in a 100-line fixture");
-        doc.move_cursors_closing_undo_group(CursorSet::new(offset));
+        doc.set_cursors(CursorSet::new(offset));
         cursor_to_top(&mut doc);
         assert_eq!(doc.viewport.scroll_row, DisplayRow(50));
     }
@@ -332,7 +332,7 @@ mod tests {
             .buffer()
             .line_start(50)
             .expect("line 50 exists in a 100-line fixture");
-        doc.move_cursors_closing_undo_group(CursorSet::new(offset));
+        doc.set_cursors(CursorSet::new(offset));
         cursor_to_bottom(&mut doc);
         assert_eq!(doc.viewport.scroll_row, DisplayRow(50 - 19));
     }
@@ -366,7 +366,7 @@ mod tests {
             desired_col: rune_core::coords::VisualCol(40),
             id: rune_core::cursor::CursorId::FIRST,
         };
-        doc.move_cursors_closing_undo_group(CursorSet::new_from(&[cursor]));
+        doc.set_cursors(CursorSet::new_from(&[cursor]));
 
         line_up(&mut doc, Extend::No);
 

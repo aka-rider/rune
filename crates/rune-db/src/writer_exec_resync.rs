@@ -4,10 +4,11 @@ use std::time::SystemTime;
 use rusqlite::Connection;
 
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::{EditKind, Step};
+use rune_core::undo::EditKind;
 
 use crate::Error;
 use crate::ids::{BindingToken, DocId, SessionId};
+use crate::journal_append::EditBatch;
 use crate::retry;
 use crate::token_state::{DocUndoState, TokenOrigin, ensure_token_state};
 use crate::writer_ops::OpOutcome;
@@ -35,15 +36,16 @@ pub(crate) fn resync(
             args.session_id,
             args.now,
             args.doc_id,
-            &Step {
-                edits: vec![AppliedEdit {
+            EditBatch {
+                edits: &[AppliedEdit {
                     start: 0,
                     end: durable.len(),
                     deleted: durable,
                     insert: args.content.clone(),
                 }],
+                cursors_before: &[],
+                cursors_after: &[],
                 kind: EditKind::Other,
-                ..Step::default()
             },
         )
     }))?;

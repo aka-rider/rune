@@ -1,7 +1,7 @@
 use super::*;
 use crate::commands::test_support::selecting;
 use rune_core::coords::{BufferOffset, VisualCol};
-use rune_core::cursor::{CursorSet, CursorSpec};
+use rune_core::cursor::CursorSpec;
 use rune_vfs::Mem;
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ fn app_with(content: &str, cursor_offset: usize) -> App {
     let id = app.active;
     app.doc_mut(id)
         .unwrap()
-        .move_cursors_closing_undo_group(CursorSet::new(cursor_offset.min(content.len())));
+        .set_cursors(CursorSet::new(cursor_offset.min(content.len())));
     app.doc_mut(id).unwrap().viewport.set_size(80, 23);
     app
 }
@@ -78,9 +78,7 @@ fn delete_right_with_adjacent_cursors_journals_one_edit_and_redoes_cleanly() {
         2,
         "fixture must really hold two adjacent cursors"
     );
-    app.doc_mut(id)
-        .unwrap()
-        .move_cursors_closing_undo_group(two);
+    app.doc_mut(id).unwrap().set_cursors(two);
 
     delete_right(&mut app, id);
     assert_eq!(app.doc(id).unwrap().buffer().content(), "cd");

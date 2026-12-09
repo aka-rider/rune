@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::Step;
+use rune_core::undo::EditKind;
 
 use crate::ids::{DocId, Seq};
 use crate::token_state::TokenOrigin;
@@ -102,15 +102,15 @@ fn append_edit_op_runs_through_the_writer_and_echoes_seq() {
                 session_id,
                 now: SystemTime::now(),
                 doc_id,
-                step: Step {
-                    edits: vec![AppliedEdit {
-                        start: 0,
-                        end: 0,
-                        deleted: String::new(),
-                        insert: "hi".to_string(),
-                    }],
-                    ..Step::default()
-                },
+                edits: vec![AppliedEdit {
+                    start: 0,
+                    end: 0,
+                    deleted: String::new(),
+                    insert: "hi".to_string(),
+                }],
+                cursors_before: vec![],
+                cursors_after: vec![],
+                kind: EditKind::Other,
                 token: crate::ids::BindingToken::next(),
                 token_origin: TokenOrigin::at(Seq(0)),
             },

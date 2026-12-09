@@ -17,9 +17,10 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::Step;
+use rune_core::undo::EditKind;
 use rune_db::{
-    BindingToken, DbEvent, DbFailure, FailureKind, OnEvent, OpOutcome, Seq, Store, TokenOrigin,
+    BindingToken, DbEvent, DbFailure, EditBatch, FailureKind, OnEvent, OpOutcome, Seq, Store,
+    TokenOrigin,
 };
 use rune_vfs::Disk;
 
@@ -98,9 +99,11 @@ fn undo_then_append_with_in_flight_style_interleaving_matches_the_buffer() {
             doc_id,
             token,
             &TokenOrigin::at(Seq(0)),
-            Step {
-                edits: vec![edit],
-                ..Step::default()
+            EditBatch {
+                edits: &[edit],
+                cursors_before: &[],
+                cursors_after: &[],
+                kind: EditKind::Other,
             },
         )
         .expect("enqueue append alpha");
@@ -115,9 +118,11 @@ fn undo_then_append_with_in_flight_style_interleaving_matches_the_buffer() {
             doc_id,
             token,
             &TokenOrigin::at(Seq(0)),
-            Step {
-                edits: vec![edit],
-                ..Step::default()
+            EditBatch {
+                edits: &[edit],
+                cursors_before: &[],
+                cursors_after: &[],
+                kind: EditKind::Other,
             },
         )
         .expect("enqueue append beta");
@@ -127,9 +132,11 @@ fn undo_then_append_with_in_flight_style_interleaving_matches_the_buffer() {
             doc_id,
             token,
             &TokenOrigin::at(Seq(0)),
-            Step {
-                edits: vec![edit],
-                ..Step::default()
+            EditBatch {
+                edits: &[edit],
+                cursors_before: &[],
+                cursors_after: &[],
+                kind: EditKind::Other,
             },
         )
         .expect("enqueue append gamma");
@@ -153,9 +160,11 @@ fn undo_then_append_with_in_flight_style_interleaving_matches_the_buffer() {
             doc_id,
             token,
             &TokenOrigin::at(Seq(0)),
-            Step {
-                edits: vec![edit],
-                ..Step::default()
+            EditBatch {
+                edits: &[edit],
+                cursors_before: &[],
+                cursors_after: &[],
+                kind: EditKind::Other,
             },
         )
         .expect("enqueue append delta");
@@ -224,9 +233,11 @@ fn edit_after_undo_then_redo_keeps_the_document_recoverable() {
                 doc_id,
                 token,
                 &TokenOrigin::at(Seq(0)),
-                Step {
-                    edits: vec![edit],
-                    ..Step::default()
+                EditBatch {
+                    edits: &[edit],
+                    cursors_before: &[],
+                    cursors_after: &[],
+                    kind: EditKind::Other,
                 },
             )
             .expect("enqueue append")
@@ -317,9 +328,11 @@ fn after_a_failed_pointer_write_no_later_write_lands_until_a_resync_restores_the
                 doc_id,
                 token,
                 &TokenOrigin::at(Seq(0)),
-                Step {
-                    edits: vec![edit],
-                    ..Step::default()
+                EditBatch {
+                    edits: &[edit],
+                    cursors_before: &[],
+                    cursors_after: &[],
+                    kind: EditKind::Other,
                 },
             )
             .expect("enqueue append")

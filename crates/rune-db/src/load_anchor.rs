@@ -28,13 +28,14 @@ use rusqlite::{Connection, Transaction};
 use rune_core::buffer::AppliedEdit;
 use rune_core::codec;
 use rune_core::cursor::Cursor;
-use rune_core::undo::Step;
+use rune_core::undo::EditKind;
 
 use crate::Error;
 use crate::adopt;
 use crate::confirmation::Confirmation;
 use crate::ids::{DocId, Seq, SessionId};
 use crate::inherit::Inherited;
+use crate::journal_append::EditBatch;
 use crate::obs_origin::ObsOrigin;
 use crate::observation::{self, StatFacts};
 use crate::retry;
@@ -105,20 +106,22 @@ fn bridge_edit_tx(
     to: &str,
     cursors_after: &[Cursor],
 ) -> Result<Seq, Error> {
+    let edit = vec![AppliedEdit {
+        start: 0,
+        end: from.len(),
+        deleted: from.to_string(),
+        insert: to.to_string(),
+    }];
     crate::journal::append_edit(
         tx,
         ctx.session_id,
         ctx.now,
         ctx.doc_id,
-        &Step {
-            edits: vec![AppliedEdit {
-                start: 0,
-                end: from.len(),
-                deleted: from.to_string(),
-                insert: to.to_string(),
-            }],
-            cursors_after: cursors_after.to_vec(),
-            ..Step::default()
+        EditBatch {
+            edits: &edit,
+            cursors_before: &[],
+            cursors_after,
+            kind: EditKind::Other,
         },
     )
 }

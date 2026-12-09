@@ -59,8 +59,7 @@ fn app_with(mem: &Arc<Mem>, path: &str, content: &str) -> App {
 }
 
 fn place_cursor(app: &mut App, offset: usize) {
-    app.active_doc_mut()
-        .move_cursors_closing_undo_group(CursorSet::new(offset));
+    app.active_doc_mut().set_cursors(CursorSet::new(offset));
 }
 
 fn sup_enter() -> KeyInput {

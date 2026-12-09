@@ -44,16 +44,14 @@ fn app_with(content: &str) -> (App, Arc<Mem>, DocumentId) {
 }
 
 fn caret_at(app: &mut App, id: DocumentId, offset: usize) {
-    app.doc_mut(id)
-        .unwrap()
-        .move_cursors_closing_undo_group(CursorSet::new(offset));
+    app.doc_mut(id).unwrap().set_cursors(CursorSet::new(offset));
 }
 
 fn select(app: &mut App, id: DocumentId, anchor: usize, position: usize) {
     let primary = app.doc(id).unwrap().cursors().primary();
     app.doc_mut(id)
         .unwrap()
-        .move_cursors_closing_undo_group(CursorSet::new_from(&[Cursor {
+        .set_cursors(CursorSet::new_from(&[Cursor {
             anchor: BufferOffset(anchor),
             position: BufferOffset(position),
             ..primary

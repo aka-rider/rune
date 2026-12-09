@@ -1,8 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use super::*;
+use crate::journal_append::EditBatch;
 use crate::test_support::{always_alive, always_dead, open, text_insert};
-use rune_core::undo::Step;
+use rune_core::undo::EditKind;
 use std::time::SystemTime;
 
 #[test]
@@ -24,9 +25,11 @@ fn find_named_scratch_surfaces_a_dead_sessions_named_draft() {
             dead_session,
             SystemTime::now(),
             doc_id,
-            &Step {
-                edits: text_insert("typed before the crash"),
-                ..Step::default()
+            EditBatch {
+                edits: &text_insert("typed before the crash"),
+                cursors_before: &[],
+                cursors_after: &[],
+                kind: EditKind::Other,
             },
         )
         .expect("append edit");
@@ -69,9 +72,11 @@ fn find_named_scratch_ignores_a_different_intended_path() {
             dead_session,
             SystemTime::now(),
             doc_id,
-            &Step {
-                edits: text_insert("typed before the crash"),
-                ..Step::default()
+            EditBatch {
+                edits: &text_insert("typed before the crash"),
+                cursors_before: &[],
+                cursors_after: &[],
+                kind: EditKind::Other,
             },
         )
         .expect("append edit");
@@ -101,9 +106,11 @@ fn find_named_scratch_lists_a_live_sessions_row_but_reconstruct_refuses_to_steal
             live_session,
             SystemTime::now(),
             doc_id,
-            &Step {
-                edits: text_insert("still being typed"),
-                ..Step::default()
+            EditBatch {
+                edits: &text_insert("still being typed"),
+                cursors_before: &[],
+                cursors_after: &[],
+                kind: EditKind::Other,
             },
         )
         .expect("append edit");

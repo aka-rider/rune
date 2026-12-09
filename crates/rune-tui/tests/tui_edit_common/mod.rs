@@ -19,7 +19,7 @@ pub fn app_for(content: &str, cursor_offset: usize) -> App {
     let mut app = App::new(Buffer::new(content), None, Arc::new(Mem::new()), None);
     app.active_doc_mut().focused = true;
     app.active_doc_mut()
-        .move_cursors_closing_undo_group(CursorSet::new(cursor_offset.min(content.len())));
+        .set_cursors(CursorSet::new(cursor_offset.min(content.len())));
     app.active_doc_mut().viewport.set_size(WIDTH, HEIGHT - 1);
     app.sync_view();
     app
@@ -85,7 +85,7 @@ pub fn app_at_path(content: &str, path: &str, cursor_offset: usize) -> App {
     let mut app = App::new(Buffer::new(content), Some(launch), vfs, None);
     app.active_doc_mut().focused = true;
     app.active_doc_mut()
-        .move_cursors_closing_undo_group(CursorSet::new(cursor_offset.min(content.len())));
+        .set_cursors(CursorSet::new(cursor_offset.min(content.len())));
     app.active_doc_mut().viewport.set_size(WIDTH, HEIGHT - 1);
     app.sync_view();
     app
@@ -108,7 +108,7 @@ pub fn with_carets(marked: &str) -> App {
     let (text, carets) = split_carets(marked);
     let mut app = app_for(&text, 0);
     app.active_doc_mut()
-        .move_cursors_closing_undo_group(CursorSet::new_from_positions(&carets));
+        .set_cursors(CursorSet::new_from_positions(&carets));
     app.sync_view();
     app
 }
@@ -117,7 +117,7 @@ pub fn with_carets_at(path: &str, marked: &str) -> App {
     let (text, carets) = split_carets(marked);
     let mut app = app_at_path(&text, path, 0);
     app.active_doc_mut()
-        .move_cursors_closing_undo_group(CursorSet::new_from_positions(&carets));
+        .set_cursors(CursorSet::new_from_positions(&carets));
     app.sync_view();
     app
 }

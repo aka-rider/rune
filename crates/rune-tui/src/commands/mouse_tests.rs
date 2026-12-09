@@ -181,7 +181,7 @@ fn click_on_a_synthetic_table_border_row_does_not_move_the_cursor() {
     let id = app.active;
     app.doc_mut(id)
         .unwrap()
-        .move_cursors_closing_undo_group(CursorSet::new(cursor_offset));
+        .set_cursors(CursorSet::new(cursor_offset));
     app.sync_view();
     let cursor_before = app.active_doc().cursors().primary().position;
 

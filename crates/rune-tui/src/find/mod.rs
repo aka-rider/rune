@@ -263,7 +263,7 @@ pub(crate) fn restore_origin(app: &mut App, origin: &Origin) {
     if doc.buffer().version() != origin.buffer_version {
         return;
     }
-    doc.move_cursors_closing_undo_group(origin.cursors.clone());
+    doc.set_cursors(origin.cursors.clone());
     doc.viewport.scroll_row = origin.scroll_row;
     doc.viewport.mode = ScrollMode::EnsureVisible;
 }

@@ -102,7 +102,7 @@ fn revealing_the_table_makes_its_matches_navigable_without_a_buffer_edit() {
 
     let table_offset = "text\n\n| a".len();
     app.active_doc_mut()
-        .move_cursors_closing_undo_group(CursorSet::new(table_offset));
+        .set_cursors(CursorSet::new(table_offset));
     app.sync_view();
     assert_eq!(
         app.active_doc().buffer().version(),

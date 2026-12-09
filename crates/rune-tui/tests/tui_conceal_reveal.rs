@@ -39,7 +39,7 @@ fn session_with_selection(content: &str, anchor: usize, position: usize) -> Sess
     session
         .app_mut()
         .active_doc_mut()
-        .move_cursors_closing_undo_group(CursorSet::new_from_specs(&[spec]));
+        .set_cursors(CursorSet::new_from_specs(&[spec]));
     session.app_mut().sync_view();
     session
 }

@@ -19,8 +19,10 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::Step;
-use rune_db::{BindingToken, DbEvent, DocId, OnEvent, OpOutcome, Seq, Store, TokenOrigin};
+use rune_core::undo::EditKind;
+use rune_db::{
+    BindingToken, DbEvent, DocId, EditBatch, OnEvent, OpOutcome, Seq, Store, TokenOrigin,
+};
 use rune_vfs::Disk;
 
 fn temp_dir(label: &str) -> PathBuf {
@@ -98,9 +100,11 @@ fn type_at_end(
             doc_id,
             token,
             &TokenOrigin::at(Seq(0)),
-            Step {
-                edits: vec![edit],
-                ..Step::default()
+            EditBatch {
+                edits: &[edit],
+                cursors_before: &[],
+                cursors_after: &[],
+                kind: EditKind::Other,
             },
         )
         .expect("enqueue append");

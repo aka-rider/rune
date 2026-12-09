@@ -85,7 +85,7 @@ mod tests {
         let id = app.active;
         app.doc_mut(id)
             .unwrap()
-            .move_cursors_closing_undo_group(CursorSet::new(cursor_offset.min(content.len())));
+            .set_cursors(CursorSet::new(cursor_offset.min(content.len())));
         app.doc_mut(id).unwrap().viewport.set_size(80, 23);
         app
     }
@@ -120,9 +120,7 @@ mod tests {
             anchor: BufferOffset(5),
             desired_col: VisualCol(0),
         });
-        app.doc_mut(id)
-            .unwrap()
-            .move_cursors_closing_undo_group(two);
+        app.doc_mut(id).unwrap().set_cursors(two);
 
         uppercase(&mut app, id);
 
@@ -138,14 +136,12 @@ mod tests {
             anchor: BufferOffset(3),
             desired_col: VisualCol(0),
         });
-        app.doc_mut(id)
-            .unwrap()
-            .move_cursors_closing_undo_group(two);
+        app.doc_mut(id).unwrap().set_cursors(two);
 
         uppercase(&mut app, id);
 
         assert_eq!(app.doc(id).unwrap().buffer().content(), "HELLO world");
-        let steps: Vec<_> = app.doc(id).unwrap().journal.steps().collect();
+        let steps = app.doc(id).unwrap().journal.steps();
         assert_eq!(
             steps.len(),
             1,

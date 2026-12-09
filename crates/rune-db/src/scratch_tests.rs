@@ -1,8 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use super::*;
+use crate::journal_append::EditBatch;
 use crate::test_support::{always_alive, always_dead, open, text_insert};
-use rune_core::undo::Step;
+use rune_core::undo::EditKind;
 use std::time::SystemTime;
 
 #[test]
@@ -20,9 +21,11 @@ fn scratch_with_history_from_a_dead_session_is_recoverable_and_reconstructs() {
             dead_session,
             SystemTime::now(),
             doc_id,
-            &Step {
-                edits: text_insert("unsaved draft"),
-                ..Step::default()
+            EditBatch {
+                edits: &text_insert("unsaved draft"),
+                cursors_before: &[],
+                cursors_after: &[],
+                kind: EditKind::Other,
             },
         )
         .expect("append edit");
@@ -62,9 +65,11 @@ fn reconstruct_scratch_finds_nothing_for_a_still_alive_session() {
             session_id,
             SystemTime::now(),
             doc_id,
-            &Step {
-                edits: text_insert("still being edited"),
-                ..Step::default()
+            EditBatch {
+                edits: &text_insert("still being edited"),
+                cursors_before: &[],
+                cursors_after: &[],
+                kind: EditKind::Other,
             },
         )
         .expect("append edit");
@@ -113,9 +118,11 @@ fn reconstruct_scratch_refuses_an_empty_draft_when_the_candidates_footprint_has_
             dead_session,
             SystemTime::now(),
             doc_id,
-            &Step {
-                edits: text_insert("unsaved draft"),
-                ..Step::default()
+            EditBatch {
+                edits: &text_insert("unsaved draft"),
+                cursors_before: &[],
+                cursors_after: &[],
+                kind: EditKind::Other,
             },
         )
         .expect("append edit");

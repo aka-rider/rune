@@ -5,11 +5,11 @@
 
 use std::path::Path;
 
-use rune_core::undo::Step;
 use rune_vfs::Stat;
 
 use crate::Error;
 use crate::ids::{BindingToken, BlobHash, DocId, ObsId};
+use crate::journal_append::EditBatch;
 use crate::materialize::MaterializeTarget;
 use crate::store::Store;
 use crate::token_state::TokenOrigin;
@@ -32,14 +32,17 @@ impl Store {
         doc_id: DocId,
         token: BindingToken,
         token_origin: &TokenOrigin,
-        step: Step,
+        batch: EditBatch<'_>,
     ) -> Result<u64, Error> {
         let now = self.now();
         self.enqueue(OpKind::AppendEdit {
             session_id: self.session_id,
             now,
             doc_id,
-            step,
+            edits: batch.edits.to_vec(),
+            cursors_before: batch.cursors_before.to_vec(),
+            cursors_after: batch.cursors_after.to_vec(),
+            kind: batch.kind,
             token,
             token_origin: token_origin.clone(),
         })

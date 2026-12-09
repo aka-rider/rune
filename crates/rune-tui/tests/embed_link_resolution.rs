@@ -78,7 +78,7 @@ fn app_with_content(content: &str, seed_paths: &[&str]) -> (App, DocumentId) {
     let end = content.len();
     app.doc_mut(id)
         .expect("doc")
-        .move_cursors_closing_undo_group(CursorSet::new(end));
+        .set_cursors(CursorSet::new(end));
     app.sync_view();
     (app, id)
 }

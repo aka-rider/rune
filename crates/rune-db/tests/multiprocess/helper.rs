@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::Step;
-use rune_db::{DbEvent, OnEvent, Store};
+use rune_core::undo::EditKind;
+use rune_db::{DbEvent, EditBatch, OnEvent, Store};
 
 use crate::support::{MARKER_SAFETY_DEADLINE, touch, wait_for_path};
 
@@ -77,9 +77,11 @@ pub(crate) fn append_storm() {
                 doc_id,
                 token,
                 &rune_db::TokenOrigin::at(rune_db::Seq(0)),
-                Step {
-                    edits: vec![edit],
-                    ..Step::default()
+                EditBatch {
+                    edits: &[edit],
+                    cursors_before: &[],
+                    cursors_after: &[],
+                    kind: EditKind::Other,
                 },
             )
             .expect("enqueue append");
@@ -126,9 +128,11 @@ pub(crate) fn append_storm_checkpoint() {
                 doc_id,
                 token,
                 &rune_db::TokenOrigin::at(rune_db::Seq(0)),
-                Step {
-                    edits: vec![edit],
-                    ..Step::default()
+                EditBatch {
+                    edits: &[edit],
+                    cursors_before: &[],
+                    cursors_after: &[],
+                    kind: EditKind::Other,
                 },
             )
             .expect("enqueue append");

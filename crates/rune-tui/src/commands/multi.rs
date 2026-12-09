@@ -47,7 +47,7 @@ fn add_cursor(doc: &mut Document, dir: isize) {
         desired_col: desired,
     };
 
-    doc.move_cursors_closing_undo_group(doc.cursors().add(new_cursor));
+    doc.set_cursors(doc.cursors().add(new_cursor));
 }
 
 fn cell_col_at(view: &ViewSnapshots, buf: &Buffer, bp: BufferPoint) -> VisualCol {
@@ -90,7 +90,7 @@ mod tests {
 
     fn doc_with(content: &str, cursor_offset: usize) -> Document {
         let mut doc = Document::new(Buffer::new(content));
-        doc.move_cursors_closing_undo_group(CursorSet::new(cursor_offset.min(content.len())));
+        doc.set_cursors(CursorSet::new(cursor_offset.min(content.len())));
         doc.viewport.set_size(80, 23);
         doc
     }
@@ -148,7 +148,7 @@ mod tests {
     #[test]
     fn add_cursor_below_converts_desired_col_from_cells_not_raw_bytes() {
         let mut doc = doc_with("x\n日本CDEFGH", 0);
-        doc.move_cursors_closing_undo_group(CursorSet::new_from_specs(&[CursorSpec {
+        doc.set_cursors(CursorSet::new_from_specs(&[CursorSpec {
             position: BufferOffset(0),
             anchor: BufferOffset(0),
             desired_col: VisualCol(5),
@@ -167,7 +167,7 @@ mod tests {
     #[test]
     fn add_cursor_below_targets_the_bottommost_of_multiple_cursors() {
         let mut doc = doc_with("aaa\nbbb\nccc\nddd", 0);
-        doc.move_cursors_closing_undo_group(doc.cursors().add(CursorSpec {
+        doc.set_cursors(doc.cursors().add(CursorSpec {
             position: BufferOffset("aaa\n".len()),
             anchor: BufferOffset("aaa\n".len()),
             desired_col: VisualCol(0),

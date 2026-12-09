@@ -198,7 +198,7 @@ fn opening_the_pane_does_not_scroll_the_caret_out_of_view() {
     session
         .app_mut()
         .active_doc_mut()
-        .move_cursors_closing_undo_group(CursorSet::new(end));
+        .set_cursors(CursorSet::new(end));
     session.app_mut().sync_view();
 
     let mut effects = Effects::default();
@@ -445,14 +445,12 @@ fn a_focused_pane_arms_nothing() {
 fn a_pane_with_a_selection_arms_nothing() {
     let mut session = app_for("hello");
     messages::info(session.app_mut(), "saved");
-    messages::doc_mut(session.app_mut()).move_cursors_closing_undo_group(CursorSet::new_from(&[
-        Cursor {
-            position: BufferOffset(0),
-            anchor: BufferOffset(3),
-            desired_col: VisualCol(0),
-            id: CursorId::FIRST,
-        },
-    ]));
+    messages::doc_mut(session.app_mut()).set_cursors(CursorSet::new_from(&[Cursor {
+        position: BufferOffset(0),
+        anchor: BufferOffset(3),
+        desired_col: VisualCol(0),
+        id: CursorId::FIRST,
+    }]));
 
     let mut effects = Effects::default();
     app::update(session.app_mut(), key(KeyCode::Right), &mut effects);

@@ -5,13 +5,8 @@ use rune_tui::keymap::{KeyCode, KeyInput, Mods};
 use rune_tui::pane::Pane;
 use rune_tui::render;
 
-use rune_core::buffer::{Buffer, BufferError};
-use rune_core::undo::Step;
-use rune_tui::keymap::Command;
-
-use crate::invariant::{self, RedoOvershoot, UndoPress, Violation};
+use crate::invariant::{self, Violation};
 use crate::snapshot::Snapshot;
-use crate::step::MsgTag;
 
 use super::session::{Outcome, State};
 use super::step_exec::{key_step, step_and_check};
@@ -173,71 +168,19 @@ fn restore_editor_focus(state: &mut State, prev: &mut Snapshot, outcome: &mut Ou
 pub(super) const UNDO_KEY: KeyInput = KeyInput {
     code: KeyCode::Char('z'),
     mods: Mods {
-        shift: false,
-        alt: false,
-        ctrl: false,
         sup: true,
+        ..Mods::NONE
     },
 };
 
 pub(super) const REDO_KEY: KeyInput = KeyInput {
     code: KeyCode::Char('z'),
     mods: Mods {
-        shift: true,
-        alt: false,
-        ctrl: false,
         sup: true,
+        shift: true,
+        ..Mods::NONE
     },
 };
-
-fn fail(state: &mut State, outcome: &mut Outcome, violation: Violation) {
-    outcome.violation = Some(violation);
-    outcome.final_snapshot = Some(Snapshot::capture(&mut state.app, true));
-}
-
-fn undo_back_check(
-    state: &mut State,
-    prev: &mut Snapshot,
-    outcome: &mut Outcome,
-    first_landing: &Snapshot,
-) -> Option<Violation> {
-    let (msg, tag) = key_step(&state.app, UNDO_KEY);
-    if step_and_check(state, prev, msg, tag, None, outcome) {
-        return None;
-    }
-    invariant::undo_back(first_landing, prev)
-}
-
-fn redo_overshoot_check(
-    state: &mut State,
-    prev: &mut Snapshot,
-    outcome: &mut Outcome,
-    pre_undo: &Snapshot,
-    first_landing: &Snapshot,
-) -> Option<Violation> {
-    let journal = &state.app.active_doc().journal;
-    let redone = journal
-        .steps()
-        .skip(pre_undo.journal_pos)
-        .take(prev.journal_pos.saturating_sub(pre_undo.journal_pos));
-    let replayed = replay(&pre_undo.content, redone);
-    let verdict = invariant::redo_overshoot(&RedoOvershoot {
-        pre_undo_pos: pre_undo.journal_pos,
-        group: journal.group_of(pre_undo.journal_pos),
-        replayed: replayed.as_ref().map(Buffer::content),
-        landed: prev,
-    });
-    verdict.or_else(|| undo_back_check(state, prev, outcome, first_landing))
-}
-
-fn replay<'a>(
-    content: &str,
-    mut steps: impl Iterator<Item = &'a Step>,
-) -> Result<Buffer, BufferError> {
-    steps.try_fold(Buffer::new(content), |buf, step| {
-        rune_core::undo::reapply(&buf, &step.edits)
-    })
-}
 
 pub(super) fn press_until_journal_pos(
     state: &mut State,
@@ -274,89 +217,29 @@ pub(super) fn drive_end_of_session_checks(
         && !restore_editor_focus(state, prev, outcome)
         && state.app.active == state.seed_doc
     {
+        state
+            .manual_clock
+            .advance(rune_tui::undogroup::LADDER_RESET);
+
         let pre_undo = prev.clone();
         let bound = pre_undo.journal_len.saturating_add(8);
 
-        let mut departures: Vec<Snapshot> = Vec::new();
-        let mut first_landing: Option<Snapshot> = None;
-        let mut presses = 0usize;
-        while outcome.violation.is_none()
-            && !state.app.should_quit
-            && prev.journal_pos != 0
-            && presses < bound
-        {
-            if presses > 0 {
-                departures.push(prev.clone());
-            }
-            let (msg, tag) = key_step(&state.app, UNDO_KEY);
-            if step_and_check(state, prev, msg, tag, None, outcome) {
-                break;
-            }
-            if presses == 0 {
-                first_landing = Some(prev.clone());
-            }
-            presses += 1;
-        }
+        press_until_journal_pos(state, prev, outcome, UNDO_KEY, 0, bound);
         if outcome.violation.is_none()
             && let Some(v) = invariant::undo_total(content, prev)
         {
-            fail(state, outcome, v);
+            outcome.violation = Some(v);
+            outcome.final_snapshot = Some(Snapshot::capture(&mut state.app, true));
         }
 
         if outcome.violation.is_none() && !state.app.should_quit {
-            let mut redo_presses = 0usize;
-            while outcome.violation.is_none()
-                && !state.app.should_quit
-                && prev.journal_pos < pre_undo.journal_pos
-                && redo_presses < bound
+            press_until_journal_pos(state, prev, outcome, REDO_KEY, pre_undo.journal_pos, bound);
+            if outcome.violation.is_none()
+                && let Some(v) = invariant::redo_total(&pre_undo, prev)
             {
-                let (msg, tag) = key_step(&state.app, REDO_KEY);
-                if step_and_check(state, prev, msg, tag, None, outcome) {
-                    break;
-                }
-                if let Some(departed) = departures.pop()
-                    && let Some(v) = invariant::undo_round_trip(&departed, prev)
-                {
-                    fail(state, outcome, v);
-                    break;
-                }
-                redo_presses += 1;
-            }
-            if outcome.violation.is_none() {
-                let verdict = match first_landing {
-                    Some(landing) if prev.journal_pos > pre_undo.journal_pos => {
-                        redo_overshoot_check(state, prev, outcome, &pre_undo, &landing)
-                    }
-                    _ => invariant::redo_total(&pre_undo, prev),
-                };
-                if let Some(v) = verdict {
-                    fail(state, outcome, v);
-                }
+                outcome.violation = Some(v);
+                outcome.final_snapshot = Some(Snapshot::capture(&mut state.app, true));
             }
         }
     }
-}
-
-pub(super) fn undo_press_check(
-    app: &App,
-    prev: &Snapshot,
-    next: &Snapshot,
-    msg: &MsgTag,
-) -> Option<Violation> {
-    let MsgTag::Key {
-        command: Some(Command::Undo),
-        ..
-    } = msg
-    else {
-        return None;
-    };
-    if prev.active != next.active {
-        return None;
-    }
-    let history: Vec<&Step> = app.active_doc().journal.steps().collect();
-    invariant::undo_group(&UndoPress {
-        history: &history,
-        pos_before: prev.journal_pos,
-        pos_after: next.journal_pos,
-    })
 }

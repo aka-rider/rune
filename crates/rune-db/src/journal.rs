@@ -19,11 +19,8 @@
 use rusqlite::OptionalExtension;
 use rusqlite::{Transaction, params};
 
-#[cfg(feature = "test-support")]
 use rune_core::buffer::AppliedEdit;
 use rune_core::cursor::Cursor;
-use rune_core::undo;
-#[cfg(feature = "test-support")]
 use rune_core::undo::EditKind;
 
 use crate::Error;
@@ -37,7 +34,7 @@ pub use crate::journal_append::append_edit;
 /// commit to once the buffer reapply succeeds.
 #[cfg(feature = "test-support")]
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct PeekedStep {
+pub struct Step {
     pub edits: Vec<AppliedEdit>,
     pub cursors: Vec<Cursor>,
     pub new_pos: Seq,
@@ -46,14 +43,17 @@ pub struct PeekedStep {
 
 /// One edit row tagged with the journal seq it was recorded at, plus the
 /// caret state the editing session held once the row's edits had landed and
-/// the `EditKind` it was journaled under — a row written before this
-/// column existed reads back `EditKind::Other`, the same "ungrouped"
+/// the [`EditKind`] it was journaled under — a row written before this
+/// column existed reads back [`EditKind::Other`], the same "ungrouped"
 /// behavior recovery already gave every row (`edit_kind_from_text`'s own
 /// doc comment).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct EditRow {
     pub seq: Seq,
-    pub step: undo::Step,
+    pub edits: Vec<AppliedEdit>,
+    pub cursors_before: Vec<Cursor>,
+    pub cursors_after: Vec<Cursor>,
+    pub kind: EditKind,
 }
 
 /// Returns the most recent event at or before `session_id`'s current
@@ -68,7 +68,7 @@ pub fn undo_peek(
     tx: &Transaction<'_>,
     session_id: SessionId,
     doc_id: DocId,
-) -> Result<Option<PeekedStep>, Error> {
+) -> Result<Option<Step>, Error> {
     let position = current_seq(tx, session_id, doc_id)?;
 
     let row: Option<(i64, String, String, Option<String>)> = tx
@@ -85,7 +85,7 @@ pub fn undo_peek(
 
     let edits = edits_from_json(&edits_json)?;
     let cursors = cursors_from_json(&cursors_json)?;
-    Ok(Some(PeekedStep {
+    Ok(Some(Step {
         edits,
         cursors,
         new_pos: Seq(seq - 1),
@@ -102,7 +102,7 @@ pub fn redo_peek(
     tx: &Transaction<'_>,
     session_id: SessionId,
     doc_id: DocId,
-) -> Result<Option<PeekedStep>, Error> {
+) -> Result<Option<Step>, Error> {
     let position = current_seq(tx, session_id, doc_id)?;
 
     let row: Option<(i64, String, String, Option<String>)> = tx
@@ -119,7 +119,7 @@ pub fn redo_peek(
 
     let edits = edits_from_json(&edits_json)?;
     let cursors = cursors_from_json(&cursors_json)?;
-    Ok(Some(PeekedStep {
+    Ok(Some(Step {
         edits,
         cursors,
         new_pos: Seq(seq),
@@ -205,7 +205,7 @@ pub(crate) fn edits_in_range(
     to_seq: Seq,
 ) -> Result<Vec<EditRow>, Error> {
     let mut stmt = conn.prepare(
-        "SELECT seq, edits, cursors_before, cursors_after, kind, seals_before FROM events \
+        "SELECT seq, edits, cursors_before, cursors_after, kind FROM events \
          WHERE doc_id=?1 AND session_id=?2 AND seq > ?3 AND seq <= ?4 ORDER BY seq ASC",
     )?;
     let rows = stmt.query_map(params![doc_id, session_id, from_seq, to_seq], |r| {
@@ -215,21 +215,18 @@ pub(crate) fn edits_in_range(
             r.get::<_, Option<String>>(2)?,
             r.get::<_, Option<String>>(3)?,
             r.get::<_, Option<String>>(4)?,
-            r.get::<_, Option<bool>>(5)?,
         ))
     })?;
 
     rows.map(|row| {
-        let (seq, edits_json, before_json, after_json, kind_text, seals_before) = row?;
+        let (seq, edits_json, before_json, after_json, kind_text) = row?;
+        let edits = edits_from_json(&edits_json)?;
         Ok(EditRow {
             seq,
-            step: undo::Step {
-                edits: edits_from_json(&edits_json)?,
-                cursors_before: optional_cursors(before_json)?,
-                cursors_after: optional_cursors(after_json)?,
-                kind: edit_kind_from_text(kind_text.as_deref()),
-                seals_before: seals_before.unwrap_or(false),
-            },
+            edits,
+            cursors_before: optional_cursors(before_json)?,
+            cursors_after: optional_cursors(after_json)?,
+            kind: edit_kind_from_text(kind_text.as_deref()),
         })
     })
     .collect::<Result<Vec<_>, Error>>()

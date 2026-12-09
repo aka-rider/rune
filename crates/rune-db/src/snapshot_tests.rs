@@ -1,13 +1,13 @@
 use super::*;
 use crate::journal::{append_edit, move_undo_pos, undo_peek};
+use crate::journal_append::EditBatch;
 use crate::test_support::{insert_test_document, open};
 use rune_core::buffer::AppliedEdit;
 use rune_core::coords::{BufferOffset, VisualCol};
 use rune_core::cursor::CursorId;
 use rune_core::undo::EditKind;
-use rune_core::undo::Step;
 
-pub(super) fn cursor_at(offset: usize) -> Cursor {
+fn cursor_at(offset: usize) -> Cursor {
     Cursor {
         position: BufferOffset(offset),
         anchor: BufferOffset(offset),
@@ -16,11 +16,11 @@ pub(super) fn cursor_at(offset: usize) -> Cursor {
     }
 }
 
-pub(super) fn insert_test_session(conn: &Connection) -> SessionId {
+fn insert_test_session(conn: &Connection) -> SessionId {
     crate::session::establish_session(conn, SystemTime::now()).expect("establish session")
 }
 
-pub(super) fn text_insert(s: &str) -> Vec<AppliedEdit> {
+fn text_insert(s: &str) -> Vec<AppliedEdit> {
     vec![AppliedEdit {
         start: 0,
         end: 0,
@@ -61,9 +61,11 @@ fn recover_surfaces_a_journal_row_with_colliding_applied_starts_as_replay_failed
         session_id,
         SystemTime::now(),
         doc_id,
-        &Step {
-            edits: colliding,
-            ..Step::default()
+        EditBatch {
+            edits: &colliding,
+            cursors_before: &[],
+            cursors_after: &[],
+            kind: EditKind::Other,
         },
     )
     .expect("append_edit");
@@ -87,9 +89,11 @@ fn recover_with_no_snapshot_replays_from_empty() {
         session_id,
         SystemTime::now(),
         doc_id,
-        &Step {
-            edits: text_insert("hello"),
-            ..Step::default()
+        EditBatch {
+            edits: &text_insert("hello"),
+            cursors_before: &[],
+            cursors_after: &[],
+            kind: EditKind::Other,
         },
     )
     .expect("append_edit");
@@ -111,9 +115,11 @@ fn recover_uses_newest_anchor_at_or_before_target_and_replays_the_rest() {
         session_id,
         SystemTime::now(),
         doc_id,
-        &Step {
-            edits: text_insert("file-edit-1"),
-            ..Step::default()
+        EditBatch {
+            edits: &text_insert("file-edit-1"),
+            cursors_before: &[],
+            cursors_after: &[],
+            kind: EditKind::Other,
         },
     )
     .expect("append_edit 1");
@@ -133,9 +139,11 @@ fn recover_uses_newest_anchor_at_or_before_target_and_replays_the_rest() {
         session_id,
         SystemTime::now(),
         doc_id,
-        &Step {
-            edits: text_insert("-more"),
-            ..Step::default()
+        EditBatch {
+            edits: &text_insert("-more"),
+            cursors_before: &[],
+            cursors_after: &[],
+            kind: EditKind::Other,
         },
     )
     .expect("append_edit 2");
@@ -157,9 +165,11 @@ fn recover_respects_current_seq_after_undo() {
         session_id,
         SystemTime::now(),
         doc_id,
-        &Step {
-            edits: text_insert("a"),
-            ..Step::default()
+        EditBatch {
+            edits: &text_insert("a"),
+            cursors_before: &[],
+            cursors_after: &[],
+            kind: EditKind::Other,
         },
     )
     .expect("append a");
@@ -168,9 +178,11 @@ fn recover_respects_current_seq_after_undo() {
         session_id,
         SystemTime::now(),
         doc_id,
-        &Step {
-            edits: text_insert("b"),
-            ..Step::default()
+        EditBatch {
+            edits: &text_insert("b"),
+            cursors_before: &[],
+            cursors_after: &[],
+            kind: EditKind::Other,
         },
     )
     .expect("append b");
@@ -185,6 +197,182 @@ fn recover_respects_current_seq_after_undo() {
         got.content, "a",
         "recovery must stop at the undone position"
     );
+    tx.commit().expect("commit");
+}
+
+#[test]
+fn recover_restores_the_caret_the_last_replayed_row_journaled() {
+    let mut conn = open();
+    let session_id = insert_test_session(&conn);
+    let tx = conn.transaction().expect("tx");
+    let doc_id = insert_test_document(&tx);
+
+    append_edit(
+        &tx,
+        session_id,
+        SystemTime::now(),
+        doc_id,
+        EditBatch {
+            edits: &text_insert("hello"),
+            cursors_before: &[cursor_at(0)],
+            cursors_after: &[cursor_at(5)],
+            kind: EditKind::Other,
+        },
+    )
+    .expect("append hello");
+    append_edit(
+        &tx,
+        session_id,
+        SystemTime::now(),
+        doc_id,
+        EditBatch {
+            edits: &text_insert("X"),
+            cursors_before: &[cursor_at(5)],
+            cursors_after: &[cursor_at(1)],
+            kind: EditKind::Other,
+        },
+    )
+    .expect("append X");
+
+    let got = recover_document(&tx, session_id, doc_id).expect("recover");
+    assert_eq!(got.content, "Xhello");
+    assert_eq!(got.cursors, vec![cursor_at(1)]);
+    tx.commit().expect("commit");
+}
+
+#[test]
+fn recover_stops_at_the_undone_positions_own_caret() {
+    let mut conn = open();
+    let session_id = insert_test_session(&conn);
+    let tx = conn.transaction().expect("tx");
+    let doc_id = insert_test_document(&tx);
+
+    append_edit(
+        &tx,
+        session_id,
+        SystemTime::now(),
+        doc_id,
+        EditBatch {
+            edits: &text_insert("a"),
+            cursors_before: &[cursor_at(0)],
+            cursors_after: &[cursor_at(1)],
+            kind: EditKind::Other,
+        },
+    )
+    .expect("append a");
+    append_edit(
+        &tx,
+        session_id,
+        SystemTime::now(),
+        doc_id,
+        EditBatch {
+            edits: &text_insert("b"),
+            cursors_before: &[cursor_at(1)],
+            cursors_after: &[cursor_at(2)],
+            kind: EditKind::Other,
+        },
+    )
+    .expect("append b");
+
+    let step = undo_peek(&tx, session_id, doc_id)
+        .expect("undo_peek")
+        .expect("something to undo");
+    move_undo_pos(&tx, session_id, doc_id, step.new_pos).expect("move_undo_pos");
+
+    let got = recover_document(&tx, session_id, doc_id).expect("recover");
+    assert_eq!(got.content, "a");
+    assert_eq!(got.cursors, vec![cursor_at(1)]);
+    tx.commit().expect("commit");
+}
+
+/// A snapshot anchored at the journal head leaves nothing to replay, so
+/// there is no journaled caret to report — the caller keeps its own.
+#[test]
+fn an_empty_replay_range_reports_no_journaled_caret() {
+    let mut conn = open();
+    let session_id = insert_test_session(&conn);
+    let tx = conn.transaction().expect("tx");
+    let doc_id = insert_test_document(&tx);
+
+    append_edit(
+        &tx,
+        session_id,
+        SystemTime::now(),
+        doc_id,
+        EditBatch {
+            edits: &text_insert("anchored"),
+            cursors_before: &[cursor_at(0)],
+            cursors_after: &[cursor_at(8)],
+            kind: EditKind::Other,
+        },
+    )
+    .expect("append_edit");
+    let seq = crate::journal::current_seq(&tx, session_id, doc_id).expect("seq");
+    create_snapshot(&tx, session_id, SystemTime::now(), doc_id, "anchored", seq).expect("snapshot");
+
+    let got = recover_document(&tx, session_id, doc_id).expect("recover");
+    assert_eq!(got.content, "anchored");
+    assert!(got.cursors.is_empty());
+    tx.commit().expect("commit");
+}
+
+#[test]
+fn an_empty_cursors_payload_reports_no_journaled_caret() {
+    let mut conn = open();
+    let session_id = insert_test_session(&conn);
+    let tx = conn.transaction().expect("tx");
+    let doc_id = insert_test_document(&tx);
+
+    append_edit(
+        &tx,
+        session_id,
+        SystemTime::now(),
+        doc_id,
+        EditBatch {
+            edits: &text_insert("no caret"),
+            cursors_before: &[],
+            cursors_after: &[],
+            kind: EditKind::Other,
+        },
+    )
+    .expect("append_edit");
+
+    let got = recover_document(&tx, session_id, doc_id).expect("recover");
+    assert_eq!(got.content, "no caret");
+    assert!(got.cursors.is_empty());
+    tx.commit().expect("commit");
+}
+
+/// A row written before caret recovery existed can hold SQL NULL there.
+#[test]
+fn a_null_cursors_column_reports_no_journaled_caret() {
+    let mut conn = open();
+    let session_id = insert_test_session(&conn);
+    let tx = conn.transaction().expect("tx");
+    let doc_id = insert_test_document(&tx);
+
+    append_edit(
+        &tx,
+        session_id,
+        SystemTime::now(),
+        doc_id,
+        EditBatch {
+            edits: &text_insert("legacy row"),
+            cursors_before: &[cursor_at(0)],
+            cursors_after: &[cursor_at(10)],
+            kind: EditKind::Other,
+        },
+    )
+    .expect("append_edit");
+    tx.execute(
+        "UPDATE events SET cursors_after = NULL WHERE doc_id=?1 AND session_id=?2",
+        params![doc_id, session_id],
+    )
+    .expect("null the column");
+
+    let got = recover_document(&tx, session_id, doc_id).expect("recover");
+    assert_eq!(got.content, "legacy row");
+    assert!(got.cursors.is_empty());
     tx.commit().expect("commit");
 }
 
@@ -218,7 +406,7 @@ fn an_old_shape_row_with_no_kind_recovers_exactly_as_before() {
     let rows =
         crate::journal::edits_in_range(&tx, session_id, doc_id, Seq(0), target).expect("rows");
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].step.kind, EditKind::Other);
+    assert_eq!(rows[0].kind, EditKind::Other);
     tx.commit().expect("commit");
 }
 
@@ -248,10 +436,11 @@ fn recovery_reconstructs_the_same_edit_kind_sequence_the_live_session_pushed() {
             session_id,
             SystemTime::now(),
             doc_id,
-            &Step {
-                edits: text_insert(&format!("s{i}")),
+            EditBatch {
+                edits: &text_insert(&format!("s{i}")),
+                cursors_before: &[],
+                cursors_after: &[],
                 kind: *kind,
-                ..Step::default()
             },
         )
         .expect("append");
@@ -260,7 +449,7 @@ fn recovery_reconstructs_the_same_edit_kind_sequence_the_live_session_pushed() {
     let target = crate::journal::current_seq(&tx, session_id, doc_id).expect("current_seq");
     let rows =
         crate::journal::edits_in_range(&tx, session_id, doc_id, Seq(0), target).expect("rows");
-    let recovered_kinds: Vec<EditKind> = rows.iter().map(|r| r.step.kind).collect();
+    let recovered_kinds: Vec<EditKind> = rows.iter().map(|r| r.kind).collect();
     assert_eq!(recovered_kinds, pushed);
     tx.commit().expect("commit");
 }
@@ -277,14 +466,16 @@ fn an_undo_position_below_every_snapshot_recovers_the_newest_content_not_an_empt
             session_id,
             SystemTime::now(),
             doc_id,
-            &Step {
-                edits: vec![AppliedEdit {
+            EditBatch {
+                edits: &[AppliedEdit {
                     start: 0,
                     end: 0,
                     deleted: String::new(),
                     insert: text.to_string(),
                 }],
-                ..Step::default()
+                cursors_before: &[],
+                cursors_after: &[],
+                kind: EditKind::Other,
             },
         )
         .expect("append");

@@ -302,7 +302,7 @@ fn steps_returns_exactly_what_was_pushed() {
     };
     journal.push(step_a.clone());
     journal.push(step_b.clone());
-    assert!(journal.steps().eq([&step_a, &step_b]));
+    assert_eq!(journal.steps(), &[step_a, step_b]);
 }
 
 #[test]

@@ -219,8 +219,15 @@ fn applied_edit_end_is_post_edit_start_plus_insert_len() {
     assert_eq!(applied[0].end, 8);
 }
 
+/// A single edit whose `start` exceeds its `end` fails on the descending
+/// `e.start > e.end` half of `validate_edit_batch`'s bounds check while
+/// `e.end > len` is false — this catches both the whole-function
+/// `-> Ok(())` mutant (which lets the batch fall through to
+/// `check_char_boundary`, producing `SplitsRune` instead) and the
+/// `||` -> `&&` mutant on the same condition (which also skips the early
+/// return here since only one half of the pair is true).
 #[test]
-fn an_edit_starting_past_its_end_is_refused_even_when_its_end_is_in_bounds() {
+fn validate_edit_batch_rejects_start_past_end_even_when_end_is_in_bounds() {
     let b = Buffer::new("hello");
     let err = b.replace(10, 3, "");
     assert_eq!(

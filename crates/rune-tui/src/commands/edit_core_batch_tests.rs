@@ -48,7 +48,7 @@ fn two_adjacent_cursors_backspacing_coalesce_into_one_edit_and_survive_redo() {
     let mut app = app_with("ab");
     let id = app.active;
     let doc = app.doc_mut(id).expect("fixture doc must exist");
-    doc.move_cursors_closing_undo_group(CursorSet::new(1).add(CursorSpec {
+    doc.set_cursors(CursorSet::new(1).add(CursorSpec {
         position: BufferOffset(2),
         anchor: BufferOffset(2),
         desired_col: VisualCol(0),
@@ -124,7 +124,7 @@ fn zero_width_edit_batch_on_an_empty_last_line_does_not_journal_or_dirty() {
     let mut app = app_with("a\n");
     let id = app.active;
     let doc = app.doc_mut(id).expect("doc");
-    doc.move_cursors_closing_undo_group(CursorSet::new(2));
+    doc.set_cursors(CursorSet::new(2));
     let version_before = app.doc(id).expect("doc").buffer().version();
     let journal_len_before = app.doc(id).expect("doc").journal.len();
     assert!(!app.doc(id).expect("doc").is_dirty());
@@ -250,7 +250,7 @@ fn touching_per_cursor_edits_collapse_to_one_surviving_cursor() {
     let mut app = app_with("ab");
     let id = app.active;
     let doc = app.doc_mut(id).expect("doc");
-    doc.move_cursors_closing_undo_group(CursorSet::new(1).add(CursorSpec {
+    doc.set_cursors(CursorSet::new(1).add(CursorSpec {
         position: BufferOffset(2),
         anchor: BufferOffset(2),
         desired_col: VisualCol(0),
