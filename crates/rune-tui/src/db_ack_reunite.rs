@@ -10,9 +10,10 @@ use rune_db::LoadResult;
 /// finds the same file by inode and reports `renamed_from = O`. The tab at
 /// O carries the user's undo history, so it follows its file to N and the
 /// just-minted duplicate retires — unless either side holds anything
-/// unsettled, in which case both tabs stay: the tab at O moves to a draft
+/// unsettled, in which case both tabs stay. The fresh tab journals into a
+/// temporary draft row of its own at once; the tab at O moves to a draft
 /// row of its own once no save or merge holds it, and only then does the
-/// fresh tab load and bind the file's row.
+/// fresh tab re-baseline onto the file's row, carrying its text across.
 pub(super) fn reunite_external_rename(
     app: &mut App,
     id: DocumentId,
@@ -79,9 +80,11 @@ pub(super) enum Reunion {
 }
 
 pub(super) fn await_row(app: &mut App, id: DocumentId, holder: DocumentId, row: i64) {
+    detach_file_binding(app, id);
     if let Some(doc) = app.doc_mut(id) {
         doc.awaiting_row = Some(RowWait { holder, row });
     }
+    crate::db_enqueue::create_scratch(app, id);
 }
 
 pub(crate) fn settle_row_waits(app: &mut App) {
@@ -112,7 +115,8 @@ fn settle_row_wait(app: &mut App, id: DocumentId, wait: RowWait) {
     let Some(path) = app.doc(id).and_then(Document::resolved_path).cloned() else {
         return;
     };
-    if !crate::db_enqueue::load_document(app, id, &path, crate::db_enqueue::LoadIntent::Recover) {
+    if !crate::db_enqueue::load_document(app, id, &path, crate::db_enqueue::LoadIntent::Rebaseline)
+    {
         super::detach_unrecoverable(app, id, "its recovery load could not be issued");
     }
 }

@@ -34,6 +34,7 @@ fn materialize_rungs(app: &mut App, id: DocumentId) -> Result<(), SaveStart> {
         return Err(SaveStart::Refused);
     }
     refuse_while_saving(app, id)?;
+    refuse_while_awaiting_row(app, id)?;
     if app.rename.in_flight() {
         messages::warn(app, "can't save while a rename is in flight");
         return Err(SaveStart::Refused);
@@ -43,6 +44,7 @@ fn materialize_rungs(app: &mut App, id: DocumentId) -> Result<(), SaveStart> {
 
 fn bind_new_rungs(app: &mut App, id: DocumentId) -> Result<(), SaveStart> {
     refuse_while_saving(app, id)?;
+    refuse_while_awaiting_row(app, id)?;
     refuse_while_merging(app, id)
 }
 
@@ -59,4 +61,15 @@ fn refuse_while_merging(app: &mut App, id: DocumentId) -> Result<(), SaveStart> 
         return Err(SaveStart::Refused);
     }
     Ok(())
+}
+
+fn refuse_while_awaiting_row(app: &mut App, id: DocumentId) -> Result<(), SaveStart> {
+    if !app.doc(id).is_some_and(|doc| doc.awaiting_row.is_some()) {
+        return Ok(());
+    }
+    messages::warn(
+        app,
+        "can't save yet \u{2014} another tab is still saving or merging this file; your edits are kept in recovery",
+    );
+    Err(SaveStart::Refused)
 }

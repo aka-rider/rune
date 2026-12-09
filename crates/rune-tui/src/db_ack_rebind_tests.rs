@@ -107,14 +107,22 @@ fn rebaseline_load_advances_expect_obs() {
 }
 
 pub(super) fn app_bound_at_old_md(content: &str) -> (App, DocumentId, Arc<dyn Vfs + Send + Sync>) {
+    app_bound_at_old_md_in(content, |vfs, on_event| {
+        let clock: ClockFn = Arc::new(std::time::SystemTime::now);
+        Store::open_in_memory(clock, vfs, on_event).expect("open store")
+    })
+}
+
+pub(super) fn app_bound_at_old_md_in(
+    content: &str,
+    open_store: impl FnOnce(Arc<dyn Vfs + Send + Sync>, rune_db::OnEvent) -> Store,
+) -> (App, DocumentId, Arc<dyn Vfs + Send + Sync>) {
     let mem = Mem::new();
     mem.save_atomic(Path::new("/old.md"), content.as_bytes())
         .expect("seed old.md");
     let vfs: Arc<dyn Vfs + Send + Sync> = Arc::new(mem);
-    let clock: ClockFn = Arc::new(std::time::SystemTime::now);
     let bridge = DbBridge::bootstrap();
-    let store =
-        Store::open_in_memory(clock, Arc::clone(&vfs), bridge.on_event()).expect("open store");
+    let store = open_store(Arc::clone(&vfs), bridge.on_event());
     let old_path = crate::resolved::ResolvedPath::resolve(vfs.as_ref(), Path::new("/old.md"))
         .expect("the launch path resolves");
     let mut app = App::new(

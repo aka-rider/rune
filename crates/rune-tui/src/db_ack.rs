@@ -78,6 +78,11 @@ fn rebaseline_load(
         );
         return;
     }
+    let left_draft = app
+        .doc(id)
+        .and_then(crate::document::Document::doc_db)
+        .and_then(DocDb::draft_row)
+        .filter(|draft| draft.db_id() != loaded_row);
     app.rebaseline_file_binding(loaded_row, expect_obs);
     let mode = if writer_kept_numbering {
         BindMode::Preserved
@@ -86,6 +91,10 @@ fn rebaseline_load(
     };
     let pending = install_doc_db(app, id, claim, load_result, mode);
     crate::db_enqueue::replay_pending(app, id, pending);
+    if let Some(draft) = left_draft {
+        crate::db_enqueue::flush_pending_rebase(app, id);
+        crate::db_enqueue::forget_scratch(app, id, draft);
+    }
 }
 
 /// Binds a freshly loaded document row to tab `id`: restores the stored
