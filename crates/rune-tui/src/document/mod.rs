@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod cursor_tests;
 mod graphics;
 mod replica;
 mod save_state;

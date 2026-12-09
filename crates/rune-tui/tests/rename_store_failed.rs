@@ -107,7 +107,8 @@ fn a_collision_on_a_degraded_store_does_not_offer_replace() {
         session.app().rename
     );
     assert!(
-        !rune_tui::footer::footer_text(session.app()).contains(rune_tui::guard::RENAME_REPLACE.help),
+        !rune_tui::footer::footer_text(session.app())
+            .contains(rune_tui::guard::RENAME_REPLACE.help),
         "replace needs a working store to capture the displaced bytes"
     );
 }

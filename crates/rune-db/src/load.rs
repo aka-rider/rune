@@ -348,3 +348,7 @@ mod reopen_tests;
 #[cfg(test)]
 #[path = "load_raw_byte_tests.rs"]
 mod raw_byte_tests;
+
+#[cfg(test)]
+#[path = "load_from_read_tests.rs"]
+mod from_read_tests;
