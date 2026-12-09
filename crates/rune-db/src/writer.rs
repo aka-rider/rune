@@ -436,6 +436,10 @@ fn execute_op(
             exec::touch_doc_search_query(conn, doc_id, &query, now)
         }
         OpKind::SetUiSetting { key, value } => exec::set_ui_setting(conn, &key, &value),
+        OpKind::AppendUiSetting { key, value } => exec::append_ui_setting(conn, &key, &value),
+        OpKind::ConsumeUiSettingPrefix { key, shown } => {
+            exec::consume_ui_setting_prefix(conn, &key, &shown)
+        }
         OpKind::Shutdown {
             session_id,
             liveness_check,

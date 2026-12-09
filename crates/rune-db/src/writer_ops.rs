@@ -334,6 +334,14 @@ pub(crate) enum OpKind {
         key: String,
         value: String,
     },
+    AppendUiSetting {
+        key: String,
+        value: String,
+    },
+    ConsumeUiSettingPrefix {
+        key: String,
+        shown: String,
+    },
     /// The writer thread's own shutdown housekeeping —
     /// `PRAGMA wal_checkpoint(TRUNCATE)` when `session_id` is the last live
     /// session (checked FRESH via `liveness_check` against every OTHER

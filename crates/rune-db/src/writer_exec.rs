@@ -402,6 +402,26 @@ pub(crate) fn set_ui_setting(
     Ok(OpOutcome::None)
 }
 
+pub(crate) fn append_ui_setting(
+    conn: &mut Connection,
+    key: &str,
+    value: &str,
+) -> Result<OpOutcome, Error> {
+    retry::with_retry(conn, |tx| crate::ui_settings::append(tx, key, value))?;
+    Ok(OpOutcome::None)
+}
+
+pub(crate) fn consume_ui_setting_prefix(
+    conn: &mut Connection,
+    key: &str,
+    shown: &str,
+) -> Result<OpOutcome, Error> {
+    retry::with_retry(conn, |tx| {
+        crate::ui_settings::consume_prefix(tx, key, shown)
+    })?;
+    Ok(OpOutcome::None)
+}
+
 pub(crate) fn shutdown(
     conn: &mut Connection,
     session_id: SessionId,
