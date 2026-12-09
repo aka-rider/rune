@@ -71,9 +71,9 @@ struct NavShift {
     inserted: usize,
 }
 
-struct Walked {
+struct Walked<'s, 'j> {
     buffer: Buffer,
-    applied: usize,
+    landed: &'s [(&'j Step, JournalCommit)],
     failure: Option<BufferError>,
 }
 
@@ -95,8 +95,11 @@ fn walk(app: &mut App, id: DocumentId, way: &Way) {
         return;
     }
     let pre_content = doc.buffer().content().to_string();
-    let walked = apply_steps(doc.buffer(), &steps, way);
-    let landed = steps.get(..walked.applied).unwrap_or_default();
+    let Walked {
+        buffer,
+        landed,
+        failure,
+    } = apply_steps(doc.buffer(), &steps, way);
 
     if let Some(&(last, commit)) = landed.last() {
         let edits: Vec<&[AppliedEdit]> = landed.iter().map(|(s, _)| s.edits.as_slice()).collect();
@@ -104,32 +107,37 @@ fn walk(app: &mut App, id: DocumentId, way: &Way) {
         let deltas: Option<Vec<Delta>> =
             merging.then(|| edits.iter().flat_map(|e| (way.deltas)(e)).collect());
         let cursors = CursorSet::new_from((way.landing_cursors)(last));
-        land(app, id, walked.buffer, cursors, commit, &nav_shifts);
+        land(app, id, buffer, cursors, commit, &nav_shifts);
         match deltas {
             Some(deltas) => ranges::rederive_after_jump(app, id, &deltas),
             None => db::probe(app, id),
         }
         db::move_undo_pos(app, id, commit.target(), &pre_content);
     }
-    if let Some(e) = walked.failure {
+    if let Some(e) = failure {
         messages::error(app, format!("{} failed: {e}", way.verb));
     }
 }
 
-fn apply_steps(start: &Buffer, steps: &[(&Step, JournalCommit)], way: &Way) -> Walked {
+fn apply_steps<'s, 'j>(
+    start: &Buffer,
+    steps: &'s [(&'j Step, JournalCommit)],
+    way: &Way,
+) -> Walked<'s, 'j> {
     let mut buffer = start.clone();
-    for (applied, (step, _)) in steps.iter().enumerate() {
+    for (index, (step, _)) in steps.iter().enumerate() {
         if let Err(e) = (way.apply)(&mut buffer, &step.edits) {
+            let (landed, _) = steps.split_at(index);
             return Walked {
                 buffer,
-                applied,
+                landed,
                 failure: Some(e),
             };
         }
     }
     Walked {
         buffer,
-        applied: steps.len(),
+        landed: steps,
         failure: None,
     }
 }

@@ -64,7 +64,10 @@ fn send_append(app: &mut App, id: DocumentId, step: &Step) {
         &token_origin,
         Step {
             edits: resolved_edits,
-            ..step.clone()
+            cursors_before: step.cursors_before.clone(),
+            cursors_after: step.cursors_after.clone(),
+            kind: step.kind,
+            seals_before: step.seals_before,
         },
     );
     match result {
