@@ -81,11 +81,15 @@ impl Launch {
     }
 
     fn shorten_busy_timeout(&mut self) {
+        self.set_busy_timeout(BUSY_TIMEOUT);
+    }
+
+    pub(super) fn set_busy_timeout(&mut self, timeout: std::time::Duration) {
         let app = self.app();
         let db = app.db.as_ref().expect("the store is open");
         let op = db
             .store
-            .set_busy_timeout_for_test(BUSY_TIMEOUT)
+            .set_busy_timeout_for_test(timeout)
             .expect("enqueue the busy timeout");
         db.bridge.wait_for_bootstrap_event(
             |event| matches!(event, rune_db::DbEvent::Ok { id, .. } if *id == op),

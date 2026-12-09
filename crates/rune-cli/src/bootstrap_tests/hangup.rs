@@ -1,4 +1,4 @@
-use super::harness::{Fault, Launch};
+use super::harness::{Fault, Launch, WriteLock};
 use super::*;
 
 const NOTES: &str = "/vault/notes.md";
@@ -158,4 +158,41 @@ fn typing_into_a_draft_that_is_still_binding_survives_a_hangup() {
     let mut texts = run.texts();
     texts.sort();
     assert_eq!(texts, ["first", "second"]);
+}
+
+#[test]
+fn a_store_failure_that_lands_after_the_exit_report_is_written_is_shown_once_by_the_next_launch() {
+    let home = ScratchHome::new("hangup-late-store-failure");
+    let disk = Arc::new(Mem::new());
+    disk.save_atomic(Path::new(NOTES), b"hello")
+        .expect("seed the file");
+    let mut run = Launch::named(&home.0, Arc::clone(&disk) as _, NOTES);
+    let fault = Fault::inject(&run.db_path(), "documents", "UPDATE");
+    run.set_busy_timeout(std::time::Duration::from_secs(60));
+    let lock = WriteLock::hold(&run.db_path());
+    run.toggle_wrap_unsettled();
+    let mut lock = Some(lock);
+
+    let errors = run.hangup_showing_frames(&mut || drop(lock.take()));
+    drop(fault);
+
+    assert!(
+        errors.iter().any(|error| error.contains("injected")),
+        "test setup: the write failed after the store closed its report: {errors:?}"
+    );
+    run.relaunch_after_hangup();
+    let shown = run.error_messages();
+    assert!(
+        shown.iter().any(|line| line.starts_with("last exit: recovery store:")
+            && line.contains("injected")),
+        "the next launch shows what failed after the store closed: {shown:?}"
+    );
+
+    run.relaunch();
+
+    let again = run.error_messages();
+    assert!(
+        !again.iter().any(|line| line.starts_with("last exit:")),
+        "a shown report is deleted: {again:?}"
+    );
 }

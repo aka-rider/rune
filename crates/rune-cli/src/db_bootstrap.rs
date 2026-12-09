@@ -17,16 +17,19 @@ pub(crate) struct DbBootstrap {
     pub(crate) notices: Vec<String>,
 }
 
-fn db_path_for(home: Option<&Path>) -> Option<PathBuf> {
+pub(crate) fn state_dir_for(home: Option<&Path>) -> Option<PathBuf> {
     match home {
         Some(home) if !home.as_os_str().is_empty() => Some(
             home.join("Library")
                 .join("Application Support")
-                .join("rune")
-                .join(rune_db::db_file_name(rune_db::SCHEMA_VERSION)),
+                .join("rune"),
         ),
         _ => None,
     }
+}
+
+fn db_path_for(home: Option<&Path>) -> Option<PathBuf> {
+    state_dir_for(home).map(|dir| dir.join(rune_db::db_file_name(rune_db::SCHEMA_VERSION)))
 }
 
 struct OpenedStore {

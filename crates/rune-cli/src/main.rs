@@ -28,8 +28,10 @@ use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use rune_tui::app::App;
+use rune_tui::exit_fallback::ExitFallback;
 use rune_vfs::{Disk, Vfs};
 
 use cli::CliAction;
@@ -99,11 +101,11 @@ fn launch(
     // `AppGuard` exists at all. A panic between
     // the store opening and this `catch_unwind` boundary must still drain
     // the writer thread; it used to be skipped.
-    match result {
-        Ok(Ok(())) => ExitCode::SUCCESS,
+    let failed = match result {
+        Ok(Ok(())) => false,
         Ok(Err(e)) => {
-            rune_tui::runtime::stderr_report(&e.to_string());
-            ExitCode::from(exit_code::SOFTWARE)
+            report(&e.to_string());
+            true
         }
         Err(payload) => {
             // The terminal is already restored: `term::Guard::drop` ran
@@ -114,12 +116,26 @@ fn launch(
             // restore-to-main-screen right after effectively erased it from
             // view. Print the payload again now, after restoration, so the
             // user actually sees why the process is exiting.
-            rune_tui::runtime::stderr_report(&format!(
+            report(&format!(
                 "internal error (recovered): {}",
                 panic_message(payload)
             ));
-            ExitCode::from(exit_code::SOFTWARE)
+            true
         }
+    };
+    drop(app);
+    if failed || REPORT_LOST.load(Ordering::SeqCst) {
+        ExitCode::from(exit_code::SOFTWARE)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+static REPORT_LOST: AtomicBool = AtomicBool::new(false);
+
+fn report(text: &str) {
+    if rune_tui::runtime::stderr_report(text).is_err() {
+        REPORT_LOST.store(true, Ordering::SeqCst);
     }
 }
 
@@ -145,8 +161,13 @@ impl DerefMut for AppGuard {
 
 impl Drop for AppGuard {
     fn drop(&mut self) {
-        for error in rune_tui::runtime::shutdown_store(&mut self.0) {
-            rune_tui::runtime::stderr_report(&error);
+        let mut errors = rune_tui::runtime::shutdown_store(&mut self.0);
+        errors.extend(rune_tui::exit_fallback::keep_or_say(
+            self.0.exit_fallback.as_ref(),
+            &errors,
+        ));
+        for error in &errors {
+            report(error);
         }
     }
 }
@@ -171,6 +192,9 @@ fn bootstrap(
     // above it, before `catch_unwind`) still drains the writer thread —
     // see `AppGuard`'s own doc.
     let mut app = AppGuard(app);
+    app.exit_fallback =
+        db_bootstrap::state_dir_for(home).map(|dir| ExitFallback::new(Arc::clone(vfs), dir));
+    rune_tui::exit_fallback::show_pending(&mut app);
 
     let first_doc_id = wire_root_and_extra_files(&mut app, cwd, home, &launch);
     apply_db_bootstrap(&mut app, db_bootstrap, first_doc_id);

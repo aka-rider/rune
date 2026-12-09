@@ -20,12 +20,7 @@ pub fn run(app: &mut App) -> io::Result<()> {
         publish_threads,
     } = match bootstrap::bootstrap(app) {
         Ok(started) => started,
-        Err(e) => {
-            for text in crate::messages::problems(app) {
-                exit_settle::stderr_report(text);
-            }
-            return Err(e);
-        }
+        Err(e) => return Err(with_report_failure(e, report_startup_problems(app))),
     };
 
     if sink.transmits.is_pending() {
@@ -67,11 +62,29 @@ pub fn run(app: &mut App) -> io::Result<()> {
     );
 
     drop(sink);
-    for text in &errors {
-        exit_settle::stderr_report(text);
-    }
+    let reported = errors
+        .iter()
+        .try_for_each(|text| exit_settle::stderr_report(text));
 
-    fatal.and(flushed).and(draw_failed)
+    fatal.and(flushed).and(draw_failed).and(reported)
+}
+
+fn report_startup_problems(app: &App) -> io::Result<()> {
+    crate::messages::problems(app)
+        .into_iter()
+        .try_for_each(exit_settle::stderr_report)
+}
+
+fn with_report_failure(failure: io::Error, reported: io::Result<()>) -> io::Error {
+    match reported {
+        Ok(()) => failure,
+        Err(report_error) => io::Error::new(
+            failure.kind(),
+            format!(
+                "{failure}; the startup problems could not be written to stderr: {report_error}"
+            ),
+        ),
+    }
 }
 
 pub const MAX_TURN_BATCH: usize = 256;

@@ -125,8 +125,15 @@ pub fn settle_exit(
         crate::messages::info(app, "quitting \u{2014} closing the recovery store\u{2026}");
         render(app);
     }
-    errors.extend(crate::exit_report::persist(app, &errors));
-    errors.extend(shutdown_store(app));
+    let mut after_write: Vec<String> = crate::exit_report::persist(app, &errors)
+        .into_iter()
+        .collect();
+    after_write.extend(shutdown_store(app));
+    after_write.extend(crate::exit_fallback::keep_or_say(
+        app.exit_fallback.as_ref(),
+        &after_write,
+    ));
+    errors.extend(after_write);
     errors
 }
 
@@ -139,8 +146,8 @@ pub fn shutdown_store(app: &mut App) -> Vec<String> {
     })
 }
 
-pub fn stderr_report(text: &str) {
-    let _ = writeln!(io::stderr().lock(), "rune: {text}");
+pub fn stderr_report(text: &str) -> io::Result<()> {
+    writeln!(io::stderr().lock(), "rune: {text}")
 }
 
 fn report_unfinished(app: &mut App) {
