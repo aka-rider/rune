@@ -32,7 +32,7 @@ fn tabs_render_both_open_documents_with_digit_shortcuts() {
     session.app_mut().splits.left.show();
     session
         .app_mut()
-        .set_focus_pane(Pane::Tabs, &mut Effects::default());
+        .focus_pane(Pane::Tabs, &mut Effects::default());
     session.app_mut().sync_view();
 
     let text = frame_text(&mut session);
@@ -58,7 +58,7 @@ fn the_open_divider_row_precedes_the_tab_rows() {
     session.app_mut().splits.left.show();
     session
         .app_mut()
-        .set_focus_pane(Pane::Tabs, &mut Effects::default());
+        .focus_pane(Pane::Tabs, &mut Effects::default());
     session.app_mut().sync_view();
 
     let rows = session.grid(opentabs_common::WIDTH, opentabs_common::HEIGHT);
@@ -94,7 +94,7 @@ fn enter_switches_the_active_document() {
     let second = open_second(&mut session);
     session
         .app_mut()
-        .set_focus_pane(Pane::Editor, &mut Effects::default());
+        .focus_pane(Pane::Editor, &mut Effects::default());
     workspace::switch_to(session.app_mut(), first); // back to a.md, cursor -> index 0
 
     session.app_mut().tabs.nav.cursor = 1; // b.md's row

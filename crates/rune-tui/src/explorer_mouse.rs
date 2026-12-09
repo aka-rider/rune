@@ -39,7 +39,7 @@ fn mouse_down(app: &mut App, input: MouseInput, effects: &mut Effects) {
 
     let Some(index) = index else {
         app.pointer.end_click_run();
-        app.set_focus_pane(Pane::Explorer, effects);
+        app.focus_pane(Pane::Explorer, effects);
         return;
     };
 
@@ -48,7 +48,7 @@ fn mouse_down(app: &mut App, input: MouseInput, effects: &mut Effects) {
         .pointer
         .register_row_click(now, input.column, input.row, index);
 
-    app.set_focus_pane(Pane::Explorer, effects);
+    app.focus_pane(Pane::Explorer, effects);
     if app.focus() != Pane::Explorer {
         return;
     }

@@ -129,7 +129,7 @@ fn super_s_on_an_image_document_saves_nothing_and_never_focuses_the_title() {
     app.active = id;
     // `focus` is private by design — exactly three functions may write it,
     // so go through the setter rather than widening the field for a test.
-    app.set_focus_pane(Pane::Editor, &mut Effects::default());
+    app.focus_pane(Pane::Editor, &mut Effects::default());
 
     let mut effects = Effects::default();
     update(
@@ -357,7 +357,7 @@ fn ctrl_w_on_a_live_image_document_emits_encode_delete() {
     decode_x_png_via_update(&mut app, id);
     let image_id = app.doc(id).unwrap().image().unwrap().id;
     app.active = id;
-    app.set_focus_pane(Pane::Editor, &mut Effects::default());
+    app.focus_pane(Pane::Editor, &mut Effects::default());
 
     let mut effects = Effects::default();
     update(
@@ -396,7 +396,7 @@ fn reload_on_a_live_image_document_reloads_under_the_same_id() {
     decode_x_png_via_update(&mut app, id);
     let image_id = app.doc(id).unwrap().image().unwrap().id;
     app.active = id;
-    app.set_focus_pane(Pane::Editor, &mut Effects::default());
+    app.focus_pane(Pane::Editor, &mut Effects::default());
 
     let effects = pick_reload_via_palette(&mut app);
     assert_eq!(effects.cmds.len(), 1, "reload must spawn exactly one Cmd");
@@ -444,7 +444,7 @@ fn reload_on_a_non_image_document_is_refused() {
         .copied()
         .expect("a second (markdown) document from App::new");
     workspace::switch_to(&mut app, markdown_id);
-    app.set_focus_pane(Pane::Editor, &mut Effects::default());
+    app.focus_pane(Pane::Editor, &mut Effects::default());
 
     let effects = pick_reload_via_palette(&mut app);
 

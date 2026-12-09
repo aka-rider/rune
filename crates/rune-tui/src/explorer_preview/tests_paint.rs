@@ -40,7 +40,7 @@ fn app_showing_preview(preview_body: &str, open_body: &str) -> (App, DocumentId)
     app.frame = Some(crate::app::FrameSize::new(80, 24));
     let open = app.active;
     let mut effects = Effects::default();
-    app.set_focus_pane(Pane::Explorer, &mut effects);
+    app.focus_pane(Pane::Explorer, &mut effects);
     load_entries(&mut app, &["preview.md"]);
     app.explorer.nav.move_by(1, app.explorer.entries.len());
     after_cursor_move(&mut app, &mut effects);
@@ -167,7 +167,7 @@ fn clicking_a_painted_preview_opens_it_instead_of_moving_the_hidden_caret() {
 fn the_chrome_names_the_preview_and_withholds_the_caret_readout() {
     let (mut app, _open) = app_showing_preview(PREVIEW_BODY, OPEN_BODY);
     let mut effects = Effects::default();
-    app.set_focus_pane(Pane::Editor, &mut effects);
+    app.focus_pane(Pane::Editor, &mut effects);
     crate::app::update(
         &mut app,
         Msg::Key(KeyInput {
@@ -176,7 +176,7 @@ fn the_chrome_names_the_preview_and_withholds_the_caret_readout() {
         }),
         &mut effects,
     );
-    app.set_focus_pane(Pane::Explorer, &mut effects);
+    app.focus_pane(Pane::Explorer, &mut effects);
     after_cursor_move(&mut app, &mut effects);
     run_cmds(&mut app, &mut effects);
     app.sync_view();

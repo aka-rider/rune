@@ -88,9 +88,7 @@ fn place_caret(session: &mut Session, offset: usize) {
 pub fn unfocus(session: &mut Session) {
     let mut effects = Effects::default();
     session.app_mut().splits.left.show();
-    session
-        .app_mut()
-        .set_focus_pane(Pane::Explorer, &mut effects);
+    session.app_mut().focus_pane(Pane::Explorer, &mut effects);
     session.app_mut().sync_view();
 }
 

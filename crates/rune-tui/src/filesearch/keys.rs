@@ -133,14 +133,14 @@ pub(super) fn open_selected(app: &mut App, effects: &mut Effects) {
         if let crate::explorer_preview::Promotion::Promoted(_) =
             crate::explorer_preview::promote(app, effects)
         {
-            app.set_focus_pane(Pane::Editor, effects);
+            app.focus_pane(Pane::Editor, effects);
         }
         return;
     }
 
     if crate::workspace::open_path_checked(app, &path, effects).is_some() {
         close(app);
-        app.set_focus_pane(Pane::Editor, effects);
+        app.focus_pane(Pane::Editor, effects);
         crate::navhistory::record_departure_if_moved(app, departed);
     }
 }

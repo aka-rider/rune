@@ -34,7 +34,7 @@ fn app_for(content: &str, cursor_offset: usize, focused: bool) -> App {
         // `Explorer` is actually painted and the fixture keeps landing
         // focus off the Editor as intended.
         app.splits.left.show();
-        app.set_focus_pane(Pane::Explorer, &mut Effects::default());
+        app.focus_pane(Pane::Explorer, &mut Effects::default());
     }
     let id = app.active;
     app.doc_mut(id)

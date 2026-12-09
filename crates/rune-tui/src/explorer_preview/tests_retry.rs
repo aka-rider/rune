@@ -27,7 +27,7 @@ fn a_failed_placeholder_is_not_promotable_and_enter_posts_the_real_error() {
         !crate::messages::is_open(&app),
         "no banner from the preview path itself"
     );
-    app.set_focus_pane(Pane::Explorer, &mut effects);
+    app.focus_pane(Pane::Explorer, &mut effects);
 
     let enter = crate::keymap::KeyInput {
         code: crate::keymap::KeyCode::Enter,

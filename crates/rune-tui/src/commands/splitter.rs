@@ -120,7 +120,7 @@ mod tests {
         app.frame = Some(crate::app::FrameSize::new(100, 30));
         app.splits.left.show();
         let mut effects = Effects::default();
-        app.set_focus_pane(Pane::Explorer, &mut effects);
+        app.focus_pane(Pane::Explorer, &mut effects);
         app
     }
 

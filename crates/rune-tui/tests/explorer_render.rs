@@ -108,7 +108,7 @@ fn an_unfocused_explorer_paints_no_bar_but_keeps_its_cursor_prefix() {
     app.explorer.nav.top = 0;
 
     let mut effects = Effects::default();
-    app.set_focus_pane(Pane::Editor, &mut effects);
+    app.focus_pane(Pane::Editor, &mut effects);
     assert_ne!(app.focus(), Pane::Explorer);
 
     let inner = explorer_inner(&app);
@@ -237,7 +237,7 @@ fn tabs_active_row_is_always_shown_and_the_cursor_row_only_when_tabs_is_focused_
 
     // Focused, cursor also on the active row: `row_cursor_bg` must win.
     let mut effects = Effects::default();
-    app.set_focus_pane(Pane::Tabs, &mut effects);
+    app.focus_pane(Pane::Tabs, &mut effects);
     let focused_buf = testgrid::draw(&app, WIDTH, HEIGHT);
     assert_eq!(
         focused_buf.cell((tabs_inner.x, row_y)).unwrap().bg,

@@ -47,7 +47,7 @@ fn focusing_the_explorer_captures_the_browsing_origin() {
         crate::returnto::ReturnTo::none()
     );
 
-    app.set_focus_pane(Pane::Explorer, &mut effects);
+    app.focus_pane(Pane::Explorer, &mut effects);
 
     assert_eq!(app.focus(), Pane::Explorer);
     assert_eq!(
@@ -153,4 +153,65 @@ fn reconcile_redirects_focus_off_a_pane_that_closed_while_focused() {
         Pane::Editor,
         "reconcile must redirect focus off a closed pane"
     );
+}
+
+fn app_with_left_column() -> App {
+    use rune_core::buffer::Buffer;
+    use rune_vfs::Mem;
+    use std::sync::Arc;
+
+    let mut app = App::new(Buffer::new("hello"), None, Arc::new(Mem::new()), None);
+    app.splits.left.show();
+    app.frame = Some(crate::app::FrameSize::new(80, 24));
+    app
+}
+
+fn press(app: &mut App, code: crate::keymap::KeyCode, mods: crate::keymap::Mods) {
+    crate::dispatch::handle_key(
+        app,
+        crate::keymap::KeyInput { code, mods },
+        &mut Effects::default(),
+    );
+}
+
+#[test]
+fn f2_from_the_explorer_ends_the_explorer_type_ahead_search() {
+    use crate::keymap::{KeyCode, Mods};
+
+    let mut app = app_with_left_column();
+    app.focus_pane(Pane::Explorer, &mut Effects::default());
+    press(&mut app, KeyCode::Char('h'), Mods::NONE);
+    assert_eq!(app.explorer_find(), Some("h"), "test setup");
+
+    press(&mut app, KeyCode::F2, Mods::NONE);
+
+    assert_eq!(app.focus(), Pane::Title);
+    assert_eq!(app.explorer_find(), None);
+}
+
+#[test]
+fn f2_from_the_messages_pane_unfocuses_the_messages_document() {
+    use crate::keymap::{KeyCode, Mods};
+
+    let mut app = app_with_left_column();
+    crate::messages::toggle(&mut app, &mut Effects::default());
+    assert_eq!(app.focus(), Pane::Messages);
+    assert!(crate::messages::doc(&app).focused, "test setup");
+
+    press(&mut app, KeyCode::F2, Mods::NONE);
+
+    assert_eq!(app.focus(), Pane::Title);
+    assert!(!crate::messages::doc(&app).focused);
+}
+
+#[test]
+fn an_async_refocus_of_the_title_unfocuses_the_messages_document() {
+    let mut app = app_with_left_column();
+    crate::messages::toggle(&mut app, &mut Effects::default());
+    assert!(crate::messages::doc(&app).focused, "test setup");
+
+    app.refocus_title();
+
+    assert_eq!(app.focus(), Pane::Title);
+    assert!(!crate::messages::doc(&app).focused);
 }

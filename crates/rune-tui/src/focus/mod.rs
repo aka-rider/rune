@@ -96,9 +96,38 @@ impl VisiblePane {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PaneFocus(Pane);
+
+impl Default for PaneFocus {
+    fn default() -> Self {
+        PaneFocus(Pane::Editor)
+    }
+}
+
+impl PaneFocus {
+    fn pane(self) -> Pane {
+        self.0
+    }
+}
+
 impl App {
     pub fn focus(&self) -> Pane {
-        self.focus
+        self.focus.pane()
+    }
+
+    fn land(&mut self, next: Pane) {
+        if self.focus() == next {
+            return;
+        }
+        if self.focus() == Pane::Explorer {
+            crate::explorer_search::clear_search(self);
+        }
+        if next == Pane::Explorer {
+            self.explorer.browsing_origin = crate::returnto::ReturnTo::to(self.active);
+        }
+        self.focus = PaneFocus(next);
+        crate::messages::refresh_focused_flag(self);
     }
 
     pub fn layout_mode(&self) -> LayoutMode {
@@ -128,7 +157,7 @@ impl App {
         };
         let name = crate::title::name_for(self.active_doc());
         self.title.seed(&name);
-        self.focus = target.pane();
+        self.land(target.pane());
     }
 
     pub fn refocus_title(&mut self) {
@@ -146,27 +175,20 @@ impl App {
         else {
             return;
         };
-        self.focus = target.pane();
+        self.land(target.pane());
     }
 
     pub fn set_focus(&mut self, next: VisiblePane, effects: &mut Effects) -> FocusChange {
         let next = next.pane();
-        if self.focus == next {
+        if self.focus() == next {
             return FocusChange::Moved;
         }
-        if self.focus == Pane::Title
+        if self.focus() == Pane::Title
             && crate::title::on_blur(self, effects) == crate::rename::Commit::Refused
         {
             return FocusChange::Refused;
         }
-        if self.focus == Pane::Explorer && next != Pane::Explorer {
-            crate::explorer_search::clear_search(self);
-        }
-        if next == Pane::Explorer {
-            self.explorer.browsing_origin = crate::returnto::ReturnTo::to(self.active);
-        }
-        self.focus = next;
-        crate::messages::refresh_focused_flag(self);
+        self.land(next);
         FocusChange::Moved
     }
 
@@ -177,11 +199,14 @@ impl App {
         self.set_focus(target, effects)
     }
 
+    pub fn focus_pane(&mut self, pane: Pane, effects: &mut Effects) {
+        let _ = self.set_focus_pane(pane, effects);
+    }
+
     /// Releases the title's keyboard hold, if it has one. Callers that are
     /// about to move the document or a tab must stop on `Refused`.
-    #[must_use]
     pub fn blur_title(&mut self, effects: &mut Effects) -> FocusChange {
-        if self.focus == Pane::Title {
+        if self.focus() == Pane::Title {
             return self.set_focus_pane(Pane::Editor, effects);
         }
         FocusChange::Moved
@@ -191,6 +216,7 @@ impl App {
 /// Outcome of a focus request. `Refused` happens only while the title holds
 /// the keyboard and its commit vetoes the move. The commit path has already
 /// posted the reason, so callers decide only what else still applies.
+#[must_use = "a refused focus move means the title kept the keyboard"]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FocusChange {
     Moved,
@@ -204,7 +230,7 @@ pub fn reconcile(app: &mut App, effects: &mut Effects) {
         .focusable(app.focus(), messages_open)
         .is_none()
     {
-        app.set_focus_pane(app.focus(), effects);
+        app.focus_pane(app.focus(), effects);
     }
 }
 

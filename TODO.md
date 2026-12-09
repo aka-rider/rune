@@ -36,11 +36,16 @@ gate skips the commands that move focus or switch the document (`moves_focus` in
 including search next and previous) while a refused title keeps the keyboard. A refused name posts
 its warning once, and the document never switches under the name being typed.
 
-Still open:
+Also done: the focused pane is written in one place (`App::land` in `focus/mod.rs`, behind the
+private `PaneFocus` field), so `focus_title` and `refocus_title` now clear the explorer type-ahead
+search and refresh the messages pane flag like every other focus move. `FocusChange` is
+`#[must_use]`; callers that have nothing left to decide call `focus_pane`.
 
-- Audit: nobody audited the other focus paths of each overlay (a click, a pane switch, a re-focus
-  chord, a refused rename). Fix: for each overlay, list every place its focus is set, route them
-  through one chokepoint like `take_focus`, and check that the fuzz invariant covers that overlay.
+Still open: the find panel's own `focused` flag. `take_focus` sets it, `accept_location` clears it,
+and `navigating_as_panel` writes back whatever value it saved before a navigation, which can focus
+the panel without the title-blur check. Fix: make that flag writable only through those three
+functions (a private-field type like `PaneFocus`), then extend the OVERLAY-TITLE-EXCLUSIVE fuzz
+invariant to cover a navigation that lands while the panel is focused.
 
 ## The fuzzer never sees project search results
 

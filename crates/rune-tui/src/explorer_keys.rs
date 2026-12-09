@@ -175,20 +175,20 @@ pub(crate) fn open_selected(app: &mut App, effects: &mut Effects) {
 
     if explorer_preview::shown_path(app) == Some(target.as_path()) {
         if let explorer_preview::Promotion::Promoted(_) = explorer_preview::promote(app, effects) {
-            app.set_focus_pane(Pane::Editor, effects);
+            app.focus_pane(Pane::Editor, effects);
         }
         return;
     }
 
     if workspace::open_path_checked(app, &target, effects).is_some() {
-        app.set_focus_pane(Pane::Editor, effects);
+        app.focus_pane(Pane::Editor, effects);
         crate::navhistory::record_departure_if_moved(app, departed);
     }
 }
 
 fn leave(app: &mut App, effects: &mut Effects) {
     let departed = crate::navhistory::departure_origin(app);
-    app.set_focus_pane(Pane::Editor, effects);
+    app.focus_pane(Pane::Editor, effects);
     if app.focus() != Pane::Editor {
         return;
     }

@@ -16,7 +16,7 @@ pub enum Pane {
 
 pub(crate) fn show_and_focus_explorer_on_active_file(app: &mut App, effects: &mut Effects) {
     show_explorer_column(app);
-    app.set_focus_pane(Pane::Explorer, effects);
+    app.focus_pane(Pane::Explorer, effects);
     reveal_active_file(app, effects);
 }
 

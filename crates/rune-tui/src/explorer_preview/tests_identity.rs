@@ -137,7 +137,7 @@ fn an_explorer_round_trip_leaves_an_edited_documents_journal_intact() {
     assert!(journal_before > 0, "test setup: a.md has undo history");
 
     load_entries(&mut app, &["a.md", "b.md"]);
-    app.set_focus_pane(crate::pane::Pane::Explorer, &mut effects);
+    app.focus_pane(crate::pane::Pane::Explorer, &mut effects);
     for _ in 0..2 {
         app.explorer.nav.move_by(1, app.explorer.entries.len());
         after_cursor_move(&mut app, &mut effects);
@@ -175,7 +175,7 @@ fn undo_while_a_preview_is_showing_reaches_the_real_document_only() {
     assert_eq!(app.doc(edited).unwrap().buffer().content(), "xcontent");
 
     load_entries(&mut app, &["a.md", "b.md"]);
-    app.set_focus_pane(crate::pane::Pane::Explorer, &mut effects);
+    app.focus_pane(crate::pane::Pane::Explorer, &mut effects);
     for _ in 0..2 {
         app.explorer.nav.move_by(1, app.explorer.entries.len());
         after_cursor_move(&mut app, &mut effects);

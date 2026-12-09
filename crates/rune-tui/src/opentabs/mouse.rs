@@ -31,7 +31,7 @@ fn scroll(app: &mut App, delta: isize) {
 
 fn promote_preview(app: &mut App, effects: &mut Effects) {
     if let Promotion::Promoted(_) = crate::explorer_preview::promote(app, effects) {
-        app.set_focus_pane(Pane::Editor, effects);
+        app.focus_pane(Pane::Editor, effects);
     }
 }
 
@@ -46,7 +46,7 @@ fn mouse_down(app: &mut App, input: MouseInput, effects: &mut Effects) {
 
     let Some(index) = index else {
         app.pointer.end_click_run();
-        app.set_focus_pane(Pane::Tabs, effects);
+        app.focus_pane(Pane::Tabs, effects);
         return;
     };
 
@@ -55,7 +55,7 @@ fn mouse_down(app: &mut App, input: MouseInput, effects: &mut Effects) {
         .pointer
         .register_row_click(now, input.column, input.row, index);
 
-    app.set_focus_pane(Pane::Tabs, effects);
+    app.focus_pane(Pane::Tabs, effects);
     if app.focus() != Pane::Tabs {
         return;
     }

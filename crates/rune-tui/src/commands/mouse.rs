@@ -243,7 +243,7 @@ fn palette_row_at(app: &App, rect: ratatui::layout::Rect, input: MouseInput) -> 
 
 fn handle_left_down(app: &mut App, input: MouseInput, col: u16, row: u16, effects: &mut Effects) {
     let departed = crate::navhistory::departure_origin(app);
-    app.set_focus_pane(Pane::Editor, effects);
+    app.focus_pane(Pane::Editor, effects);
     if app.focus() != Pane::Editor {
         return;
     }
@@ -327,7 +327,9 @@ fn handle_diff_left_click(
     input: MouseInput,
     effects: &mut Effects,
 ) {
-    app.set_focus_pane(Pane::Editor, effects);
+    if app.set_focus_pane(Pane::Editor, effects) == crate::focus::FocusChange::Refused {
+        return;
+    }
     let col = input.column.saturating_sub(diff_left.x);
     let row = input.row.saturating_sub(diff_left.y);
     let Some((right, target_line)) = diff_left_click_target(app, row, col) else {

@@ -65,7 +65,7 @@ fn ctrl_w_on_the_tabs_pane_requests_closing_the_active_document() {
     session.app_mut().splits.left.show();
     session
         .app_mut()
-        .set_focus_pane(Pane::Tabs, &mut Effects::default());
+        .focus_pane(Pane::Tabs, &mut Effects::default());
     session.app_mut().tabs.nav.cursor = 0; // a.md's row — deliberately NOT the active document
 
     let mut effects = Effects::default();
@@ -88,7 +88,7 @@ fn ctrl_w_from_editor_focus_closes_the_active_clean_document() {
     assert_eq!(session.app().active, second);
     session
         .app_mut()
-        .set_focus_pane(Pane::Editor, &mut Effects::default());
+        .focus_pane(Pane::Editor, &mut Effects::default());
 
     let mut effects = Effects::default();
     app::update(session.app_mut(), Msg::Key(ctrl_w()), &mut effects);
@@ -119,7 +119,7 @@ fn ctrl_w_from_editor_focus_on_a_dirty_document_arms_the_guard() {
     assert!(session.app().doc(second).unwrap().is_dirty());
     session
         .app_mut()
-        .set_focus_pane(Pane::Editor, &mut Effects::default());
+        .focus_pane(Pane::Editor, &mut Effects::default());
 
     let mut effects = Effects::default();
     app::update(session.app_mut(), Msg::Key(ctrl_w()), &mut effects);
@@ -146,7 +146,7 @@ fn ctrl_1_switches_to_the_first_tab() {
     open_second(&mut session);
     session
         .app_mut()
-        .set_focus_pane(Pane::Editor, &mut Effects::default());
+        .focus_pane(Pane::Editor, &mut Effects::default());
 
     let mut effects = Effects::default();
     app::update(session.app_mut(), Msg::Key(ctrl('1')), &mut effects);
@@ -171,7 +171,7 @@ fn ctrl_0_switches_to_the_tenth_tab() {
     workspace::switch_to(session.app_mut(), away); // away from the tenth
     session
         .app_mut()
-        .set_focus_pane(Pane::Editor, &mut Effects::default());
+        .focus_pane(Pane::Editor, &mut Effects::default());
 
     let mut effects = Effects::default();
     app::update(session.app_mut(), Msg::Key(ctrl('0')), &mut effects);
@@ -194,7 +194,7 @@ fn ctrl_1_from_explorer_focus_switches_tabs() {
     session.app_mut().splits.left.show();
     session
         .app_mut()
-        .set_focus_pane(Pane::Explorer, &mut Effects::default());
+        .focus_pane(Pane::Explorer, &mut Effects::default());
 
     let mut effects = Effects::default();
     app::update(session.app_mut(), Msg::Key(ctrl('1')), &mut effects);
@@ -213,7 +213,7 @@ fn an_out_of_range_tab_digit_is_a_no_op() {
     let before = session.app().active;
     session
         .app_mut()
-        .set_focus_pane(Pane::Editor, &mut Effects::default());
+        .focus_pane(Pane::Editor, &mut Effects::default());
 
     let mut effects = Effects::default();
     app::update(session.app_mut(), Msg::Key(ctrl('9')), &mut effects);

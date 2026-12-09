@@ -84,7 +84,7 @@ pub(crate) fn open(app: &mut App, effects: &mut Effects) {
         root.clone(),
         generation,
     ));
-    app.set_focus_pane(Pane::Explorer, effects);
+    app.focus_pane(Pane::Explorer, effects);
 
     if let Some(db) = app.db.as_ref() {
         effects
@@ -117,7 +117,7 @@ pub(crate) fn cancel(app: &mut App, effects: &mut Effects) {
     if let Some(target) = return_to.live(app) {
         workspace::switch_to(app, target);
     }
-    app.set_focus_pane(Pane::Editor, effects);
+    app.focus_pane(Pane::Editor, effects);
 }
 
 pub(crate) fn mouse(app: &mut App, input: MouseInput, effects: &mut Effects) {

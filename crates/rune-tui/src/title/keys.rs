@@ -20,7 +20,7 @@ pub fn handle_key(app: &mut App, key: KeyInput, effects: &mut Effects) -> KeyOut
         // Enter/Down do nothing but move focus — `on_blur` below does the
         // actual commit.
         KeyCode::Enter | KeyCode::Down => {
-            app.set_focus_pane(Pane::Editor, effects);
+            app.focus_pane(Pane::Editor, effects);
             return KeyOutcome::Consumed;
         }
         // Reverts FIRST, then releases focus: reversed, it would commit
@@ -28,7 +28,7 @@ pub fn handle_key(app: &mut App, key: KeyInput, effects: &mut Effects) -> KeyOut
         // unconditional exit even when `on_blur` would otherwise veto it.
         KeyCode::Escape => {
             app.title.revert();
-            app.set_focus_pane(Pane::Editor, effects);
+            app.focus_pane(Pane::Editor, effects);
             return KeyOutcome::Consumed;
         }
         _ => {}

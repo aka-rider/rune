@@ -15,7 +15,6 @@ use crate::guard::GuardPrompt;
 use crate::keymap::QuitKey;
 use crate::messages::MessageLog;
 use crate::opentabs::OpenTabs;
-use crate::pane::Pane;
 use crate::runtime::{Effects, Msg};
 use crate::save;
 
@@ -65,7 +64,7 @@ pub struct App {
     pub active: DocumentId,
     next_doc_id: NonZeroU64,
     pub vfs: Arc<dyn Vfs + Send + Sync>,
-    pub(crate) focus: Pane,
+    pub(crate) focus: crate::focus::PaneFocus,
     pub splits: crate::layout::Splits,
     pub frame: Option<FrameSize>,
     pub explorer: Explorer,
@@ -146,7 +145,7 @@ impl App {
             active: id,
             next_doc_id: NonZeroU64::MIN.saturating_add(1),
             vfs,
-            focus: Pane::Editor,
+            focus: crate::focus::PaneFocus::default(),
             splits: crate::layout::Splits::default(),
             frame: None,
             explorer: Explorer::default(),

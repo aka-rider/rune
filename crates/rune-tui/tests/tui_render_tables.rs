@@ -78,9 +78,7 @@ fn app_for(content: &str, cursor_offset: usize, focused: bool) -> Session {
         // state stale for whatever reads it next.
         let mut effects = Effects::default();
         session.app_mut().splits.left.show();
-        session
-            .app_mut()
-            .set_focus_pane(Pane::Explorer, &mut effects);
+        session.app_mut().focus_pane(Pane::Explorer, &mut effects);
         session.app_mut().sync_view();
     }
     session
