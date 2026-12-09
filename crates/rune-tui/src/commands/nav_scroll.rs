@@ -23,6 +23,20 @@ enum AtEdge {
     DocumentEdge,
 }
 
+fn edge_rule(direction: Direction, extend: Extend) -> AtEdge {
+    match (direction, extend) {
+        (Direction::Up, Extend::No) => AtEdge::Stay,
+        _ => AtEdge::DocumentEdge,
+    }
+}
+
+fn stranded(c: Cursor, at_edge: AtEdge, edge: BufferOffset, extend: Extend) -> Cursor {
+    match at_edge {
+        AtEdge::Stay => c,
+        AtEdge::DocumentEdge => moved_to(c, edge, extend),
+    }
+}
+
 fn moved_to(c: Cursor, offset: BufferOffset, extend: Extend) -> Cursor {
     Cursor {
         position: offset,
@@ -48,12 +62,8 @@ pub(crate) fn page_step(doc: &Document) -> NonZeroUsize {
         .unwrap_or(NonZeroUsize::MIN)
 }
 
-fn move_rows(
-    doc: &mut Document,
-    extend: Extend,
-    direction: Direction,
-    at_edge: AtEdge,
-) -> Vertical {
+fn move_rows(doc: &mut Document, extend: Extend, direction: Direction) -> Vertical {
+    let at_edge = edge_rule(direction, extend);
     // Reveal follows the caret, so a landing line can reflow on arrival: step in
     // the view the user sees, then re-land on the same line in the settled view.
     let original: Vec<Cursor> = doc.cursors().all().to_vec();
@@ -69,16 +79,12 @@ fn move_rows(
         return Vertical::Edge;
     }
     let edge = document_edge(doc.buffer(), direction);
-    let stranded = |c: Cursor| match at_edge {
-        AtEdge::Stay => c,
-        AtEdge::DocumentEdge => moved_to(c, edge, extend),
-    };
     let measured: Vec<Cursor> = original
         .iter()
         .zip(&steps)
         .map(|(&c, step)| match step {
             Step::To(landing) => moved_to(c, landing.offset, extend),
-            Step::Edge => stranded(c),
+            Step::Edge => stranded(c, at_edge, edge, extend),
         })
         .collect();
     doc.move_cursors_closing_undo_group(CursorSet::new_from(&measured));
@@ -90,7 +96,7 @@ fn move_rows(
         .zip(&steps)
         .map(|(&c, step)| match step {
             Step::To(landing) => moved_to(c, caret_rows.land(*landing, c.desired_col), extend),
-            Step::Edge => stranded(c),
+            Step::Edge => stranded(c, at_edge, edge, extend),
         })
         .collect();
     doc.move_cursors_closing_undo_group(CursorSet::new_from(&landed));
@@ -109,15 +115,11 @@ pub fn to_document_edge(doc: &mut Document, extend: Extend, direction: Direction
 }
 
 pub fn line_up(doc: &mut Document, extend: Extend) -> Vertical {
-    let at_edge = match extend {
-        Extend::No => AtEdge::Stay,
-        Extend::Yes => AtEdge::DocumentEdge,
-    };
-    move_rows(doc, extend, Direction::Up, at_edge)
+    move_rows(doc, extend, Direction::Up)
 }
 
 pub fn line_down(doc: &mut Document, extend: Extend) -> Vertical {
-    move_rows(doc, extend, Direction::Down, AtEdge::DocumentEdge)
+    move_rows(doc, extend, Direction::Down)
 }
 
 pub fn page_up(doc: &mut Document, extend: Extend) -> Vertical {
@@ -143,10 +145,14 @@ fn page(doc: &mut Document, extend: Extend, direction: Direction) -> Vertical {
         return Vertical::Edge;
     }
     let edge = document_edge(doc.buffer(), direction);
+    let at_edge = edge_rule(direction, extend);
     let paged: Vec<Cursor> = original
         .iter()
         .zip(&targets)
-        .map(|(&c, target)| moved_to(c, target.unwrap_or(edge), extend))
+        .map(|(&c, target)| match target {
+            Some(landing) => moved_to(c, *landing, extend),
+            None => stranded(c, at_edge, edge, extend),
+        })
         .collect();
     doc.move_cursors_closing_undo_group(CursorSet::new_from(&paged));
     Vertical::Moved

@@ -162,6 +162,7 @@ mod tests {
     use crate::document::ReadOnly;
     use crate::keymap::{KeyCode, KeyInput, Mods};
     use rune_core::buffer::Buffer;
+    use rune_core::cursor::CursorSet;
     use rune_vfs::Mem;
     use std::sync::Arc;
 
@@ -212,6 +213,55 @@ mod tests {
         );
     }
 
+    fn pressed_with_cursors_at(content: &str, positions: &[usize], code: KeyCode) -> Vec<usize> {
+        let mut app = app_with(content);
+        let id = app.active;
+        let doc = app.doc_mut(id).expect("doc");
+        doc.viewport.set_size(80, 5);
+        doc.move_cursors_closing_undo_group(CursorSet::new_from_positions(positions));
+        let mut effects = Effects::default();
+
+        crate::dispatch::handle_key(
+            &mut app,
+            KeyInput {
+                code,
+                mods: Mods::NONE,
+            },
+            &mut effects,
+        );
+
+        let doc = app.doc(id).expect("doc");
+        doc.cursors()
+            .all()
+            .iter()
+            .map(|c| c.position.get())
+            .collect()
+    }
+
+    fn numbered_lines() -> String {
+        (0..30).map(|n| format!("line {n:02}\n")).collect()
+    }
+
+    #[test]
+    fn page_up_leaves_a_cursor_on_the_first_page_where_it_is_while_the_others_page() {
+        let content = numbered_lines();
+        let on_line = |n: usize| n * 8 + 3;
+
+        let after = pressed_with_cursors_at(&content, &[on_line(0), on_line(20)], KeyCode::PageUp);
+
+        assert_eq!(after, vec![on_line(0), 16 * 8]);
+    }
+
+    #[test]
+    fn page_down_sends_a_cursor_on_the_last_line_to_the_end_while_the_others_page() {
+        let content = numbered_lines();
+        let on_line = |n: usize| n * 8 + 3;
+
+        let after =
+            pressed_with_cursors_at(&content, &[on_line(10), on_line(29)], KeyCode::PageDown);
+
+        assert_eq!(after, vec![14 * 8, content.len()]);
+    }
     #[test]
     fn paste_on_a_read_only_document_refuses_up_front_and_spawns_no_cmd() {
         let mut app = app_with("hello");
