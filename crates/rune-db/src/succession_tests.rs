@@ -1,143 +1,19 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
-use std::path::Path;
 use std::time::SystemTime;
 
-use rusqlite::{Connection, params};
+use rusqlite::params;
 
 use rune_core::buffer::AppliedEdit;
-use rune_core::undo::EditKind;
-use rune_vfs::{Mem, VfsTestExt};
+use rune_core::undo::{EditKind, Step};
 
 use crate::history::HistoryLoss;
-use crate::ids::{DocId, Seq, SessionId};
-use crate::journal::{append_edit, current_seq, move_undo_pos};
-use crate::load::{LoadResult, load};
-use crate::obs_origin::ObsOrigin;
+use crate::ids::Seq;
+use crate::journal::append_edit;
 use crate::sync::SyncKind;
-use crate::test_support::{always_dead, open};
-use crate::{adopt, confirmation::Confirmation, observation, retry};
-use rune_core::undo::Step;
+use crate::test_support::always_dead;
 
-const PATH: &str = "/doc.md";
-
-struct World {
-    conn: Connection,
-    vfs: Mem,
-}
-
-fn alive(_pid: i64, _started_at: &str) -> bool {
-    true
-}
-
-impl World {
-    fn new(disk: &str) -> World {
-        let world = World {
-            conn: open(),
-            vfs: Mem::new(),
-        };
-        world
-            .vfs
-            .save_atomic(Path::new(PATH), disk.as_bytes())
-            .expect("seed disk");
-        world
-    }
-
-    fn session(&self) -> SessionId {
-        crate::session::establish_session(&self.conn, SystemTime::now()).expect("session")
-    }
-
-    fn load(&mut self, session: SessionId, liveness: &dyn Fn(i64, &str) -> bool) -> LoadResult {
-        load(
-            &mut self.conn,
-            &self.vfs,
-            session,
-            liveness,
-            Path::new(PATH),
-            SystemTime::now(),
-        )
-        .expect("load")
-    }
-
-    fn type_at_start(&mut self, session: SessionId, doc: DocId, text: &str) -> Seq {
-        let tx = self.conn.transaction().expect("tx");
-        let seq = append_edit(
-            &tx,
-            session,
-            SystemTime::now(),
-            doc,
-            &Step {
-                edits: vec![AppliedEdit {
-                    start: 0,
-                    end: 0,
-                    deleted: String::new(),
-                    insert: text.to_string(),
-                }],
-                kind: EditKind::Insert,
-                ..Step::default()
-            },
-        )
-        .expect("append_edit");
-        tx.commit().expect("commit");
-        seq
-    }
-
-    fn undo_to(&mut self, session: SessionId, doc: DocId, position: Seq) {
-        let tx = self.conn.transaction().expect("tx");
-        move_undo_pos(&tx, session, doc, position).expect("move_undo_pos");
-        tx.commit().expect("commit");
-    }
-
-    fn save(&mut self, session: SessionId, doc: DocId, content: &str) {
-        self.vfs
-            .save_atomic(Path::new(PATH), content.as_bytes())
-            .expect("save");
-        let seq = self.position(session, doc);
-        let hash = retry::with_retry(&mut self.conn, |tx| {
-            crate::blob::put_blob(tx, content.as_bytes())
-        })
-        .expect("put_blob");
-        adopt::record_adoption(
-            &mut self.conn,
-            doc,
-            session,
-            observation::ObservationMeta {
-                blob_hash: &hash,
-                seq: Some(seq.0),
-                origin: ObsOrigin::Save,
-                confirmed: Confirmation::Confirmed,
-            },
-            &observation::StatFacts::default(),
-            SystemTime::now(),
-            None,
-        )
-        .expect("record_adoption");
-    }
-
-    fn external_rewrite(&self, content: &str) {
-        self.vfs
-            .save_atomic(Path::new(PATH), content.as_bytes())
-            .expect("rewrite");
-    }
-
-    fn position(&mut self, session: SessionId, doc: DocId) -> Seq {
-        retry::with_retry(&mut self.conn, |tx| current_seq(tx, session, doc)).expect("current_seq")
-    }
-
-    fn events_of(&self, session: SessionId) -> i64 {
-        self.conn
-            .query_row(
-                "SELECT COUNT(*) FROM events WHERE session_id=?1",
-                params![session],
-                |r| r.get(0),
-            )
-            .expect("count")
-    }
-}
-
-fn done_seqs(result: &LoadResult) -> Vec<Seq> {
-    result.history.done.iter().map(|s| s.seq).collect()
-}
+use super::world::{World, alive, done_seqs};
 
 #[test]
 fn a_clean_dead_session_is_adopted_with_its_redo_tail_and_undo_position() {
@@ -188,48 +64,6 @@ fn a_dead_session_with_an_unsaved_draft_is_adopted_step_by_step() {
 }
 
 #[test]
-fn an_outside_change_after_the_last_save_is_one_more_undoable_step() {
-    let mut w = World::new("base");
-    let a = w.session();
-    let doc = w.load(a, &alive).doc_id;
-    let typed = w.type_at_start(a, doc, "A");
-    w.save(a, doc, "Abase");
-    w.external_rewrite("rewritten elsewhere");
-
-    let b = w.session();
-    let result = w.load(b, &always_dead);
-
-    assert_eq!(result.recovered.content, "rewritten elsewhere");
-    let seqs = done_seqs(&result);
-    assert_eq!(seqs.len(), 2);
-    assert_eq!(seqs[0], typed, "the earlier words stay reachable");
-    let bridge = &result.history.done[1].step.edits;
-    assert_eq!(
-        (bridge[0].deleted.as_str(), bridge[0].insert.as_str()),
-        ("Abase", "rewritten elsewhere")
-    );
-    assert_eq!(result.sync.kind, SyncKind::Clean);
-    assert_eq!(w.position(b, doc), seqs[1]);
-}
-
-#[test]
-fn an_unsaved_draft_survives_an_outside_change_with_its_history_attached() {
-    let mut w = World::new("base");
-    let a = w.session();
-    let doc = w.load(a, &alive).doc_id;
-    let unsaved_step = w.type_at_start(a, doc, "UNSAVED ");
-    w.external_rewrite("rewritten elsewhere");
-
-    let b = w.session();
-    let result = w.load(b, &always_dead);
-
-    assert_eq!(result.recovered.content, "UNSAVED base");
-    assert_eq!(result.disk_content, "rewritten elsewhere");
-    assert_eq!(done_seqs(&result), vec![unsaved_step]);
-    assert_eq!(result.sync.kind, SyncKind::Diverged);
-}
-
-#[test]
 fn a_live_most_recent_session_keeps_its_history() {
     let mut w = World::new("base");
     let a = w.session();
@@ -263,6 +97,7 @@ fn an_unreplayable_dead_lineage_falls_back_to_inheriting_the_draft_and_says_its_
                     deleted: "X".to_string(),
                     insert: String::new(),
                 }],
+                kind: EditKind::Other,
                 ..Step::default()
             },
         )
@@ -280,16 +115,6 @@ fn an_unreplayable_dead_lineage_falls_back_to_inheriting_the_draft_and_says_its_
     assert_eq!(result.history_losses, vec![HistoryLoss::Unreplayable]);
     assert_eq!(result.history.done.len(), 1, "as one bridge step");
     assert_eq!((w.events_of(a), w.events_of(b)), (1, 1));
-}
-
-impl World {
-    fn snapshot(&mut self, session: SessionId, doc: DocId, content: &str, seq: Seq) {
-        retry::with_retry(&mut self.conn, |tx| {
-            crate::snapshot::create_snapshot(tx, session, SystemTime::now(), doc, content, seq)
-                .map(drop)
-        })
-        .expect("create_snapshot");
-    }
 }
 
 #[test]
@@ -405,52 +230,6 @@ fn an_undo_position_stranded_below_every_snapshot_is_repaired_to_the_newest_text
 }
 
 #[test]
-fn an_outside_change_that_cuts_off_a_redo_tail_says_so() {
-    let mut w = World::new("one");
-    let a = w.session();
-    let doc = w.load(a, &alive).doc_id;
-    let saved = w.type_at_start(a, doc, "x");
-    w.save(a, doc, "xone");
-    w.type_at_start(a, doc, "y");
-    w.undo_to(a, doc, saved);
-    w.external_rewrite("rewritten elsewhere");
-
-    let result = w.load(a, &alive);
-
-    assert_eq!(result.recovered.content, "rewritten elsewhere");
-    assert_eq!(result.history_losses, vec![HistoryLoss::RedoTailDropped]);
-}
-
-#[test]
-fn an_outside_change_with_nothing_to_redo_loses_nothing() {
-    let mut w = World::new("one");
-    let a = w.session();
-    let doc = w.load(a, &alive).doc_id;
-    w.type_at_start(a, doc, "x");
-    w.save(a, doc, "xone");
-    w.external_rewrite("rewritten elsewhere");
-
-    let result = w.load(a, &alive);
-
-    assert_eq!(result.recovered.content, "rewritten elsewhere");
-    assert_eq!(result.history_losses, Vec::new());
-    assert!(result.disk_moved_under_clean_buffer);
-}
-
-#[test]
-fn a_reload_of_an_unchanged_file_does_not_claim_the_disk_moved() {
-    let mut w = World::new("one");
-    let a = w.session();
-    let doc = w.load(a, &alive).doc_id;
-    w.type_at_start(a, doc, "x");
-    w.save(a, doc, "xone");
-
-    let result = w.load(a, &alive);
-
-    assert!(!result.disk_moved_under_clean_buffer);
-}
-
-#[test]
 fn a_lost_history_stays_lost_only_once_across_a_restart() {
     let mut w = World::new("one");
     let a = w.session();
@@ -471,42 +250,4 @@ fn a_lost_history_stays_lost_only_once_across_a_restart() {
     assert_eq!(restarted.recovered.content, "zyxone");
     assert_eq!(restarted.history_losses, Vec::new());
     assert_eq!(done_seqs(&restarted), vec![third]);
-}
-
-#[test]
-fn a_buffer_undone_to_the_baseline_stays_when_the_disk_text_was_already_shown_over_it() {
-    let mut w = World::new("one");
-    let a = w.session();
-    let doc = w.load(a, &alive).doc_id;
-    w.type_at_start(a, doc, "x");
-    w.external_rewrite("rewritten elsewhere");
-    let b = w.session();
-    assert_eq!(w.load(b, &always_dead).recovered.content, "xone");
-    w.undo_to(b, doc, Seq(0));
-
-    let c = w.session();
-    let result = w.load(c, &always_dead);
-
-    assert_eq!(result.recovered.content, "one");
-    assert!(!result.disk_moved_under_clean_buffer);
-    assert_eq!(result.sync.kind, SyncKind::DiskAhead);
-}
-
-#[test]
-fn a_disk_text_shown_before_the_last_save_does_not_keep_a_buffer_at_that_save() {
-    let mut w = World::new("one");
-    let a = w.session();
-    let doc = w.load(a, &alive).doc_id;
-    w.type_at_start(a, doc, "x");
-    w.external_rewrite("rewritten elsewhere");
-    let b = w.session();
-    w.load(b, &always_dead);
-    w.save(b, doc, "xone");
-    w.external_rewrite("rewritten elsewhere");
-
-    let c = w.session();
-    let result = w.load(c, &always_dead);
-
-    assert_eq!(result.recovered.content, "rewritten elsewhere");
-    assert!(result.disk_moved_under_clean_buffer);
 }

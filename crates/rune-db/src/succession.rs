@@ -111,3 +111,11 @@ fn transfer(
 #[cfg(test)]
 #[path = "succession_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "succession_outside_tests.rs"]
+mod outside_tests;
+
+#[cfg(test)]
+#[path = "succession_world.rs"]
+mod world;
