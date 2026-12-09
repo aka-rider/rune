@@ -41,6 +41,8 @@ pub mod graphics;
 pub mod guard;
 pub mod help;
 pub mod highlight;
+#[cfg(test)]
+mod hinted_chords_tests;
 pub(crate) mod history_persistence;
 pub mod keymap;
 pub mod launch;

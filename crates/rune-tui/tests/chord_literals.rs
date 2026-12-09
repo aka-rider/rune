@@ -1,7 +1,7 @@
 //! Every chord shown to the user is read from a binding table. A key
 //! chord spelled by hand in a message rots the day its binding moves, so
 //! production source may not contain one: no modifier glyph (⌘ ⌃ ⇧ ⌥) and
-//! no `^X` control-key spelling inside user-facing text.
+//! no `^X` control-key spelling and no bare `Esc` inside user-facing text.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs;
@@ -53,7 +53,23 @@ fn production_lines(text: &str) -> Vec<(usize, &str)> {
     kept
 }
 
+fn spells_the_escape_key(line: &str) -> bool {
+    line.match_indices("Esc").any(|(at, word)| {
+        let before = line.get(..at).and_then(|head| head.chars().next_back());
+        let after = line
+            .get(at + word.len()..)
+            .and_then(|tail| tail.chars().next());
+        ![before, after]
+            .into_iter()
+            .flatten()
+            .any(|c| c.is_alphanumeric() || c == '_')
+    })
+}
+
 fn spells_a_chord(line: &str) -> bool {
+    if spells_the_escape_key(line) {
+        return true;
+    }
     if MODIFIER_GLYPHS
         .iter()
         .chain(&MODIFIER_ESCAPES)
@@ -101,6 +117,9 @@ fn the_scanner_recognises_each_spelling_it_forbids() {
     assert!(spells_a_chord("\"press \u{2318}S\""));
     assert!(spells_a_chord("\"press \\u{21e7}\\u{2318}Y\""));
     assert!(spells_a_chord("\"^M to merge\""));
+    assert!(spells_a_chord("\"all done \u{2014} Esc closes\""));
+    assert!(!spells_a_chord("KeyCode::Escape => close()"));
+    assert!(!spells_a_chord("let escaped = Escalate;"));
     assert!(!spells_a_chord("\"press {save_key}\""));
     assert!(!spells_a_chord("let mask = a ^ b;"));
 }

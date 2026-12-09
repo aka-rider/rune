@@ -136,7 +136,10 @@ impl App {
 
     pub fn focus_title(&mut self) {
         if self.overlay_owns_focus() {
-            crate::messages::warn(self, "close the overlay first — Esc");
+            crate::messages::warn(
+                self,
+                format!("close the overlay first — {}", crate::binding::ESCAPE_LABEL),
+            );
             return;
         }
         if self.refuse_if_read_only(self.active_doc().read_only) {

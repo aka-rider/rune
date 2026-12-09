@@ -1,9 +1,10 @@
+use crate::binding::ESCAPE_LABEL;
 use crate::diff_view::keys::{DiffCommand, label_for as verb_key};
 use crate::global::{GlobalCommand, label_for as global_key};
 
 pub(crate) fn verb_hint() -> String {
     format!(
-        "{} take disk · {} keep yours · {}/{} next/prev · Esc close",
+        "{} take disk · {} keep yours · {}/{} next/prev · {ESCAPE_LABEL} close",
         verb_key(DiffCommand::TakeTheirs),
         verb_key(DiffCommand::TakeOurs),
         verb_key(DiffCommand::NextHunk),
@@ -20,7 +21,7 @@ pub(crate) fn finish_first_refusal() -> String {
 
 pub(crate) fn gate_open_status() -> String {
     format!(
-        "all conflicts resolved — {} or Esc completes the merge",
+        "all conflicts resolved — {} or {ESCAPE_LABEL} completes the merge",
         global_key(GlobalCommand::Merge)
     )
 }

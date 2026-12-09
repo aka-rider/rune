@@ -1,5 +1,7 @@
 use crate::keymap::{KeyCode, KeyInput, Mods};
 
+pub const ESCAPE_LABEL: &str = "Esc";
+
 // `Printable` matches any printable character regardless of which one, but
 // only on the table side of a match: the real terminal event always
 // carries a `KeyCode`, never a `KeyMatch`, so a wildcard can never itself
