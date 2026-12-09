@@ -1,3 +1,5 @@
+use rune_md::snapshot::Direction;
+use rune_tui::commands::document_edge_message;
 use rune_tui::document::ReadOnly;
 use rune_tui::focus::FocusTarget;
 use rune_tui::keymap::{Command, Motion};
@@ -35,10 +37,12 @@ pub fn nav_bounds(snap: &Snapshot) -> Option<Violation> {
 }
 
 /// `NAV-PROGRESS` (L2) — every `LineUp`/`LineDown`/`PageUp`/`PageDown`,
-/// extending or not, that reaches the editor shows the user something: a
-/// cursor moves, the viewport scrolls, focus moves (Up past the first row
-/// focuses the title), or a message is posted (the document ends there).
-/// On an editable document a lone cursor never moves against the key.
+/// extending or not, that reaches the editor shows the user something.
+/// On an editable document with one caret, `LineUp`/`LineDown` must move
+/// that caret; only at an end (Up on the first line, Down at the buffer
+/// end) may it instead hand focus to the title or post that end's own
+/// notice. Elsewhere — page motions, several carets, reading view — any
+/// moved cursor, scrolled viewport, moved focus or posted message counts.
 ///
 /// Only checked when the key demonstrably dispatched to the editor's motion
 /// command: the step is a `Key` that resolved to the motion, no Guard is
@@ -58,10 +62,26 @@ pub fn nav_progress(prev: &Snapshot, next: &Snapshot, ctx: &StepCtx) -> Option<V
     if prev.modal_open || prev.focus_target != FocusTarget::Editor || prev.active != next.active {
         return None;
     }
-    let shown = prev.cursors != next.cursors
-        || prev.painted.scroll_row != next.painted.scroll_row
-        || prev.focus_target != next.focus_target
-        || prev.message_posts != next.message_posts;
+    let caret_moved = prev.cursors != next.cursors;
+    let lone_editable_caret = prev.read_only == ReadOnly::No && prev.cursors.len() == 1;
+    let shown = match (lone_editable_caret, motion) {
+        (true, Motion::LineUp) => {
+            caret_moved
+                || (on_first_line(prev)
+                    && (prev.focus_target != next.focus_target
+                        || posted_edge_notice(prev, next, Direction::Up)))
+        }
+        (true, Motion::LineDown) => {
+            caret_moved
+                || (at_buffer_end(prev) && posted_edge_notice(prev, next, Direction::Down))
+        }
+        _ => {
+            caret_moved
+                || prev.painted.scroll_row != next.painted.scroll_row
+                || prev.focus_target != next.focus_target
+                || prev.message_posts != next.message_posts
+        }
+    };
     if !shown {
         return Some(violation(
             prev,
@@ -83,6 +103,22 @@ pub fn nav_progress(prev: &Snapshot, next: &Snapshot, ctx: &StepCtx) -> Option<V
         ));
     }
     None
+}
+
+fn on_first_line(snap: &Snapshot) -> bool {
+    let caret = snap.cursors.first().map_or(0, |cursor| cursor.position.get());
+    snap.line_starts.get(1).is_none_or(|&second| caret < second)
+}
+
+fn at_buffer_end(snap: &Snapshot) -> bool {
+    snap.cursors
+        .first()
+        .is_some_and(|cursor| cursor.position.get() == snap.content.len())
+}
+
+fn posted_edge_notice(prev: &Snapshot, next: &Snapshot, end: Direction) -> bool {
+    prev.message_posts != next.message_posts
+        && next.newest_message.as_deref() == Some(document_edge_message(end))
 }
 
 fn violation(prev: &Snapshot, what: String) -> Violation {

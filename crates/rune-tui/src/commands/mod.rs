@@ -7,6 +7,7 @@ pub mod edit_lines_move;
 pub mod edit_newline;
 mod edit_renumber;
 pub(crate) mod editor_exec;
+pub use editor_exec::document_edge_message;
 pub mod language;
 pub(crate) mod line_blocks;
 pub mod mouse;

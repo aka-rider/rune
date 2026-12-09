@@ -38,6 +38,13 @@ fn with_caret(position: usize) -> Snapshot {
     snap
 }
 
+fn posted(snap: &Snapshot, text: &str) -> Snapshot {
+    let mut after = snap.clone();
+    after.message_posts += 1;
+    after.newest_message = Some(text.to_string());
+    after
+}
+
 #[test]
 fn nav_progress_detects_a_down_that_changes_nothing() {
     let snap = with_caret(4);
@@ -95,11 +102,47 @@ fn nav_progress_accepts_a_caret_that_moved_with_the_key() {
 }
 
 #[test]
-fn nav_progress_accepts_a_message_saying_the_document_ends() {
+fn nav_progress_accepts_the_notice_that_the_document_ends() {
     let before = with_caret(CONTENT.len());
+    assert_eq!(
+        nav_progress(&before, &posted(&before, "End of document"), &down()),
+        None
+    );
+    let first_line = with_caret(1);
+    assert_eq!(
+        nav_progress(&first_line, &posted(&first_line, "Start of document"), &up()),
+        None
+    );
+}
+
+#[test]
+fn nav_progress_detects_a_down_that_only_scrolled_while_the_caret_is_stuck() {
+    let before = with_caret(4);
     let mut after = before.clone();
-    after.message_posts += 1;
-    assert_eq!(nav_progress(&before, &after, &down()), None);
+    after.painted.scroll_row = DisplayRow(1);
+    assert!(nav_progress(&before, &after, &down()).is_some());
+}
+
+#[test]
+fn nav_progress_detects_an_up_that_only_scrolled_while_the_caret_is_stuck() {
+    let before = with_caret(4);
+    let mut after = before.clone();
+    after.painted.scroll_row = DisplayRow(1);
+    assert!(nav_progress(&before, &after, &up()).is_some());
+}
+
+#[test]
+fn nav_progress_detects_an_unrelated_message_standing_in_for_movement() {
+    let before = with_caret(4);
+    assert!(nav_progress(&before, &posted(&before, "End of document"), &down()).is_some());
+    let at_end = with_caret(CONTENT.len());
+    assert!(nav_progress(&at_end, &posted(&at_end, "saved"), &down()).is_some());
+}
+
+#[test]
+fn nav_progress_detects_the_wrong_ends_notice() {
+    let at_end = with_caret(CONTENT.len());
+    assert!(nav_progress(&at_end, &posted(&at_end, "Start of document"), &down()).is_some());
 }
 
 #[test]

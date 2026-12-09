@@ -139,7 +139,7 @@ pub(crate) fn up_into_the_title(app: &mut App) {
     }
 }
 
-pub(crate) fn document_edge_message(direction: Direction) -> &'static str {
+pub fn document_edge_message(direction: Direction) -> &'static str {
     match direction {
         Direction::Up => "Start of document",
         Direction::Down => "End of document",

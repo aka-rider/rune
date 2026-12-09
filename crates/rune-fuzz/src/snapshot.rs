@@ -183,6 +183,7 @@ pub struct Snapshot {
     /// "was a message posted" as "did `status` change" is blind to that
     /// case. `MERGE-KEY-FEEDBACK` needs the distinction directly.
     pub message_posts: u64,
+    pub newest_message: Option<String>,
     pub nav_places: Vec<(DocumentId, usize, bool)>,
     pub nav_current: usize,
     pub buffer_len_by_doc: BTreeMap<DocumentId, usize>,
@@ -362,6 +363,7 @@ impl Snapshot {
             display_name_by_doc,
             active_last_sync: doc.last_sync,
             message_posts: rune_tui::messages::posts(app),
+            newest_message: rune_tui::messages::newest_text(app).map(str::to_string),
             nav_places,
             nav_current,
             buffer_len_by_doc,
