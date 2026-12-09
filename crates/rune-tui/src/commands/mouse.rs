@@ -3,7 +3,7 @@ use rune_core::cursor::{Cursor, CursorSet, CursorSpec};
 
 use crate::app::App;
 use crate::commands::mouse_drag::{
-    begin_editor_drag, editor_drag_is_live, end_text_drag, handle_left_drag,
+    begin_editor_drag, editor_drag_is_live, end_drag, end_text_drag, handle_left_drag,
 };
 use crate::commands::mouse_hit::hit_test;
 use crate::commands::nav::word_range_at;
@@ -31,14 +31,14 @@ pub fn handle(app: &mut App, input: MouseInput, effects: &mut Effects) {
     // out-of-window mouse-up has no second signal to recover from, and
     // swallowing input forever is worse than ending the drag one event
     // early.
-    if let Some(Drag::Splitter { .. }) = app.pointer.drag {
+    if let Some(Drag::Splitter { .. }) = app.pointer.drag() {
         match input.kind {
             MouseKind::Drag(MouseButton::Left) => {
                 splitter::drag(app, input, effects);
                 return;
             }
             MouseKind::Up(MouseButton::Left) => {
-                app.pointer.drag = None;
+                end_drag(app);
                 return;
             }
             MouseKind::Down(_)
@@ -47,7 +47,7 @@ pub fn handle(app: &mut App, input: MouseInput, effects: &mut Effects) {
             | MouseKind::ScrollUp
             | MouseKind::ScrollDown
             | MouseKind::ScrollLeft
-            | MouseKind::ScrollRight => app.pointer.drag = None,
+            | MouseKind::ScrollRight => end_drag(app),
         }
     }
 
@@ -55,7 +55,7 @@ pub fn handle(app: &mut App, input: MouseInput, effects: &mut Effects) {
     // moves the selection to whatever row is under the pointer, and a
     // release just ends the gesture — the palette itself is never closed
     // or executed by a drag, only by a click or Enter.
-    if let Some(Drag::Palette) = app.pointer.drag {
+    if let Some(Drag::Palette) = app.pointer.drag() {
         match input.kind {
             MouseKind::Drag(MouseButton::Left) => {
                 let area = app.frame_area();
@@ -68,7 +68,7 @@ pub fn handle(app: &mut App, input: MouseInput, effects: &mut Effects) {
                 return;
             }
             MouseKind::Up(MouseButton::Left) => {
-                app.pointer.drag = None;
+                end_drag(app);
                 return;
             }
             MouseKind::Down(_)
@@ -77,7 +77,7 @@ pub fn handle(app: &mut App, input: MouseInput, effects: &mut Effects) {
             | MouseKind::ScrollUp
             | MouseKind::ScrollDown
             | MouseKind::ScrollLeft
-            | MouseKind::ScrollRight => app.pointer.drag = None,
+            | MouseKind::ScrollRight => end_drag(app),
         }
     }
 
@@ -86,12 +86,12 @@ pub fn handle(app: &mut App, input: MouseInput, effects: &mut Effects) {
     // rect the pointer currently sits over, so a drag that has wandered
     // outside its origin pane (or a release out past the frame edge) still
     // reaches the document it began on instead of being dropped silently.
-    if let Some(Drag::Editor(drag)) = app.pointer.drag
+    if let Some(Drag::Editor(drag)) = app.pointer.drag()
         && !editor_drag_is_live(app, drag)
     {
         end_text_drag(app);
     }
-    if let Some(drag @ (Drag::Editor(_) | Drag::Messages { .. })) = app.pointer.drag {
+    if let Some(drag @ (Drag::Editor(_) | Drag::Messages { .. })) = app.pointer.drag() {
         match input.kind {
             MouseKind::Drag(MouseButton::Left) => {
                 match drag {
@@ -237,7 +237,7 @@ fn handle_palette_down(
     input: MouseInput,
     effects: &mut Effects,
 ) {
-    app.pointer.drag = Some(Drag::Palette);
+    app.pointer.begin_drag(Drag::Palette);
     if let Some(row) = palette_row_at(app, rect, input) {
         crate::palette::keys::click_row(app, row, effects);
     }
@@ -294,7 +294,7 @@ fn handle_left_down(app: &mut App, input: MouseInput, col: u16, row: u16, effect
             anchor: BufferOffset(offset),
             desired_col: VisualCol(desired_col),
         }]));
-        app.pointer.drag = None;
+        end_drag(app);
         navigate::follow(app, effects);
         return;
     }
@@ -309,7 +309,7 @@ fn handle_left_down(app: &mut App, input: MouseInput, col: u16, row: u16, effect
             anchor: BufferOffset(offset),
             desired_col: VisualCol(desired_col),
         }));
-        app.pointer.drag = None;
+        end_drag(app);
         return;
     }
 
@@ -334,7 +334,7 @@ fn handle_left_down(app: &mut App, input: MouseInput, col: u16, row: u16, effect
     if place_click_cursor(doc, offset, desired_col, count) {
         begin_editor_drag(app, offset);
     } else {
-        app.pointer.drag = None;
+        end_drag(app);
     }
 }
 

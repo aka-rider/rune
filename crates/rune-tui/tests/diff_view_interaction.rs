@@ -310,7 +310,7 @@ fn a_drag_starting_outside_the_diff_band_still_selects_text() {
     );
 
     assert!(matches!(
-        app.pointer.drag,
+        app.pointer.drag(),
         Some(rune_tui::pointer::Drag::Editor(_))
     ));
 }

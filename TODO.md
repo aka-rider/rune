@@ -47,21 +47,6 @@ finished never reaches `ProjectQuery`. Fix candidate: an `Action` that delivers 
 like `ConfirmTimeout`. The invariants `FIND-REPLACE-NO-DISK` and `FIND-WALK-DRAINS` only look at the
 seed document's file, not at the seeded sibling files.
 
-## The caret is not drawn on a rendered image's rows
-
-When the caret sits on the anchor line of a rendered image (`![alt](path)` with the image shown), the
-editor draws no caret cell on the image's rows. Vertical motion still moves through the line, because
-`CaretRows` in `crates/rune-md/src/snapshot/caret_rows.rs` places the caret on the anchor's wrap row,
-but the user cannot see where the caret is until it leaves the image. Fix candidate: draw the caret on
-the anchor row's first cell, or reveal the image's source line while the caret is on it, the way a
-table reveals.
-
-## Add cursor above/below does nothing, silently, at the document's edges
-
-`add_cursor` in `crates/rune-tui/src/commands/multi.rs` returns without feedback when the extreme
-cursor is already on the first line (above) or the last line (below). The keystroke is swallowed.
-Fix: post the same "Start of document" / "End of document" message vertical motion posts
-(`editor_exec::document_edge_message`).
 
 ## SAVE-CLEAN-MATCHES-DISK fired once (found by `make test-fuzz`)
 
@@ -105,13 +90,6 @@ boundary. Not covered by `make perf-guard`; add a table-cell case next to
 list indent (`container_indent`). A blockquote prefix is not indent: the quote bar is line decor, which the
 table line carries but the layout width does not subtract. Not reproduced yet: render a Grid or Pivoted table
 inside `> ` at a narrow width and check whether the rightmost cells are clipped by the bar's cell width.
-
-## Dragging a selection past the top or bottom edge does not scroll
-
-`handle_left_drag` in `commands/mouse.rs` ignores a drag whose pointer row is outside the editor, so a mouse
-selection cannot extend to text above or below the visible rows. The sideways case is solved: a pointer held
-beside the pane replays the drag from the `DragAutoscroll` timer tick. Vertical needs the same tick, scrolling
-by rows (`nav_scroll::scroll_lines`) instead of relying on the caret clamp.
 
 ## Persistent undo: a long session's journal is never trimmed while it runs
 

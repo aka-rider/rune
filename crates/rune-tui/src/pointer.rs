@@ -177,14 +177,39 @@ pub struct PointerState {
     pub last_click: Option<(Instant, u16, u16)>,
     pub click_count: u8,
     pub last_row_index: Option<usize>,
-    pub drag: Option<Drag>,
-    /// The latest pointer report of a text drag in the editor: the timer
-    /// tick replays it while the pointer rests outside the pane and
-    /// terminals send no further motion.
-    pub last_drag_input: Option<MouseInput>,
+    drag: Option<Drag>,
+    held_input: Option<MouseInput>,
 }
 
 impl PointerState {
+    pub fn drag(&self) -> Option<Drag> {
+        self.drag
+    }
+
+    pub(crate) fn begin_drag(&mut self, drag: Drag) {
+        self.drag = Some(drag);
+        self.held_input = None;
+    }
+
+    pub(crate) fn end_drag(&mut self) {
+        self.drag = None;
+        self.held_input = None;
+    }
+
+    // The latest report of a text drag whose pointer rests outside the pane:
+    // terminals send no further motion, so the autoscroll tick replays it.
+    pub(crate) fn hold(&mut self, input: MouseInput) {
+        self.held_input = Some(input);
+    }
+
+    pub(crate) fn release(&mut self) {
+        self.held_input = None;
+    }
+
+    pub(crate) fn held(&self) -> Option<MouseInput> {
+        self.held_input
+    }
+
     // Caps at 3: a fourth quick click in place is treated the same as a
     // triple.
     pub fn register_click(&mut self, now: Instant, col: u16, row: u16) -> u8 {
@@ -225,6 +250,40 @@ impl PointerState {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    fn report() -> MouseInput {
+        MouseInput {
+            kind: MouseKind::Drag(MouseButton::Left),
+            column: 0,
+            row: 0,
+            shift: false,
+            alt: false,
+            ctrl: false,
+        }
+    }
+
+    #[test]
+    fn ending_a_drag_forgets_the_pointer_report_it_held() {
+        let mut pointer = PointerState::default();
+        pointer.begin_drag(Drag::Palette);
+        pointer.hold(report());
+
+        pointer.end_drag();
+
+        assert!(pointer.drag().is_none());
+        assert!(pointer.held().is_none());
+    }
+
+    #[test]
+    fn a_new_drag_never_inherits_the_report_held_by_the_last_one() {
+        let mut pointer = PointerState::default();
+        pointer.begin_drag(Drag::Palette);
+        pointer.hold(report());
+
+        pointer.begin_drag(Drag::Palette);
+
+        assert!(pointer.held().is_none());
+    }
 
     #[test]
     fn clicks_within_the_window_and_distance_form_a_multi_click_run() {

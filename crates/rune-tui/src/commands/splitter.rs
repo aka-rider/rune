@@ -27,7 +27,7 @@ pub fn begin(app: &mut App, input: MouseInput) -> bool {
         && contains(splitter, input.column, input.row)
     {
         let grab_delta = left.width as i32 - (input.column as i32 - left.x as i32 + 1);
-        app.pointer.drag = Some(Drag::Splitter {
+        app.pointer.begin_drag(Drag::Splitter {
             which: Splitter::DiffPanes,
             grab_delta,
         });
@@ -43,7 +43,7 @@ pub fn begin(app: &mut App, input: MouseInput) -> bool {
     {
         let explorer_h = divider.y.saturating_sub(left_block.y.saturating_add(1));
         let grab_delta = explorer_h as i32 - (input.row as i32 - (left_block.y as i32 + 1));
-        app.pointer.drag = Some(Drag::Splitter {
+        app.pointer.begin_drag(Drag::Splitter {
             which: Splitter::ExplorerTabs,
             grab_delta,
         });
@@ -54,7 +54,7 @@ pub fn begin(app: &mut App, input: MouseInput) -> bool {
         && contains(splitter, input.column, input.row)
     {
         let grab_delta = left_block.width as i32 - (input.column as i32 + 1);
-        app.pointer.drag = Some(Drag::Splitter {
+        app.pointer.begin_drag(Drag::Splitter {
             which: Splitter::LeftColumn,
             grab_delta,
         });
@@ -69,7 +69,7 @@ pub fn begin(app: &mut App, input: MouseInput) -> bool {
 /// motion just collapsed the section that had it — otherwise keystrokes
 /// keep routing to a pane with no on-screen presence.
 pub fn drag(app: &mut App, input: MouseInput, effects: &mut Effects) {
-    let Some(Drag::Splitter { which, grab_delta }) = app.pointer.drag else {
+    let Some(Drag::Splitter { which, grab_delta }) = app.pointer.drag() else {
         return;
     };
     if matches!(which, Splitter::LeftColumn) && app.left_column_overlay() {
@@ -131,7 +131,7 @@ mod tests {
     fn dragging_the_column_away_and_the_toggle_command_reach_the_same_state() {
         let mut dragged = app_with_explorer_focused();
         let mut effects = Effects::default();
-        dragged.pointer.drag = Some(Drag::Splitter {
+        dragged.pointer.begin_drag(Drag::Splitter {
             which: Splitter::LeftColumn,
             grab_delta: 0,
         });
@@ -171,7 +171,7 @@ mod tests {
         crate::filesearch::open(&mut app, &mut effects);
 
         let before = app.splits.left;
-        app.pointer.drag = Some(Drag::Splitter {
+        app.pointer.begin_drag(Drag::Splitter {
             which: Splitter::LeftColumn,
             grab_delta: 0,
         });

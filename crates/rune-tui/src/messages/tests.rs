@@ -46,7 +46,7 @@ fn a_click_with_a_vetoed_focus_transition_never_selects_text() {
         "the invalid name must keep vetoing the transition"
     );
     assert!(
-        app.pointer.drag.is_none(),
+        app.pointer.drag().is_none(),
         "a click that never focused the pane must not latch a drag"
     );
     assert!(

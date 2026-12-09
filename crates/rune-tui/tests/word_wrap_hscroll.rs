@@ -273,5 +273,5 @@ fn a_paste_during_a_held_drag_ends_it_so_the_next_tick_cannot_replay_the_old_anc
     autoscroll_tick(&mut app);
 
     assert_eq!(app.active_doc().buffer().content(), after_paste);
-    assert!(app.pointer.drag.is_none());
+    assert!(app.pointer.drag().is_none());
 }
