@@ -1,6 +1,8 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use crate::generation::{DragHold, DragHoldGen, GenCounter};
+
 // A mouse button, decoupled from `termina::event::MouseButton`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MouseButton {
@@ -178,7 +180,14 @@ pub struct PointerState {
     pub click_count: u8,
     pub last_row_index: Option<usize>,
     drag: Option<Drag>,
-    held_input: Option<MouseInput>,
+    held: Option<Held>,
+    hold_generation: GenCounter<DragHold>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Held {
+    input: MouseInput,
+    generation: DragHoldGen,
 }
 
 impl PointerState {
@@ -188,26 +197,30 @@ impl PointerState {
 
     pub(crate) fn begin_drag(&mut self, drag: Drag) {
         self.drag = Some(drag);
-        self.held_input = None;
+        self.held = None;
     }
 
     pub(crate) fn end_drag(&mut self) {
         self.drag = None;
-        self.held_input = None;
+        self.held = None;
     }
 
     // The latest report of a text drag whose pointer rests outside the pane:
     // terminals send no further motion, so the autoscroll tick replays it.
-    pub(crate) fn hold(&mut self, input: MouseInput) {
-        self.held_input = Some(input);
+    pub(crate) fn hold(&mut self, input: MouseInput) -> DragHoldGen {
+        let generation = self.hold_generation.mint();
+        self.held = Some(Held { input, generation });
+        generation
     }
 
     pub(crate) fn release(&mut self) {
-        self.held_input = None;
+        self.held = None;
     }
 
-    pub(crate) fn held(&self) -> Option<MouseInput> {
-        self.held_input
+    pub(crate) fn held_for(&self, generation: DragHoldGen) -> Option<MouseInput> {
+        self.held
+            .filter(|held| held.generation == generation)
+            .map(|held| held.input)
     }
 
     // Caps at 3: a fourth quick click in place is treated the same as a
@@ -266,23 +279,35 @@ mod tests {
     fn ending_a_drag_forgets_the_pointer_report_it_held() {
         let mut pointer = PointerState::default();
         pointer.begin_drag(Drag::Palette);
-        pointer.hold(report());
+        let held = pointer.hold(report());
 
         pointer.end_drag();
 
         assert!(pointer.drag().is_none());
-        assert!(pointer.held().is_none());
+        assert!(pointer.held_for(held).is_none());
     }
 
     #[test]
     fn a_new_drag_never_inherits_the_report_held_by_the_last_one() {
         let mut pointer = PointerState::default();
         pointer.begin_drag(Drag::Palette);
-        pointer.hold(report());
+        let held = pointer.hold(report());
 
         pointer.begin_drag(Drag::Palette);
 
-        assert!(pointer.held().is_none());
+        assert!(pointer.held_for(held).is_none());
+    }
+
+    #[test]
+    fn a_newer_hold_makes_the_report_an_older_tick_carries_stale() {
+        let mut pointer = PointerState::default();
+        pointer.begin_drag(Drag::Palette);
+        let older = pointer.hold(report());
+
+        let newer = pointer.hold(report());
+
+        assert!(pointer.held_for(older).is_none());
+        assert_eq!(pointer.held_for(newer), Some(report()));
     }
 
     #[test]

@@ -102,6 +102,7 @@ pub struct DirLoad;
 pub struct ImageDecode;
 pub struct MessagesCollapse;
 pub struct Preview;
+pub struct DragHold;
 
 pub type RenameGen = Generation<Rename>;
 pub type MergeGen = Generation<Merge>;
@@ -118,3 +119,4 @@ pub type DirLoadGen = Generation<DirLoad>;
 pub type ImageDecodeGen = Generation<ImageDecode>;
 pub type MessagesCollapseGen = Generation<MessagesCollapse>;
 pub type PreviewGen = Generation<Preview>;
+pub type DragHoldGen = Generation<DragHold>;

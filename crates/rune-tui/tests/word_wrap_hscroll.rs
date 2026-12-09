@@ -117,17 +117,20 @@ fn mouse(app: &mut App, kind: MouseKind, column: u16) {
     app.sync_view();
 }
 
-fn autoscroll_tick(app: &mut App) {
+fn deliver(app: &mut App, msg: Msg) {
     let mut effects = Effects::default();
-    app::update(
-        app,
-        Msg::Timer {
-            key: TimerMsgKey::DragAutoscroll,
-            generation: 0,
-        },
-        &mut effects,
-    );
+    app::update(app, msg, &mut effects);
     app.sync_view();
+}
+
+fn in_flight_tick(app: &App) -> Msg {
+    app.take_armed_timer(TimerMsgKey::DragAutoscroll)
+        .expect("the held pointer armed a tick")
+}
+
+fn autoscroll_tick(app: &mut App) {
+    let tick = in_flight_tick(app);
+    deliver(app, tick);
 }
 
 fn selection_end(app: &App) -> usize {
@@ -173,6 +176,7 @@ fn a_held_pointer_keeps_scrolling_on_each_timer_tick() {
 #[test]
 fn a_tick_after_the_button_is_released_does_nothing() {
     let mut app = drag_past_the_right_edge();
+    let in_flight = in_flight_tick(&app);
     mouse(
         &mut app,
         MouseKind::Up(MouseButton::Left),
@@ -180,7 +184,7 @@ fn a_tick_after_the_button_is_released_does_nothing() {
     );
     let (col, end) = (scroll_col(&app), selection_end(&app));
 
-    autoscroll_tick(&mut app);
+    deliver(&mut app, in_flight);
 
     assert_eq!((scroll_col(&app), selection_end(&app)), (col, end));
 }
@@ -188,10 +192,11 @@ fn a_tick_after_the_button_is_released_does_nothing() {
 #[test]
 fn a_tick_after_the_pointer_came_back_into_the_pane_does_not_replay_the_old_drag() {
     let mut app = drag_past_the_right_edge();
+    let in_flight = in_flight_tick(&app);
     mouse(&mut app, MouseKind::Drag(MouseButton::Left), 20);
     let (col, end) = (scroll_col(&app), selection_end(&app));
 
-    autoscroll_tick(&mut app);
+    deliver(&mut app, in_flight);
     mouse(&mut app, MouseKind::Up(MouseButton::Left), 20);
 
     assert_eq!(
@@ -243,10 +248,11 @@ fn select_all_then_type_x(app: &mut App) {
 #[test]
 fn a_tick_after_select_all_does_not_replay_the_drag() {
     let mut app = drag_past_the_right_edge();
+    let in_flight = in_flight_tick(&app);
     press(&mut app, KeyCode::Char('a'), tui_edit_common::SUP);
     let len = app.active_doc().buffer().len();
 
-    autoscroll_tick(&mut app);
+    deliver(&mut app, in_flight);
 
     let selection = app.active_doc().cursors().primary().selection_range();
     assert_eq!((selection.0.get(), selection.1.get()), (0, len));
@@ -255,9 +261,10 @@ fn a_tick_after_select_all_does_not_replay_the_drag() {
 #[test]
 fn a_tick_after_a_keyboard_edit_does_not_replay_a_drag_anchored_in_the_old_text() {
     let mut app = drag_past_the_right_edge();
+    let in_flight = in_flight_tick(&app);
     select_all_then_type_x(&mut app);
 
-    autoscroll_tick(&mut app);
+    deliver(&mut app, in_flight);
 
     assert_eq!(app.active_doc().buffer().content(), "x");
     assert_eq!(app.active_doc().cursors().primary().position.get(), 1);
@@ -266,11 +273,12 @@ fn a_tick_after_a_keyboard_edit_does_not_replay_a_drag_anchored_in_the_old_text(
 #[test]
 fn a_paste_during_a_held_drag_ends_it_so_the_next_tick_cannot_replay_the_old_anchor() {
     let mut app = drag_past_the_right_edge();
+    let in_flight = in_flight_tick(&app);
     let mut effects = Effects::default();
     app::update(&mut app, Msg::Paste("x".to_string()), &mut effects);
     let after_paste = app.active_doc().buffer().content().to_string();
 
-    autoscroll_tick(&mut app);
+    deliver(&mut app, in_flight);
 
     assert_eq!(app.active_doc().buffer().content(), after_paste);
     assert!(app.pointer.drag().is_none());

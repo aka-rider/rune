@@ -104,7 +104,7 @@ impl Viewport {
     // `off <= height - 1 - off` still holds. The plainer `height / 2` would
     // let the two bounds cross on an even-height viewport, breaking the
     // one-step convergence `SYNC-IDEMPOTENT` requires.
-    fn effective_scrolloff(&self) -> usize {
+    pub(crate) fn effective_scrolloff(&self) -> usize {
         let height = self.height as usize;
         (self.scrolloff as usize).min(height.saturating_sub(1) / 2)
     }
