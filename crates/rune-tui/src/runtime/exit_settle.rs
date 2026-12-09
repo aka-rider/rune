@@ -278,3 +278,7 @@ fn react(app: &mut App, msg: Msg, tx: &Sender<Msg>, publishers: &PublishThreads)
 #[cfg(test)]
 #[path = "exit_settle_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "exit_settle_file_op_tests.rs"]
+mod file_op_tests;

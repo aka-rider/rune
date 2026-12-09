@@ -1,12 +1,6 @@
 //! Opening an image file as a read-only image document — the
 //! producer's synthesized rows actually scroll, the save/highlight guards
 //! actually fire, and the info card renders on a non-Kitty terminal.
-//!
-//! The document actually renders pixels — the decode `Cmd`'s reply
-//! drives `ImageStatus::Live`, real placeholder cells carry the allocated
-//! id as a 24-bit colour, the row count reserved matches the fit-to-width
-//! footprint, and scrolling clips through the SAME `visible_rows` chokepoint
-//! already proved for the info card.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use std::path::Path;
@@ -17,6 +11,7 @@ use rune_core::coords::DisplayRow;
 use rune_syntax::DocumentKind;
 use rune_tui::app::{App, update};
 use rune_tui::commands::nav_scroll;
+use rune_tui::focus::FocusChange;
 use rune_tui::graphics::ImageStatus;
 use rune_tui::keymap::{KeyCode, KeyInput, Mods};
 use rune_tui::pane::Pane;
@@ -26,6 +21,11 @@ use rune_tui::workspace;
 use rune_vfs::{Mem, Vfs, VfsTestExt};
 
 const X_PNG: &[u8] = include_bytes!("../../../testdata/assets/x.png");
+
+fn focus_editor(app: &mut App) {
+    let change = app.set_focus_pane(Pane::Editor, &mut Effects::default());
+    assert_eq!(change, FocusChange::Moved);
+}
 
 fn app_with_image() -> (App, rune_tui::document::DocumentId) {
     let mem = Arc::new(Mem::new());
@@ -129,10 +129,7 @@ fn super_s_on_an_image_document_saves_nothing_and_never_focuses_the_title() {
     app.active = id;
     // `focus` is private by design — exactly three functions may write it,
     // so go through the setter rather than widening the field for a test.
-    assert_eq!(
-        app.set_focus_pane(Pane::Editor, &mut Effects::default()),
-        rune_tui::focus::FocusChange::Moved
-    );
+    focus_editor(&mut app);
 
     let mut effects = Effects::default();
     update(
@@ -360,10 +357,7 @@ fn ctrl_w_on_a_live_image_document_emits_encode_delete() {
     decode_x_png_via_update(&mut app, id);
     let image_id = app.doc(id).unwrap().image().unwrap().id;
     app.active = id;
-    assert_eq!(
-        app.set_focus_pane(Pane::Editor, &mut Effects::default()),
-        rune_tui::focus::FocusChange::Moved
-    );
+    focus_editor(&mut app);
 
     let mut effects = Effects::default();
     update(
@@ -402,10 +396,7 @@ fn reload_on_a_live_image_document_reloads_under_the_same_id() {
     decode_x_png_via_update(&mut app, id);
     let image_id = app.doc(id).unwrap().image().unwrap().id;
     app.active = id;
-    assert_eq!(
-        app.set_focus_pane(Pane::Editor, &mut Effects::default()),
-        rune_tui::focus::FocusChange::Moved
-    );
+    focus_editor(&mut app);
 
     let effects = pick_reload_via_palette(&mut app);
     assert_eq!(effects.cmds.len(), 1, "reload must spawn exactly one Cmd");
@@ -453,10 +444,7 @@ fn reload_on_a_non_image_document_is_refused() {
         .copied()
         .expect("a second (markdown) document from App::new");
     workspace::switch_to(&mut app, markdown_id);
-    assert_eq!(
-        app.set_focus_pane(Pane::Editor, &mut Effects::default()),
-        rune_tui::focus::FocusChange::Moved
-    );
+    focus_editor(&mut app);
 
     let effects = pick_reload_via_palette(&mut app);
 
