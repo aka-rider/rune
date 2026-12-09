@@ -14,7 +14,9 @@ use rune_core::coords::VisualCol;
 use rune_core::cursor::CursorSet;
 use rune_syntax::wrap::WrapMode;
 use rune_tui::app::App;
+use rune_tui::keymap::{KeyCode, KeyInput, Mods};
 use rune_tui::render::{self, Cell};
+use rune_tui::runtime::{Effects, Msg};
 use rune_vfs::Mem;
 
 const WIDTH: u16 = 50;
@@ -93,7 +95,7 @@ fn line_end_col(app: &mut App) -> usize {
 }
 
 fn assert_window_matches_whole_line(app: &mut App, scroll_col: usize) {
-    let whole = render_at(app, WIDTH + u16::try_from(scroll_col).unwrap(), 0);
+    let whole = render_at(app, 2 * WIDTH + u16::try_from(scroll_col).unwrap(), 0);
     let window = render_at(app, WIDTH, scroll_col);
     assert_eq!(whole.len(), window.len());
     for (i, (whole_row, window_row)) in whole.iter().zip(&window).enumerate() {
@@ -153,5 +155,58 @@ fn a_selection_across_the_window_edges_matches_the_whole_line() {
     app.active_doc_mut().select_range(start, end_byte);
     for scroll_col in scroll_cols(end) {
         assert_window_matches_whole_line(&mut app, scroll_col);
+    }
+}
+
+fn press(app: &mut App, code: KeyCode, mods: Mods) {
+    let mut effects = Effects::default();
+    rune_tui::app::update(app, Msg::Key(KeyInput { code, mods }), &mut effects);
+    app.sync_view();
+}
+
+fn type_text(app: &mut App, text: &str) {
+    for c in text.chars() {
+        press(app, KeyCode::Char(c), Mods::NONE);
+    }
+}
+
+fn previewing(find: &str, replace: &str) -> App {
+    let mut app = app();
+    let ctrl = Mods {
+        ctrl: true,
+        ..Mods::NONE
+    };
+    press(&mut app, KeyCode::Char('f'), ctrl);
+    type_text(&mut app, find);
+    press(&mut app, KeyCode::Char('r'), ctrl);
+    type_text(&mut app, replace);
+    app
+}
+
+#[test]
+fn a_replacement_previewed_wider_narrower_or_blank_shows_the_same_columns_as_the_whole_line() {
+    for (find, replace, shown_text) in [
+        (
+            "c d",
+            "\u{4e16}\u{4e16}\u{4e16}",
+            "\u{4e16}\u{4e16}\u{4e16}",
+        ),
+        ("\u{597d}c", "z", "z"),
+        ("d\u{4e16}", "", "   "),
+    ] {
+        let mut app = previewing(find, replace);
+        let end = line_end_col(&mut app);
+        let whole: String = render_at(&mut app, u16::MAX, 0)
+            .iter()
+            .flatten()
+            .map(|cell| cell.text.as_str())
+            .collect();
+        assert!(
+            whole.matches(shown_text).count() > 1_000,
+            "{find:?} must preview as {shown_text:?} along every long line, or this compares nothing"
+        );
+        for scroll_col in scroll_cols(end) {
+            assert_window_matches_whole_line(&mut app, scroll_col);
+        }
     }
 }

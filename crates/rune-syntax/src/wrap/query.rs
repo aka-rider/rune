@@ -308,7 +308,9 @@ impl WrapSnapshot {
         let Some(seg) = self.segment_at(row) else {
             return 0;
         };
-        seg.columns.cells_before(content, &seg.spans, byte_col)
+        seg.columns
+            .boundary_at_or_past(content, &seg.spans, byte_col)
+            .cells
     }
 
     pub fn model_line_to_first_row(&self, line: usize) -> usize {

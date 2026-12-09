@@ -4,22 +4,33 @@ use rune_syntax::wrap::{ColumnStop, WrapSegment};
 use super::Cell;
 use super::cell::segment_window;
 use super::decor::{decor_cell_width, decor_row_cells};
+use super::splices::Splices;
 use crate::theme::Theme;
 use crate::viewport::Viewport;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RowWindow {
     Pinned,
-    Columns { origin: usize },
+    Columns { origin: usize, shift: isize },
 }
 
 impl RowWindow {
-    pub(super) const WHOLE: RowWindow = RowWindow::Columns { origin: 0 };
+    pub(super) const WHOLE: RowWindow = RowWindow::Columns {
+        origin: 0,
+        shift: 0,
+    };
 
     pub(super) fn origin(self) -> usize {
         match self {
             RowWindow::Pinned => 0,
-            RowWindow::Columns { origin } => origin,
+            RowWindow::Columns { origin, .. } => origin,
+        }
+    }
+
+    pub(super) fn spliced_origin(self) -> usize {
+        match self {
+            RowWindow::Pinned => 0,
+            RowWindow::Columns { origin, shift } => origin.saturating_add_signed(shift),
         }
     }
 }
@@ -35,36 +46,57 @@ pub(super) fn spans_the_viewport(row: &SnapshotRow) -> bool {
 // The cells of the columns `viewport` shows, starting from the column index
 // stop before its left edge: the cells between that stop and the edge
 // stay, so the passes keyed by column see the same cells they would on the
-// whole row, offset by the window's origin.
+// whole row, offset by the window's origin. `splices` widen or narrow the
+// row once the replace preview is in place, so the edges are found in
+// spliced columns and never cut a spliced match.
 pub(super) fn window_cells(
     theme: &Theme,
     content: &str,
     row: &SnapshotRow,
     segment: &WrapSegment,
     viewport: &Viewport,
+    splices: &Splices,
 ) -> (Vec<Cell>, RowWindow) {
     let decor = usize::from(decor_cell_width(row));
     let scroll = viewport.scroll_col.0;
-    let from = if scroll > decor {
-        segment.columns().seek_before(scroll - decor)
+    let spans = &segment.spans;
+    let spliced_col = |stop: &ColumnStop| {
+        stop.cells
+            .saturating_add_signed(splices.shift_at(stop.offset(spans)))
+    };
+    let mut from = if scroll > decor {
+        segment
+            .columns()
+            .last_stop_where(|stop| spliced_col(stop) < scroll - decor)
     } else {
         ColumnStop::default()
     };
+    while let Some(start) = splices.start_around(from.offset(spans)) {
+        from = segment
+            .columns()
+            .last_stop_where(|stop| stop.offset(spans) <= start);
+    }
     let limit = right_edge(viewport).saturating_sub(decor);
-    let text = segment_window(theme, content, &segment.spans, from, limit);
+    let done = |byte: usize, col: usize| {
+        splices.start_around(byte).is_none()
+            && col.saturating_add_signed(splices.shift_at(byte)) >= limit
+    };
+    let mut cells = Vec::new();
     if from == ColumnStop::default() {
-        let mut cells = decor_row_cells(theme, row);
-        cells.extend(text);
+        cells = decor_row_cells(theme, row);
+        segment_window(&mut cells, theme, content, spans, from, done);
         return (cells, RowWindow::WHOLE);
     }
+    segment_window(&mut cells, theme, content, spans, from, done);
     let origin = decor + from.cells;
-    (text, RowWindow::Columns { origin })
+    let shift = splices.shift_at(from.offset(spans));
+    (cells, RowWindow::Columns { origin, shift })
 }
 
 pub(super) fn scroll_columns(rows: &mut [Vec<Cell>], windows: &[RowWindow], scroll_col: usize) {
     for (cells, window) in rows.iter_mut().zip(windows) {
-        if let RowWindow::Columns { origin, .. } = *window {
-            drop_leading_columns(cells, scroll_col.saturating_sub(origin));
+        if let RowWindow::Columns { .. } = window {
+            drop_leading_columns(cells, scroll_col.saturating_sub(window.spliced_origin()));
         }
     }
 }

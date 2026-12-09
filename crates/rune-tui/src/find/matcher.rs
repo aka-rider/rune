@@ -63,6 +63,10 @@ impl Matcher {
             .collect()
     }
 
+    pub(crate) fn replaces_literally(&self) -> bool {
+        self.literal_replacement
+    }
+
     pub(crate) fn replacement_at(
         &self,
         hay: &str,

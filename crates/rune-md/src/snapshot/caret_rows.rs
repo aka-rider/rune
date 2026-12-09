@@ -5,6 +5,7 @@ use rune_core::coords::{
 };
 use rune_syntax::wrap::ClusterStop;
 
+use super::indexed_row::{IndexedRow, Stop};
 use crate::element::doc::ViewSnapshotsInner;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,36 +41,45 @@ pub enum Step {
     Edge,
 }
 
-#[derive(Clone, Copy, Debug)]
-struct Stop {
-    col: usize,
-    offset: usize,
-}
-
 #[derive(Debug)]
-struct Row {
-    wrap_row: usize,
-    first: Stop,
-    rest: Vec<Stop>,
+enum Row<'a> {
+    Listed {
+        wrap_row: usize,
+        first: Stop,
+        rest: Vec<Stop>,
+    },
+    Indexed(IndexedRow<'a>),
 }
 
-impl Row {
-    fn new(wrap_row: usize, stops: &[Stop]) -> Option<Row> {
+impl Row<'_> {
+    fn listed(wrap_row: usize, stops: &[Stop]) -> Option<Row<'static>> {
         let (&first, rest) = stops.split_first()?;
-        Some(Row {
+        Some(Row::Listed {
             wrap_row,
             first,
             rest: rest.to_vec(),
         })
     }
 
+    fn wrap_row(&self) -> usize {
+        match self {
+            Row::Listed { wrap_row, .. } => *wrap_row,
+            Row::Indexed(row) => row.wrap_row,
+        }
+    }
+
     fn pick(&self, desired: VisualCol) -> BufferOffset {
-        let stop = std::iter::once(self.first)
-            .chain(self.rest.iter().copied())
-            .take_while(|s| s.col <= desired.0)
-            .last()
-            .unwrap_or(self.first);
-        BufferOffset(stop.offset)
+        match self {
+            Row::Listed { first, rest, .. } => {
+                let stop = std::iter::once(*first)
+                    .chain(rest.iter().copied())
+                    .take_while(|s| s.col <= desired.0)
+                    .last()
+                    .unwrap_or(*first);
+                BufferOffset(stop.offset)
+            }
+            Row::Indexed(row) => row.pick(desired),
+        }
     }
 }
 
@@ -139,7 +149,11 @@ impl<'a> CaretRows<'a> {
         })
     }
 
-    fn adjacent_line_rows(&self, from: usize, direction: Direction) -> Option<(usize, Vec<Row>)> {
+    fn adjacent_line_rows(
+        &self,
+        from: usize,
+        direction: Direction,
+    ) -> Option<(usize, Vec<Row<'a>>)> {
         let mut line = from;
         loop {
             line = match direction {
@@ -176,11 +190,11 @@ impl<'a> CaretRows<'a> {
         }
     }
 
-    fn row_index(&self, line_rows: &[Row], offset: BufferOffset) -> usize {
+    fn row_index(&self, line_rows: &[Row<'_>], offset: BufferOffset) -> usize {
         let here = self.wrap_point(offset.get()).row;
         line_rows
             .iter()
-            .rposition(|r| r.wrap_row <= here)
+            .rposition(|r| r.wrap_row() <= here)
             .unwrap_or(0)
     }
 
@@ -199,7 +213,7 @@ impl<'a> CaretRows<'a> {
         let mut last = None;
         for line in first_line..self.buf.line_count() {
             for row in self.line_rows(line) {
-                let drawn = self.view.display.wrap_to_display(WrapRow(row.wrap_row));
+                let drawn = self.view.display.wrap_to_display(WrapRow(row.wrap_row()));
                 if drawn >= display_row {
                     return row.pick(desired);
                 }
@@ -215,7 +229,7 @@ impl<'a> CaretRows<'a> {
         let mut first = None;
         for line in (0..=last_line).rev() {
             for row in self.line_rows(line).into_iter().rev() {
-                let drawn = self.view.display.wrap_to_display(WrapRow(row.wrap_row));
+                let drawn = self.view.display.wrap_to_display(WrapRow(row.wrap_row()));
                 if drawn <= display_row {
                     return row.pick(desired);
                 }
@@ -243,7 +257,31 @@ impl<'a> CaretRows<'a> {
         self.view.wrap.syntax_to_wrap_many(&points)
     }
 
-    fn line_rows(&self, line: usize) -> Vec<Row> {
+    fn line_rows(&self, line: usize) -> Vec<Row<'a>> {
+        match self.indexed_row(line) {
+            Some(row) => vec![Row::Indexed(row)],
+            None => self.listed_rows(line),
+        }
+    }
+
+    fn indexed_row(&self, line: usize) -> Option<IndexedRow<'a>> {
+        IndexedRow::new(self.view, self.buf, line, |segment, wrap_row| {
+            let offset = self.buf.caret_offset(BufferPoint {
+                line,
+                col: usize::MAX,
+            });
+            let at = self.wrap_point(offset);
+            (at.row == wrap_row).then(|| Stop {
+                col: segment
+                    .columns()
+                    .boundary_at_or_past(self.buf.content(), &segment.spans, at.col)
+                    .cells,
+                offset,
+            })
+        })
+    }
+
+    fn listed_rows(&self, line: usize) -> Vec<Row<'static>> {
         // Each candidate offset joins the row `place` draws it on, never the row
         // it was found on; the line's end is a candidate because a lone `\r` hides
         // it from every boundary. Where several draw in one cell, the line's end
@@ -286,7 +324,7 @@ impl<'a> CaretRows<'a> {
         columns
             .iter()
             .zip(&stops)
-            .filter_map(|(&(wrap_row, _), stops)| Row::new(wrap_row, stops))
+            .filter_map(|(&(wrap_row, _), stops)| Row::listed(wrap_row, stops))
             .collect()
     }
 }

@@ -14,33 +14,15 @@ no automatic updates. Follow-up work for usable Linux distribution support:
 Prerelease versions skip package publishing (gated in workflow); future repos should
 inherit that behavior.
 
-## Word wrap off: Up and Down on a very long line cost O(line)
+## Replace preview reads every match on a long row once per frame
 
-A frame and a Left, Right or typed key at the end of a 1 MB unwrapped line now cost what the viewport
-shows: the frame is windowed to the visible columns, and the caret column is read from the wrap segment's
-`ColumnIndex` (`rune_syntax::wrap::columns`). Up and Down still walk the whole line:
-`CaretRows::line_rows` in `crates/rune-md/src/snapshot/caret_rows.rs` asks `wrap.cluster_stops` for every
-cluster of every row of the line and converts each one back to a buffer offset, so one vertical move on that
-line allocates and converts about a million stops. Fix candidate: have `Row::pick` seek the desired column through
-the segment's `ColumnIndex` and walk only from the stop before it, instead of listing every stop first. Add a
-Down/Up press to `typing_and_moving_at_the_end_of_a_megabyte_unwrapped_line_stay_under_budget` when it is fixed.
-
-## Replace preview turns off the wrap-off column window
-
-While the replace field of the find panel is focused, `render::build_rows` builds every visible row whole,
-as it did before the window existed (`replace_preview::shows` gates it). The preview splices a replacement
-of a different width into a row, which moves every column after it, so a window computed from the
-unspliced row would show the wrong columns. A 1 MB unwrapped line therefore costs O(line) per frame again
-while that field is focused. Fix candidate: compute the window after the splice, or widen it by the width
-change of each spliced match before the window's left edge.
-
-## Replace preview expands a tab against the wrong tab stop on a decorated row
-
-`splice` in `crates/rune-tui/src/render/replace_preview.rs` starts its tab-stop column at the summed width
-of the row's cells before the match, decor cells included. `segment_cells` counts tab stops from the start of
-the text, after the decor. On a list item, quote or heading row, a tab in the replacement text is therefore
-previewed with a different width than the same tab in the line itself. Fix: start the column at the summed
-width minus `decor_cell_width(row)`.
+With word wrap off, a frame under the replace preview builds only the visible columns of a long row. To know
+how far the splices before those columns move them, `Preview::row_splices` in
+`crates/rune-tui/src/render/replace_preview.rs` still visits every match on the row, each frame. On a 1 MiB
+line with 38,837 matches that costs 0.49 ms per frame, against 0.06 ms for the same frame with the find
+field focused instead. The perf guard `megabyte_line::render_frame_cost_under_budget_previewing_a_replacement_along_a_megabyte_unwrapped_line`
+allows 2 ms. Fix candidate: compute the running width change of the matches once per buffer version and
+replacement text, in `find::sync`, and let a frame look it up with a binary search.
 
 ## Forge CI: runners, labels, and limits are unverified
 

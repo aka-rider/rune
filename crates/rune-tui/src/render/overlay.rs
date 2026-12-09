@@ -189,7 +189,7 @@ fn place_caret(
     buf_offset: usize,
     boxed: bool,
 ) {
-    let Some(visual_col) = visual_col.checked_sub(window.origin()) else {
+    let Some(visual_col) = visual_col.checked_sub(window.spliced_origin()) else {
         return;
     };
     let mut col = 0usize;

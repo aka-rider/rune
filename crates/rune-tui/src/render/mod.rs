@@ -17,6 +17,7 @@ pub mod queryrow;
 mod replace_preview;
 pub mod rowbg;
 mod selection_match;
+mod splices;
 pub mod title;
 
 use ratatui::Frame;
@@ -48,7 +49,9 @@ pub fn build_rows(app: &App, source: RowSource<'_>, view: &ViewSnapshots) -> Vec
     };
     let viewport = &doc.viewport;
     let content = doc.buffer().content();
-    let windowing = !replace_preview::shows(app, doc);
+    let preview = (painted_doc == Some(app.active))
+        .then(|| replace_preview::preview(app, doc))
+        .flatten();
     let (mut rows, windows): (Vec<Vec<Cell>>, Vec<RowWindow>) =
         crate::viewport::visible_rows(view.display.rows(), viewport)
             .map(|row| {
@@ -60,9 +63,18 @@ pub fn build_rows(app: &App, source: RowSource<'_>, view: &ViewSnapshots) -> Vec
                 if hscroll::spans_the_viewport(row) {
                     return (whole_row_cells(app, content, row), RowWindow::Pinned);
                 }
-                match view.wrap.segments().get(row.wrap_row) {
-                    Some(segment) if windowing && !row.synthetic && segment.table.is_none() => {
-                        hscroll::window_cells(&app.theme, content, row, segment, viewport)
+                let windowed = view
+                    .wrap
+                    .segments()
+                    .get(row.wrap_row)
+                    .filter(|segment| !row.synthetic && segment.table.is_none());
+                let spliced = windowed.map(|segment| match &preview {
+                    Some(preview) => preview.row_splices(content, segment),
+                    None => Some(splices::Splices::default()),
+                });
+                match (windowed, spliced.flatten()) {
+                    (Some(segment), Some(splices)) => {
+                        hscroll::window_cells(&app.theme, content, row, segment, viewport, &splices)
                     }
                     _ => (whole_row_cells(app, content, row), RowWindow::WHOLE),
                 }
@@ -117,7 +129,9 @@ pub fn build_rows(app: &App, source: RowSource<'_>, view: &ViewSnapshots) -> Vec
                 app.theme.chrome.search_current_bg,
             );
         }
-        replace_preview::apply(&mut rows, app, doc, view);
+        if let Some(preview) = &preview {
+            replace_preview::apply(&mut rows, &windows, preview, app, doc, view);
+        }
     }
 
     if let Some(hit) = app

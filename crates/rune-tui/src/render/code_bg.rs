@@ -54,7 +54,7 @@ pub(super) fn paint_code_background(
 fn fill_row(cells: &mut Vec<Cell>, origin: usize, start_col: usize, width: usize, bg: Color) {
     let mut col = origin;
     for cell in cells.iter_mut() {
-        if col >= start_col && col < width {
+        if col >= start_col {
             cell.style = cell.style.bg(bg);
         }
         col = col.saturating_add(usize::from(cell.width.max(1)));

@@ -190,7 +190,9 @@ fn visual_col_does_not_fuse_a_zwj_across_a_span_boundary() {
     // WHICH byte range the width belongs to, not the row total — the
     // cluster boundaries below are what actually pin that a span boundary
     // forces the break.
-    let end = ColumnIndex::new(content, &spans).cells_before(content, &spans, content.len());
+    let end = ColumnIndex::new(content, &spans)
+        .boundary_at_or_past(content, &spans, content.len())
+        .cells;
     assert_eq!(
         end, 3,
         "a span boundary must still force a grapheme-cluster break \

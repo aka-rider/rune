@@ -1,24 +1,29 @@
+use std::borrow::Cow;
 use std::ops::Range;
 
 use ratatui::style::Style;
 use rune_core::assert_invariant;
 use rune_md::element::doc::ViewSnapshots;
-use unicode_segmentation::UnicodeSegmentation;
+use rune_syntax::SyntaxSpan;
+use rune_syntax::wrap::{ColumnStop, WrapSegment};
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 use crate::app::App;
 use crate::document::Document;
 use crate::find::matcher::Matcher;
 use crate::find::state::{FieldState, FindState};
 
+use super::hscroll::RowWindow;
+use super::splices::Splices;
 use super::{Cell, push_grapheme_cells};
 
-struct Preview<'a> {
+pub(super) struct Preview<'a> {
     state: &'a FindState,
     replace: &'a FieldState,
     matcher: &'a Matcher,
 }
 
-fn preview<'a>(app: &'a App, doc: &Document) -> Option<Preview<'a>> {
+pub(super) fn preview<'a>(app: &'a App, doc: &Document) -> Option<Preview<'a>> {
     let state = app.find().filter(|state| state.focused())?;
     let replace = state.replace.as_ref()?;
     let matcher = state.pattern.as_ref().ok()?;
@@ -30,19 +35,142 @@ fn preview<'a>(app: &'a App, doc: &Document) -> Option<Preview<'a>> {
     })
 }
 
-pub(super) fn shows(app: &App, doc: &Document) -> bool {
-    preview(app, doc).is_some()
+impl Preview<'_> {
+    // The splices `apply` makes into `segment`'s row, or None when a match
+    // there crosses spans or touches substituted text: only the whole row
+    // tells whether that one splices.
+    pub(super) fn row_splices(&self, content: &str, segment: &WrapSegment) -> Option<Splices> {
+        let spans = &segment.spans;
+        let mut splices = Splices::default();
+        let (Some(first), Some(last)) = (spans.first(), spans.last()) else {
+            return Some(splices);
+        };
+        let row = first.range().start..last.range().end;
+        let begin = self.state.matches.partition_point(|m| m.end <= row.start);
+        let mut shift = 0isize;
+        let mut walked = ColumnStop::default();
+        let typed = self.replace.editor.text();
+        let constant = self.matcher.replaces_literally().then_some(typed);
+        let constant_width = constant
+            .filter(|text| !text.contains('\t'))
+            .map(|text| drawn_width(text, 0));
+        let in_row = self.state.matches.get(begin..).unwrap_or_default();
+        for range in in_row.iter().take_while(|m| m.start < row.end) {
+            if range.start < row.start || range.end > row.end {
+                continue;
+            }
+            let span = enclosing_identical_span(spans, range)?;
+            let local = range.start - span.range().start..range.end - span.range().start;
+            let Some(source_width) = self_drawn_width(span.text(content), local) else {
+                continue;
+            };
+            let replacement = match constant {
+                Some(text) => Cow::Borrowed(text),
+                None => match self.matcher.replacement_at(content, range, typed) {
+                    Some(text) => Cow::Owned(text),
+                    None => continue,
+                },
+            };
+            let replacement_width = if replacement.is_empty() {
+                source_width
+            } else if let Some(width) = constant_width {
+                width
+            } else {
+                let mut text_col = 0;
+                if replacement.contains('\t') {
+                    walked = segment.columns().boundary_at_or_past_offset(
+                        content,
+                        spans,
+                        walked,
+                        range.start,
+                    );
+                    text_col = walked.cells.saturating_add_signed(shift);
+                }
+                drawn_width(&replacement, text_col)
+            };
+            shift += replacement_width as isize - source_width as isize;
+            splices.push(range.clone(), shift);
+        }
+        Some(splices)
+    }
 }
 
-pub(super) fn apply(rows: &mut [Vec<Cell>], app: &App, doc: &Document, view: &ViewSnapshots) {
-    let Some(Preview {
+fn enclosing_identical_span<'a>(
+    spans: &'a [SyntaxSpan],
+    range: &Range<usize>,
+) -> Option<&'a SyntaxSpan> {
+    let at = spans.partition_point(|span| span.range().end <= range.start);
+    let inserted_before = at
+        .checked_sub(1)
+        .and_then(|before| spans.get(before))
+        .is_some_and(|span| span.range().is_empty() && span.range().start == range.start);
+    let span = spans.get(at).filter(|_| !inserted_before)?;
+    let encloses = span.range().start <= range.start && range.end <= span.range().end;
+    (encloses && matches!(span, SyntaxSpan::Identical { .. })).then_some(span)
+}
+
+fn self_drawn_width(text: &str, local: Range<usize>) -> Option<usize> {
+    let boundary = |at: usize| {
+        GraphemeCursor::new(at, text.len(), true)
+            .is_boundary(text, 0)
+            .unwrap_or(false)
+    };
+    let source = text.get(local.clone())?;
+    let ascii_before = local.start == 0
+        || text
+            .as_bytes()
+            .get(local.start - 1)
+            .is_some_and(u8::is_ascii);
+    let ascii_after = text.as_bytes().get(local.end).is_none_or(u8::is_ascii);
+    if ascii_before && ascii_after && source.bytes().all(|byte| (b' '..=b'~').contains(&byte)) {
+        return Some(source.len());
+    }
+    if !boundary(local.start) || !boundary(local.end) {
+        return None;
+    }
+    let mut cells = Vec::new();
+    let mut visual_col = 0;
+    for grapheme in source.graphemes(true) {
+        push_grapheme_cells(
+            &mut cells,
+            &mut visual_col,
+            grapheme,
+            None,
+            Style::default(),
+        );
+    }
+    let drawn: String = cells.iter().map(|cell| cell.text.as_str()).collect();
+    (drawn == source).then_some(visual_col)
+}
+
+fn drawn_width(text: &str, text_col: usize) -> usize {
+    let mut cells = Vec::new();
+    let mut visual_col = text_col;
+    for grapheme in text.graphemes(true) {
+        push_grapheme_cells(
+            &mut cells,
+            &mut visual_col,
+            grapheme,
+            None,
+            Style::default(),
+        );
+    }
+    visual_col - text_col
+}
+
+pub(super) fn apply(
+    rows: &mut [Vec<Cell>],
+    windows: &[RowWindow],
+    preview: &Preview<'_>,
+    app: &App,
+    doc: &Document,
+    view: &ViewSnapshots,
+) {
+    let Preview {
         state,
         replace,
         matcher,
-    }) = preview(app, doc)
-    else {
-        return;
-    };
+    } = preview;
     let Some(window) = super::overlay::visible_byte_range(rows) else {
         return;
     };
@@ -76,8 +204,11 @@ pub(super) fn apply(rows: &mut [Vec<Cell>], app: &App, doc: &Document, view: &Vi
         } else {
             app.theme.chrome.replace_preview_bg
         };
+        let first_col = windows
+            .get(row_idx)
+            .map_or(0, |window| window.spliced_origin());
         if let Some(row) = rows.get_mut(row_idx) {
-            splice(row, span, range.start, &replacement, tint);
+            splice(row, span, range.start, first_col, &replacement, tint);
         }
     }
 }
@@ -147,7 +278,16 @@ fn contiguous_span(row: &[Cell], range: &Range<usize>) -> Option<Range<usize>> {
     span
 }
 
-fn splice(row: &mut Vec<Cell>, span: Range<usize>, start: usize, replacement: &str, tint: Style) {
+// `first_col` is the column of the row's first cell, which a window that
+// starts past column 0 moves right.
+fn splice(
+    row: &mut Vec<Cell>,
+    span: Range<usize>,
+    start: usize,
+    first_col: usize,
+    replacement: &str,
+    tint: Style,
+) {
     let offset = u32::try_from(start).ok();
     assert_invariant!(offset.is_some(), || format!(
         "preview byte offset {start} exceeds the cell offset range"
@@ -170,9 +310,10 @@ fn splice(row: &mut Vec<Cell>, span: Range<usize>, start: usize, replacement: &s
             width
         ]
     } else {
-        let mut visual_col: usize = row.get(..span.start).map_or(0, |cells| {
+        let before: usize = row.get(..span.start).map_or(0, |cells| {
             cells.iter().map(|cell| usize::from(cell.width)).sum()
         });
+        let mut visual_col = first_col + before;
         let mut cells = Vec::new();
         for grapheme in replacement.graphemes(true) {
             push_grapheme_cells(&mut cells, &mut visual_col, grapheme, offset, style);

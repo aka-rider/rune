@@ -118,55 +118,73 @@ pub(crate) fn push_grapheme_cells_with_raw(
 }
 
 pub fn segment_cells(theme: &Theme, content: &str, spans: &[SyntaxSpan]) -> Vec<Cell> {
-    segment_window(theme, content, spans, ColumnStop::default(), usize::MAX)
+    let mut cells = Vec::with_capacity(visible_len(spans));
+    segment_window(
+        &mut cells,
+        theme,
+        content,
+        spans,
+        ColumnStop::default(),
+        |_, _| false,
+    );
+    cells
 }
 
+// Appends the cells from `from` on, until `done` says stop at the buffer byte
+// and column a cluster starts at.
 pub(super) fn segment_window(
+    cells: &mut Vec<Cell>,
     theme: &Theme,
     content: &str,
     spans: &[SyntaxSpan],
     from: ColumnStop,
-    limit: usize,
-) -> Vec<Cell> {
+    done: impl Fn(usize, usize) -> bool,
+) {
     segment_cells_with(
+        cells,
         content,
         spans,
         from,
-        limit,
+        done,
         |scope| style_for(theme, scope),
         theme.chrome.raw_byte,
     )
 }
 
 pub fn segment_geometry(content: &str, spans: &[SyntaxSpan]) -> Vec<Cell> {
+    let mut cells = Vec::with_capacity(visible_len(spans));
     segment_cells_with(
+        &mut cells,
         content,
         spans,
         ColumnStop::default(),
-        usize::MAX,
+        |_, _| false,
         |_| Style::default(),
         Style::default(),
-    )
+    );
+    cells
 }
 
-fn segment_cells_with(
-    content: &str,
-    spans: &[SyntaxSpan],
-    from: ColumnStop,
-    limit: usize,
-    style_of: impl Fn(ScopeId) -> Style,
-    raw_overlay: Style,
-) -> Vec<Cell> {
-    let spans = spans.get(from.span..).unwrap_or_default();
-    let capacity: usize = spans
+fn visible_len(spans: &[SyntaxSpan]) -> usize {
+    spans
         .iter()
         .map(|sp| match sp {
             SyntaxSpan::Substituted { text, .. } => text.len(),
             SyntaxSpan::Identical { .. } => sp.range().len(),
         })
-        .sum::<usize>()
-        .min(limit.saturating_sub(from.cells));
-    let mut cells = Vec::with_capacity(capacity);
+        .sum()
+}
+
+fn segment_cells_with(
+    cells: &mut Vec<Cell>,
+    content: &str,
+    spans: &[SyntaxSpan],
+    from: ColumnStop,
+    done: impl Fn(usize, usize) -> bool,
+    style_of: impl Fn(ScopeId) -> Style,
+    raw_overlay: Style,
+) {
+    let spans = spans.get(from.span..).unwrap_or_default();
     let mut visual_col = from.cells;
     for (index, sp) in spans.iter().enumerate() {
         let skip = if index == 0 { from.span_byte } else { 0 };
@@ -176,12 +194,12 @@ fn segment_cells_with(
             SyntaxSpan::Substituted { text, cell_map, .. } => {
                 let mut char_idx = text.get(..skip).map_or(0, |head| head.chars().count());
                 for grapheme in text.get(skip..).unwrap_or_default().graphemes(true) {
-                    if visual_col >= limit {
-                        return cells;
+                    if done(sp.range().start, visual_col) {
+                        return;
                     }
                     let offset = cell_map.get(char_idx).copied().flatten();
                     push_grapheme_cells_with_raw(
-                        &mut cells,
+                        cells,
                         &mut visual_col,
                         grapheme,
                         offset,
@@ -199,15 +217,15 @@ fn segment_cells_with(
                     .unwrap_or_default()
                     .graphemes(true)
                 {
-                    if visual_col >= limit {
-                        return cells;
+                    if done(offset, visual_col) {
+                        return;
                     }
                     let cell_offset = u32::try_from(offset).ok();
                     assert_invariant!(cell_offset.is_some(), || format!(
                         "span byte offset {offset} exceeds the cell offset range"
                     ));
                     push_grapheme_cells_with_raw(
-                        &mut cells,
+                        cells,
                         &mut visual_col,
                         grapheme,
                         cell_offset,
@@ -219,7 +237,6 @@ fn segment_cells_with(
             }
         }
     }
-    cells
 }
 
 pub(crate) fn paint_range(rows: &mut [Vec<Cell>], range: Range<usize>, style: Style) {
@@ -274,11 +291,13 @@ mod tests {
             .bg(Color::Rgb(1, 2, 3))
             .bold();
         let span = SyntaxSpan::identical("\u{10FFFF}", MarkdownScope::Text.into(), 0..4);
-        let cells = segment_cells_with(
+        let mut cells = Vec::new();
+        segment_cells_with(
+            &mut cells,
             "\u{10FFFF}",
             &[span],
             ColumnStop::default(),
-            usize::MAX,
+            |_, _| false,
             |_| scope_style,
             theme.chrome.raw_byte,
         );

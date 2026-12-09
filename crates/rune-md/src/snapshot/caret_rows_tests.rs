@@ -136,3 +136,64 @@ fn landing_again_in_a_reflowed_view_keeps_the_entry_side() {
         "Up from below lands on the last row of the revealed line"
     );
 }
+
+fn unwrapped_view(content: &str) -> (Buffer, ViewSnapshots) {
+    let buf = Buffer::new(content);
+    let mut doc = DocMachine::new();
+    doc.set_reveal_mode(true.into());
+    doc.set_width(80);
+    doc.set_wrap_mode(rune_syntax::wrap::WrapMode::Off);
+    doc.sync_content(&buf);
+    doc.sync_cursors(&buf, &CursorSet::new(0), &[]);
+    let view = doc.snapshot(&buf);
+    (buf, view)
+}
+
+fn indexed_rows_pick_like_listed_rows(content: &str) -> usize {
+    let (buf, view) = unwrapped_view(content);
+    let rows = CaretRows::new(&view, &buf);
+    let mut indexed = 0;
+    for line in 0..buf.line_count() {
+        let picked = rows.line_rows(line);
+        let listed = rows.listed_rows(line);
+        assert_eq!(picked.len(), listed.len(), "line {line}");
+        for (row, oracle) in picked.iter().zip(&listed) {
+            assert_eq!(row.wrap_row(), oracle.wrap_row());
+            indexed += usize::from(matches!(row, Row::Indexed(_)));
+            for desired in (0..3_600).map(VisualCol) {
+                assert_eq!(
+                    row.pick(desired),
+                    oracle.pick(desired),
+                    "line {line} at {desired:?} of a {}-byte document ending {:?}",
+                    content.len(),
+                    content.get(content.len().saturating_sub(8)..)
+                );
+            }
+        }
+    }
+    indexed
+}
+
+#[test]
+fn a_long_unwrapped_line_picks_the_offset_that_listing_every_stop_picks() {
+    let long = "ab\u{4f60}\u{200b}c\td\u{0301} ".repeat(300);
+    assert_eq!(indexed_rows_pick_like_listed_rows(&format!("{long}\n")), 1);
+    assert_eq!(
+        indexed_rows_pick_like_listed_rows(&format!("above\r\n{long}\r\nbelow")),
+        1
+    );
+    assert_eq!(
+        indexed_rows_pick_like_listed_rows(&format!("{long}\u{200b}\n")),
+        1
+    );
+    for content in [
+        format!("{long}\r"),
+        format!("{long}\rtail\n"),
+        format!("- {long}\n"),
+        format!("> {long}\n"),
+        format!("`code` and *{long}*\n"),
+        format!("```\n{long}\n```\n"),
+    ] {
+        indexed_rows_pick_like_listed_rows(&content);
+    }
+}

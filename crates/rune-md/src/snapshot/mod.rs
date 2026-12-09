@@ -21,6 +21,7 @@
 
 mod caret_rows;
 mod image_rows;
+mod indexed_row;
 
 pub use caret_rows::{CaretPlace, CaretRows, Direction, Landing, Step};
 pub use image_rows::{ImageDims, collect_standalone_images};
