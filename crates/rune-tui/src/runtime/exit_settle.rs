@@ -260,7 +260,9 @@ fn react(app: &mut App, msg: Msg, tx: &LoopTx, publishers: &PublishThreads) -> W
         }
         Msg::OpenerFailed { text, report } => {
             crate::messages::warn(app, text);
-            if let Some(unshown) = report.and_then(|report| crate::opener::forget_report(app.vfs.as_ref(), &report)) {
+            if let Some(unshown) =
+                report.and_then(|report| crate::opener::forget_report(app.vfs.as_ref(), &report))
+            {
                 crate::messages::warn(app, unshown);
             }
             Wake::Redraw

@@ -66,6 +66,7 @@ pub struct Document {
     pub last_sync: Option<rune_db::SyncKind>,
     pub nlink: Option<i64>,
     pub(crate) awaiting_row: Option<RowWait>,
+    pub(crate) handover: Option<crate::draft_handover::Handover>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,6 +158,7 @@ impl Document {
             last_sync: None,
             nlink: None,
             awaiting_row: None,
+            handover: None,
             pinned: false,
         }
     }

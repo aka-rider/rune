@@ -178,6 +178,7 @@ pub fn adopt_load(
     app.install_file_binding(load_result.doc_id.0, Some(expect_obs));
     let pending = install_doc_db(app, id, claim, &load_result, restored.mode);
     crate::db_enqueue::replay_pending(app, id, pending);
+    crate::draft_handover::land(app, id);
     let Some(doc) = app.doc_mut(id) else { return };
     doc.last_sync = Some(load_result.sync.kind);
     doc.nlink = Some(load_result.nlink);

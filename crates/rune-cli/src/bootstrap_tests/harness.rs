@@ -85,7 +85,7 @@ impl Launch {
         );
     }
 
-    fn app(&mut self) -> &mut AppGuard {
+    pub(super) fn app(&mut self) -> &mut AppGuard {
         self.app.as_mut().expect("the launch is running")
     }
 

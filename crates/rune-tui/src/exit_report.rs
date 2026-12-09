@@ -7,7 +7,11 @@ pub fn keep(app: &App, lines: &[String]) -> Option<String> {
         return None;
     }
     let refused = store_refusal(app, lines)?;
-    let also = match app.exit_fallback.as_ref().map(|fallback| fallback.keep(lines)) {
+    let also = match app
+        .exit_fallback
+        .as_ref()
+        .map(|fallback| fallback.keep(lines))
+    {
         Some(Ok(())) => return None,
         Some(Err(e)) => format!("; the state directory refused it too: {e}"),
         None => String::new(),

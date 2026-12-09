@@ -49,9 +49,11 @@ fn outliving_draft_entry(
     let Some(doc) = app.doc(id) else {
         return Ok(None);
     };
-    let (Some(row), Some(named), Some(db)) =
-        (doc.replica.outliving_draft_row(), doc.path(), app.db.as_ref())
-    else {
+    let (Some(row), Some(named), Some(db)) = (
+        doc.replica.outliving_draft_row(),
+        doc.path(),
+        app.db.as_ref(),
+    ) else {
         return Ok(None);
     };
     let published = rune_core::codec::encode(&doc.saved_content);

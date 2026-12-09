@@ -134,7 +134,10 @@ fn a_resync_to_what_the_journal_already_holds_still_lands_its_bridge_row() {
 
     let outcome = journal.resync(BindingToken::next(), "ab").unwrap();
 
-    assert!(matches!(outcome, OpOutcome::Appended { seq: Seq(2), .. }), "{outcome:?}");
+    assert!(
+        matches!(outcome, OpOutcome::Appended { seq: Seq(2), .. }),
+        "{outcome:?}"
+    );
     assert_eq!(journal.durable(), "ab");
 }
 

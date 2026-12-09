@@ -190,7 +190,10 @@ mod tests {
 
         assert!(text.contains("exited with status"), "{text}");
         let lines = shown_by_next_launch(&dir);
-        assert!(matches!(lines.as_slice(), [line] if is_the_failure(line)), "{lines:?}");
+        assert!(
+            matches!(lines.as_slice(), [line] if is_the_failure(line)),
+            "{lines:?}"
+        );
     }
 
     #[test]
@@ -208,17 +211,18 @@ mod tests {
     #[test]
     fn an_opener_failure_that_arrives_after_the_loop_closed_is_kept_for_the_next_launch() {
         let dir = StateDir::new();
-        let (tx, rx) = crate::runtime::loop_channel(Some(ExitFallback::new(
-            Arc::new(Disk),
-            dir.0.clone(),
-        )));
+        let (tx, rx) =
+            crate::runtime::loop_channel(Some(ExitFallback::new(Arc::new(Disk), dir.0.clone())));
         assert!(rx.close().is_empty());
 
         let reply = run_opener("false", URL, Some(&dir.0)).expect("a failing opener replies");
         tx.send(reply);
 
         let lines = shown_by_next_launch(&dir);
-        assert!(matches!(lines.as_slice(), [line] if is_the_failure(line)), "{lines:?}");
+        assert!(
+            matches!(lines.as_slice(), [line] if is_the_failure(line)),
+            "{lines:?}"
+        );
     }
 
     #[test]

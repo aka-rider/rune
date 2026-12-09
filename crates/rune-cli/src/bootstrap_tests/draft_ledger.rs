@@ -7,6 +7,7 @@ const WORDS: &str = "words kept in the file";
 const FRESH: &str = "/fresh.md";
 const NEW: &str = "/vault/new.md";
 const REAPPEAR_WARNING: &str = "may reappear as an Untitled draft";
+const FILE_CHANGED_WARNING: &str = "changed on disk after a draft was saved to it";
 const TORN_ENTRY: &[u8] = b"{\"row\":7,\"pa";
 
 fn ledger_path(run: &Launch) -> PathBuf {
@@ -110,8 +111,39 @@ fn a_named_draft_renamed_while_the_store_is_dead_does_not_return_as_untitled() {
     assert!(!offers_the_words_as_a_draft(&mut run));
 }
 
+fn untitled_texts(run: &mut Launch) -> Vec<String> {
+    let app = run.app();
+    app.documents
+        .values()
+        .filter(|doc| doc.path().is_none())
+        .map(|doc| doc.buffer().content().to_string())
+        .collect()
+}
+
+fn tab_at(run: &mut Launch, path: &str) -> Option<(String, bool)> {
+    let app = run.app();
+    app.documents
+        .values()
+        .find(|doc| doc.path() == Some(Path::new(path)))
+        .map(|doc| (doc.buffer().content().to_string(), doc.is_dirty()))
+}
+
+fn assert_handed_to_its_file(run: &mut Launch, text: &str) {
+    run.settle();
+    assert_eq!(
+        tab_at(run, FRESH),
+        Some((text.to_string(), true)),
+        "the row's words come back as the file's unsaved changes"
+    );
+    let untitled = untitled_texts(run);
+    assert!(
+        !untitled.iter().any(|t| t.contains(WORDS)),
+        "never as an Untitled draft: {untitled:?}"
+    );
+}
+
 #[test]
-fn a_draft_whose_file_changed_after_naming_returns_as_untitled() {
+fn a_draft_whose_file_changed_after_naming_returns_as_that_file_s_unsaved_changes() {
     let (_home, mem, mut run) = bare_draft_after_the_store_died("ledger-file-changed");
     name_it_fresh(&mut run, &mem);
 
@@ -119,12 +151,17 @@ fn a_draft_whose_file_changed_after_naming_returns_as_untitled() {
         .expect("another program rewrites the file");
     run.relaunch();
 
-    assert!(offers_the_words_as_a_draft(&mut run));
-    assert_eq!(ledger_text(&run), "", "a settled entry is cleared");
+    assert_handed_to_its_file(&mut run, WORDS);
+    assert!(run.message_log().contains(FILE_CHANGED_WARNING));
+    assert_eq!(
+        mem.read(Path::new(FRESH)).unwrap(),
+        b"rewritten elsewhere",
+        "nothing is written until the user saves"
+    );
 }
 
 #[test]
-fn a_draft_typed_into_after_the_store_died_returns_as_untitled() {
+fn a_draft_typed_into_after_the_store_died_returns_as_that_file_s_unsaved_changes() {
     let (_home, mem, mut run) = bare_draft_after_the_store_died("ledger-stale-row");
     run.type_text("!");
 
@@ -132,24 +169,33 @@ fn a_draft_typed_into_after_the_store_died_returns_as_untitled() {
     assert!(mem.read(Path::new(FRESH)).is_ok());
     run.relaunch();
 
-    assert!(
-        run.texts().iter().any(|text| text == WORDS),
-        "the row holds text the file does not, so it stays"
-    );
+    assert_handed_to_its_file(&mut run, WORDS);
+    assert!(!run.message_log().contains(FILE_CHANGED_WARNING));
 }
 
 #[test]
-fn a_draft_whose_row_changed_after_the_ledger_entry_returns_as_untitled() {
+fn a_draft_whose_row_changed_after_the_ledger_entry_returns_as_that_file_s_unsaved_changes() {
     let (_home, mem, mut run) = bare_draft_after_the_store_died("ledger-row-changed");
     name_it_fresh(&mut run, &mem);
 
     append_to_the_newest_draft_row(&run, "!");
     run.relaunch();
 
-    assert!(
-        run.texts().iter().any(|text| *text == format!("{WORDS}!")),
-        "the row changed after the entry, so it stays"
-    );
+    assert_handed_to_its_file(&mut run, &format!("{WORDS}!"));
+}
+
+#[test]
+fn a_handed_over_draft_does_not_return_at_the_launch_after() {
+    let (_home, mem, mut run) = bare_draft_after_the_store_died("ledger-handed-over");
+    name_it_fresh(&mut run, &mem);
+    append_to_the_newest_draft_row(&run, "!");
+    run.relaunch();
+    run.settle();
+
+    run.relaunch_bare();
+
+    assert!(!offers_the_words_as_a_draft(&mut run));
+    assert_eq!(ledger_text(&run), "", "a handed-over entry is cleared");
 }
 
 fn append_to_the_newest_draft_row(run: &Launch, tail: &str) {

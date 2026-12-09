@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::Error;
 use crate::ids::{DocId, SessionId};
 use crate::observation::hash_bytes;
-use crate::scratch::{Published, PublishedRow};
+use crate::scratch::{OnDisk, Published, PublishedRow};
 
 pub(crate) const LEDGER_SUFFIX: &str = "-draft-ledger";
 pub(crate) const LOCK_SUFFIX: &str = "-draft-ledger.lock";
@@ -24,6 +24,19 @@ pub(crate) struct DraftLedger {
     path: PathBuf,
     lock: PathBuf,
     rewrite: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamedDraft {
+    pub row: DocId,
+    pub path: PathBuf,
+    pub file_changed: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Settlement {
+    pub(crate) notices: Vec<String>,
+    pub(crate) named_drafts: Vec<NamedDraft>,
 }
 
 #[derive(Debug)]
@@ -42,6 +55,7 @@ struct Entry {
 enum Verdict {
     Settled,
     Deferred,
+    Handover(NamedDraft),
     Failed(String),
 }
 
@@ -133,15 +147,15 @@ impl DraftLedger {
         fs: &dyn Vfs,
         liveness_check: &dyn Fn(i64, &str) -> bool,
         own_session: SessionId,
-    ) -> Vec<String> {
-        let mut notices = Vec::new();
-        if let Err(e) = self.settle_into(conn, fs, liveness_check, own_session, &mut notices) {
-            notices.push(format!(
+    ) -> Settlement {
+        let mut settlement = Settlement::default();
+        if let Err(e) = self.settle_into(conn, fs, liveness_check, own_session, &mut settlement) {
+            settlement.notices.push(format!(
                 "draft ledger at {} could not be settled: {e}",
                 self.path.display()
             ));
         }
-        notices
+        settlement
     }
 
     fn settle_into(
@@ -150,7 +164,7 @@ impl DraftLedger {
         fs: &dyn Vfs,
         liveness_check: &dyn Fn(i64, &str) -> bool,
         own_session: SessionId,
-        notices: &mut Vec<String>,
+        settlement: &mut Settlement,
     ) -> Result<(), Error> {
         let _lock = self.lock()?;
         let raw = match std::fs::read(&self.path) {
@@ -167,19 +181,23 @@ impl DraftLedger {
             .map_or(0, |end| end + 1);
         let (complete, torn) = raw.split_at_checked(cut).unwrap_or((&[], &raw));
         if !torn.is_empty() {
-            notices.push(UNFINISHED_ENTRY_NOTICE.to_string());
+            settlement.notices.push(UNFINISHED_ENTRY_NOTICE.to_string());
         }
         let mut kept = Vec::new();
         for line in complete.split(|b| *b == NEWLINE).filter(|l| !l.is_empty()) {
             let Ok(entry) = serde_json::from_slice::<Entry>(line) else {
-                notices.push(UNREADABLE_ENTRY_NOTICE.to_string());
+                settlement.notices.push(UNREADABLE_ENTRY_NOTICE.to_string());
                 continue;
             };
             match judge(&entry, conn, fs, liveness_check, own_session) {
                 Verdict::Settled => {}
                 Verdict::Deferred => kept.push(line),
+                Verdict::Handover(draft) => {
+                    settlement.named_drafts.push(draft);
+                    kept.push(line);
+                }
                 Verdict::Failed(reason) => {
-                    notices.push(format!(
+                    settlement.notices.push(format!(
                         "a named draft may reappear as an Untitled draft: {reason}"
                     ));
                     kept.push(line);
@@ -205,16 +223,23 @@ fn judge(
         Err(e) if e.kind() == ErrorKind::NotFound => return Verdict::Settled,
         Err(e) => return Verdict::Failed(format!("could not read {}: {e}", entry.path)),
     };
-    if hash_bytes(&on_disk) != entry.hash {
-        return Verdict::Settled;
-    }
+    let on_disk = if hash_bytes(&on_disk) == entry.hash {
+        OnDisk::StillPublished(&entry.hash)
+    } else {
+        OnDisk::ChangedSince
+    };
     let published = Published {
         row: DocId(entry.row),
-        hash: &entry.hash,
+        on_disk,
     };
     match crate::scratch::forget_published(conn, liveness_check, own_session, &published) {
         Ok(PublishedRow::Settled) => Verdict::Settled,
         Ok(PublishedRow::ClaimedByLiveSession) => Verdict::Deferred,
+        Ok(PublishedRow::Differs) => Verdict::Handover(NamedDraft {
+            row: DocId(entry.row),
+            path: PathBuf::from(&entry.path),
+            file_changed: matches!(published.on_disk, OnDisk::ChangedSince),
+        }),
         Err(e) => Verdict::Failed(format!("draft {} for {}: {e}", entry.row, entry.path)),
     }
 }

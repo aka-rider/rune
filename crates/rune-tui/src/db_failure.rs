@@ -58,7 +58,9 @@ pub(crate) fn write_landed(app: &mut App, id: DocumentId, token: rune_db::Bindin
 }
 
 pub(crate) fn trim_failed(app: &mut App, id: DocumentId, failure: &DbFailure) {
-    let name = app.doc(id).map_or_else(String::new, |doc| doc.file_name().to_string());
+    let name = app
+        .doc(id)
+        .map_or_else(String::new, |doc| doc.file_name().to_string());
     messages::warn(
         app,
         format!(

@@ -14,8 +14,8 @@ use rusqlite::{Connection, Transaction};
 use rune_core::undo::Step;
 use rune_vfs::{Stat, Vfs};
 
-use crate::failure::DbFailure;
 use crate::Error;
+use crate::failure::DbFailure;
 use crate::ids::{BindingToken, BlobHash, DocId, ObsId, Seq, SessionId};
 use crate::materialize::{MaterializeOutcome, MaterializeTarget};
 use crate::retry;

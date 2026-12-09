@@ -212,7 +212,10 @@ fn a_hangup_after_the_store_died_keeps_what_was_lost_for_the_next_launch() {
         .iter()
         .filter(|error| !error.contains("exit report"))
         .collect();
-    assert!(!lost.is_empty(), "test setup: the quit reports a loss: {errors:?}");
+    assert!(
+        !lost.is_empty(),
+        "test setup: the quit reports a loss: {errors:?}"
+    );
     let shown = run.error_messages();
     assert!(
         lost.iter()

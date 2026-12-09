@@ -86,15 +86,11 @@ Today a human merges to `main` on the forge and `cut-release.yml` runs on GitHub
 - `nightly.sh mark` pushes a tag with the workflow token, which needs write access to the repository.
   If Forgejo's default token cannot push tags, give the workflow a repository secret with a deploy key.
 
+## A named draft whose file changed while the store was dead offers no merge
 
-
-
-## A named draft returns as Untitled when the store died before its last edits
-
-The draft ledger forgets a named draft's recovery row at the next launch only when the row's recovered
-content hashes the same as the file on disk (`forget_published` in `crates/rune-db/src/scratch.rs`). When
-the writer thread died mid-session, the edits typed after that never reach the journal, so the row's content
-never matches the saved file. The draft then comes back as an Untitled tab next to the saved file. No words
-are lost, but this is the most common way the store dies. Fix candidate: when a materialize lands while the
-store is dead, record the published hash with the row's last durable hash too, so the next launch can tell
-"the file is newer than the row" from "the row holds words the file lacks".
+When the store dies, the draft ledger keeps only the hash of the bytes rune published, not the bytes.
+At the next bare launch, a named draft whose row differs from its file opens as that file's tab with the
+row's text as unsaved changes. If another program changed the file meanwhile, rune warns and undo shows the
+file on disk, but the merge command has no common ancestor to diff against, so it reports no divergence.
+Fix candidate: write the published bytes next to the ledger entry, and at launch record them as the file
+row's ancestor observation so the existing three-way merge applies.

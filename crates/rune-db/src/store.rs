@@ -23,7 +23,7 @@ use std::time::SystemTime;
 use rune_vfs::Vfs;
 
 use crate::conn::{self, RecoveryTarget};
-use crate::draft_ledger::{DraftLedger, DraftLedgerEntry};
+use crate::draft_ledger::{DraftLedger, DraftLedgerEntry, NamedDraft, Settlement};
 use crate::ids::{DocId, SessionId};
 use crate::open_ladder::{LadderResult, open_ladder};
 use crate::writer::{OnEvent, OpKind, WriteOp};
@@ -50,6 +50,7 @@ pub struct Store {
     warning: Option<String>,
     ledger: Option<DraftLedger>,
     open_notices: Vec<String>,
+    named_drafts: Vec<NamedDraft>,
     pub(crate) session_id: SessionId,
     next_op_id: AtomicU64,
     // `Mutex`, not `RefCell`: `Store` has no `Sync`/`Send` requirement of
@@ -128,6 +129,7 @@ impl Store {
             warning: None,
             ledger: None,
             open_notices: Vec::new(),
+            named_drafts: Vec::new(),
             session_id,
             next_op_id: AtomicU64::new(1),
             clock: Mutex::new(clock),
@@ -158,14 +160,17 @@ impl Store {
             crate::diag::background_note(&format!("startup blob sweep failed at open: {e}"));
         }
 
-        let open_notices = rung.ledger.as_ref().map_or_else(Vec::new, |ledger| {
-            ledger.settle(
-                &mut writer_conn,
-                fs.as_ref(),
-                liveness_check.as_ref(),
-                session_id,
-            )
-        });
+        let settlement = rung
+            .ledger
+            .as_ref()
+            .map_or_else(Settlement::default, |ledger| {
+                ledger.settle(
+                    &mut writer_conn,
+                    fs.as_ref(),
+                    liveness_check.as_ref(),
+                    session_id,
+                )
+            });
 
         let writer = writer::spawn(writer_conn, fs, on_event);
         let reader = reader::spawn(&rung.reader_target)?;
@@ -175,7 +180,8 @@ impl Store {
             reader,
             warning: rung.warning.clone(),
             ledger: rung.ledger,
-            open_notices,
+            open_notices: settlement.notices,
+            named_drafts: settlement.named_drafts,
             session_id,
             next_op_id: AtomicU64::new(1),
             clock: Mutex::new(clock),
@@ -194,6 +200,10 @@ impl Store {
 
     pub fn open_notices(&self) -> &[String] {
         &self.open_notices
+    }
+
+    pub fn named_drafts(&self) -> &[NamedDraft] {
+        &self.named_drafts
     }
 
     pub fn draft_ledger_entry(

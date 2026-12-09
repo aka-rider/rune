@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use rune_core::buffer::Buffer;
-use rune_db::{DbFailure, DocId, ForgetOutcome, OpOutcome, ScratchRecovery};
+use rune_db::{DbFailure, DocId, ForgetOutcome, NamedDraft, OpOutcome, ScratchRecovery};
 use rune_vfs::Vfs;
 
 use crate::app::App;
 use crate::db::{Db, DbBridge};
 use crate::document::DocumentId;
-use crate::{db_ack, messages, workspace};
+use crate::{db_ack, draft_handover, messages, workspace};
 
 pub struct ScratchDoc {
     pub db_id: i64,
@@ -22,6 +22,7 @@ pub struct UntitledLaunch {
 #[derive(Default)]
 struct Gathered {
     drafts: Vec<ScratchDoc>,
+    handovers: Vec<(ScratchDoc, NamedDraft)>,
     skipped: Vec<DbFailure>,
     notes: Vec<String>,
     degraded: Option<String>,
@@ -33,7 +34,8 @@ pub fn launch_untitled(
     open_warning: Option<String>,
 ) -> UntitledLaunch {
     let Gathered {
-        drafts,
+        mut drafts,
+        mut handovers,
         skipped,
         mut notes,
         degraded,
@@ -42,6 +44,7 @@ pub fn launch_untitled(
     let (app_db, banner, adopt): (_, _, fn(&mut App, DocumentId, &ScratchDoc)) = match degraded {
         Some(why) => {
             notes.extend(db.shutdown());
+            drafts.extend(handovers.drain(..).map(|(draft, _)| draft));
             (
                 None,
                 Some(format!("recovery disabled: {why}")),
@@ -61,6 +64,12 @@ pub fn launch_untitled(
     for draft in &drafts {
         let id = next_draft_tab(&mut app, &mut first);
         adopt(&mut app, id, draft);
+    }
+    for (draft, named) in &handovers {
+        if !draft_handover::open_in_its_file(&mut app, draft, named) {
+            let id = next_draft_tab(&mut app, &mut first);
+            adopt(&mut app, id, draft);
+        }
     }
     for failure in &skipped {
         messages::error(
@@ -107,6 +116,7 @@ fn recover_into(
     store: &rune_db::Store,
     gathered: &mut Gathered,
 ) -> Result<(), String> {
+    let named = store.named_drafts();
     let ids = match bridge.call_blocking(|| store.recoverable_scratch(0)) {
         Ok(OpOutcome::Ids(ids)) => ids,
         Ok(_) => return Err("internal error: unexpected reply to RecoverableScratch".to_string()),
@@ -118,6 +128,10 @@ fn recover_into(
             Ok(OpOutcome::Reconstructed(Some(recovery))) => {
                 if rune_db::is_blank(&recovery.recovered.content) {
                     forget_blank(bridge, store, db_id, &mut gathered.notes);
+                } else if let Some(named) = named.iter().find(|n| n.row == DocId(db_id)) {
+                    gathered
+                        .handovers
+                        .push((ScratchDoc { db_id, recovery }, named.clone()));
                 } else {
                     gathered.drafts.push(ScratchDoc { db_id, recovery });
                 }

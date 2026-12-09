@@ -231,9 +231,9 @@ fn saving_the_waiting_tab_is_refused_with_a_reason_until_the_holder_settles() {
 
     assert_eq!(start, crate::save::SaveStart::Refused);
     assert!(
-        crate::messages::newest_text(&app)
-            .is_some_and(|text| text.contains("another tab is still saving or merging")
-                && text.contains("kept in recovery")),
+        crate::messages::newest_text(&app).is_some_and(|text| text
+            .contains("another tab is still saving or merging")
+            && text.contains("kept in recovery")),
         "the refusal says why, got {:?}",
         crate::messages::newest_text(&app)
     );

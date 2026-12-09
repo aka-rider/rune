@@ -172,11 +172,17 @@ pub fn forget_scratch(
 pub(crate) enum PublishedRow {
     Settled,
     ClaimedByLiveSession,
+    Differs,
+}
+
+pub(crate) enum OnDisk<'a> {
+    StillPublished(&'a str),
+    ChangedSince,
 }
 
 pub(crate) struct Published<'a> {
     pub(crate) row: DocId,
-    pub(crate) hash: &'a str,
+    pub(crate) on_disk: OnDisk<'a>,
 }
 
 pub(crate) fn forget_published(
@@ -195,12 +201,16 @@ pub(crate) fn forget_published(
         let Some(last_writer) = most_recent_session_for_doc(tx, doc_id)? else {
             return Ok(PublishedRow::Settled);
         };
+        let OnDisk::StillPublished(hash) = published.on_disk else {
+            return Ok(PublishedRow::Differs);
+        };
         let recovered = crate::snapshot::recover_document(tx, last_writer, doc_id)?;
         let row_hash =
             crate::observation::hash_bytes(&rune_core::codec::encode(&recovered.content));
-        if row_hash == published.hash {
-            tx.execute("DELETE FROM documents WHERE id=?1", params![doc_id])?;
+        if row_hash != hash {
+            return Ok(PublishedRow::Differs);
         }
+        tx.execute("DELETE FROM documents WHERE id=?1", params![doc_id])?;
         Ok(PublishedRow::Settled)
     })
 }

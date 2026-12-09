@@ -153,8 +153,12 @@ mod tests {
         let vfs = Arc::new(Mem::new());
         let mut app = app_with_fallback(&vfs);
         for n in 0..1000 {
-            let stale = format!("{STATE_DIR}/{FILE_PREFIX}{}-{n}{FILE_SUFFIX}", std::process::id());
-            vfs.save_atomic(Path::new(&stale), b"").expect("seed a stale report");
+            let stale = format!(
+                "{STATE_DIR}/{FILE_PREFIX}{}-{n}{FILE_SUFFIX}",
+                std::process::id()
+            );
+            vfs.save_atomic(Path::new(&stale), b"")
+                .expect("seed a stale report");
         }
         let fallback = app.exit_fallback.as_ref().expect("fallback");
 

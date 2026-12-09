@@ -17,6 +17,7 @@ mod dispatch;
 pub mod document;
 pub(crate) mod document_map;
 pub mod document_support;
+mod draft_handover;
 mod editor_fast_path;
 pub mod exit_fallback;
 pub mod exit_report;
