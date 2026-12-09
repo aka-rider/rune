@@ -6,7 +6,7 @@
 //! second inline builder.
 
 use super::inline::build_inlines;
-use super::{ScanHint, line_at, node_range, per_line_content};
+use super::{ScanHint, last_line_of, line_at, line_end_at, node_range, per_line_content};
 use crate::element::block::Block;
 use crate::element::table::{TableAlign, TableCellM, TableM, TableRowM, TableRowShape};
 use comrak::nodes::{AstNode, NodeValue, TableAlignment};
@@ -55,6 +55,24 @@ fn row_is_truncated(content: &str, line_range: ByteRange, cells: &[TableCellM]) 
         .unwrap_or_else(|| tail.trim())
         .trim();
     !after_pipe.is_empty()
+}
+
+/// comrak sets a table's end column from the text left after the container
+/// prefix, so inside a blockquote or list item a table with no body row ends
+/// short by the prefix's width and the delimiter line's last bytes escape
+/// the table. A table always ends at the end of its last line; a CR before
+/// the `\n` belongs to the terminator, not to the row.
+pub(super) fn through_last_line_end(
+    content: &str,
+    starts: &[usize],
+    range: ByteRange,
+) -> ByteRange {
+    let line_end = line_end_at(content.len(), starts, last_line_of(starts, range));
+    let end = content
+        .get(..line_end)
+        .and_then(|head| head.strip_suffix('\r'))
+        .map_or(line_end, str::len);
+    ByteRange::new(range.start, range.end.max(end))
 }
 
 /// `None` for a non-`Table` node or a table with no rows, so the caller

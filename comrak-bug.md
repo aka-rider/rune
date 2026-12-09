@@ -1,6 +1,6 @@
 # comrak upstream defects
 
-Two defects in comrak 0.54.0's inline `Sourcepos`, both still present on comrak `main` at commit 1f0db01 from 2026-08-30. Neither is filed yet. There is no fix branch yet for either; the issue bodies below are the short problem-and-cause statements.
+Two defects in comrak 0.54.0's inline `Sourcepos`, both still present on comrak `main` at commit 1f0db01 from 2026-08-30, and a third in its table `Sourcepos` (checked on 0.54.0 only). None is filed yet. There is no fix branch yet for any; the issue bodies below are the short problem-and-cause statements.
 
 Defect 1 has a workaround in this repo: `parse_shadow` in `crates/rune-md/src/parse/shadow.rs` expands leading tabs to spaces in the container-prefix region before the text reaches comrak. Once a comrak release carries the fix, that expansion can go. Defect 2 has no workaround, so the end column of a multi-line code span, raw HTML inline or display math that opens after its paragraph's first line is wrong on screen by the indentation difference between two lines.
 
@@ -50,3 +50,22 @@ When an inline node spans a newline and opens after its paragraph's first line, 
 ### Solution
 
 No fix branch yet.
+
+---
+
+## Issue 3: A table's end column ignores the container prefix on its last row
+
+A table inside a blockquote or list item ends short by the width of the container prefix when its last row is the delimiter row, so a table with a header and no body row. Checked on comrak 0.54.0 only, not on `main`.
+
+```
+"> |---|---|\n> |---|---|"    Table  1:3-2:9, should end at 2:11
+"- x\n\n  |---|---|\n  |---|---|"    the list item ends on line 3 (the header row), not line 4
+```
+
+### Cause
+
+`try_opening_header` passes `(parser.line_number, offset)` to `adjust_table_counters`, where `offset` is the length of the line after `parser.offset` and so excludes the container prefix; it is stored as the table's end column. With a body row, the row's `curline_end_col` replaces it. The enclosing list item closes at the end of the paragraph the header came from, before the delimiter line is seen.
+
+### Solution
+
+No fix branch yet. rune works around both: `through_last_line_end` and `through_last_descendant_line` in `crates/rune-md/src/parse`.

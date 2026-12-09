@@ -109,7 +109,7 @@ fn measure(content: &str) -> Timing {
     let from_wrap = t5.elapsed().as_secs_f64() * 1000.0;
 
     let t6 = Instant::now();
-    let display = display.expand_tables(&wrap);
+    let display = display.expand_tables(&wrap, content);
     let expand_tables = t6.elapsed().as_secs_f64() * 1000.0;
 
     let images = ImageDims::new();

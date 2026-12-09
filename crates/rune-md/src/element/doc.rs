@@ -410,7 +410,7 @@ impl DocMachine {
             DisplaySnapshot::image_rows(self.image_dims.1, self.image_dims.0)
         } else {
             DisplaySnapshot::from_wrap(&wrap)
-                .expand_tables(&wrap)
+                .expand_tables(&wrap, buf.content())
                 .expand_images(&wrap, &self.blocks, buf.content(), &self.images)
         };
         ViewSnapshots::new(ViewSnapshotsInner {

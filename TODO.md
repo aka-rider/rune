@@ -138,30 +138,6 @@ Suspected cause: a selection whose head sits at the end of the old content survi
 replaces the whole document in a new draft, so the cursor is never clamped to the new content. Not
 root-caused.
 
-## TABLE-ROW-WIDTH: a table inside a blockquote renders rows of unequal width (found by `make test-fuzz`)
-
-`human_session` fails `TABLE-ROW-WIDTH` with `table_group 0: row 2 has summed width 15, but row 0
-(same group) has width 13`. The document ends as `> |---|---|\n> |---|---|\n\n`, i.e. delimiter-only
-tables inside a blockquote, typed from an empty seed. Proptest regression `cc
-a34dc24fe8ca3633186aba9b660b7bc8728877acdc17b766e03dadeaa6cfd35a`. Reproduces deterministically,
-also on a checkout with the wide-table Down fix (`RUNE_FUZZ_REPLAY=<script> cargo test -p rune-fuzz
---test replay`). The script, verbatim:
-
-```
-content 
-type > 
-type |---|---|
-key up -a-u
-type \n\n\n
-key char:c ---u
-key pageup ----
-key down sa--
-key right ----
-key char:  ----
-```
-
-Not root-caused.
-
 ## SAVE-CLEAN-MATCHES-DISK fired once (found by `make test-fuzz`)
 
 One 1500-case `make test-fuzz` run reported `SAVE-CLEAN-MATCHES-DISK` with `disk=None

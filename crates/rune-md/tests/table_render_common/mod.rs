@@ -77,7 +77,8 @@ pub fn wrap_pivot_url() -> String {
 pub fn display_rows_at(buf: &Buffer, doc: &DocMachine, width: u16) -> Vec<String> {
     let (lines, _snap) = emit(buf.content(), doc.blocks(), width);
     let wrap = WrapMap::new(width).sync(buf.content(), &lines);
-    let display = rune_md::snapshot::DisplaySnapshot::from_wrap(&wrap).expand_tables(&wrap);
+    let display =
+        rune_md::snapshot::DisplaySnapshot::from_wrap(&wrap).expand_tables(&wrap, buf.content());
     display
         .rows()
         .iter()

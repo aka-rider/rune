@@ -158,6 +158,30 @@ pub(crate) fn last_line_of(starts: &[usize], range: ByteRange) -> usize {
     line_at(starts, range.end.saturating_sub(1).max(range.start))
 }
 
+/// `range` stretched through the end of the last line any descendant of
+/// `node` reaches. comrak closes a list item's own range at the end of its
+/// paragraph's text, before the delimiter line that turns that paragraph
+/// into a table header, so a table with no body row sticks out below its
+/// item.
+pub(crate) fn through_last_descendant_line(
+    content: &str,
+    starts: &[usize],
+    node: &AstNode,
+    range: ByteRange,
+) -> ByteRange {
+    let mut end = range.end;
+    let mut cursor = node;
+    while let Some(child) = cursor.last_child() {
+        end = end.max(node_range(content, starts, child).end);
+        cursor = child;
+    }
+    let last_line = last_line_of(starts, ByteRange::new(range.start, end));
+    ByteRange::new(
+        range.start,
+        end.max(line_end_at(content.len(), starts, last_line)),
+    )
+}
+
 /// The ONLY place a raw comrak `Sourcepos` becomes an absolute byte
 /// range — through `starts` (`line_starts(content)`, the SAME index the
 /// buffer, the emitter, and `ScanHint` all use). Safe by construction:

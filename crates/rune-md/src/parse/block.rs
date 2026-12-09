@@ -176,6 +176,7 @@ fn build_block<'a>(
             content, starts, range, hint,
         ))),
         BlockKind::Table => {
+            let range = super::table::through_last_line_end(content, starts, range);
             super::table::build_table(content, starts, node, hint, range).or_else(|| {
                 Some(build_verbatim(
                     content,
@@ -373,7 +374,9 @@ fn build_list_items<'a>(
         let marker = ByteRange::new(range.start, marker_end);
 
         let width = marker_end.saturating_sub(range.start);
-        let marker_ends = super::indent::fixed_indent_ends(content, starts, range, width, hint);
+        let item_lines = super::through_last_descendant_line(content, starts, item_node, range);
+        let marker_ends =
+            super::indent::fixed_indent_ends(content, starts, item_lines, width, hint);
         let child_hint = ScanHint::Nested {
             marker_ends,
             conceals_own_prefix: false,
