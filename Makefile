@@ -17,7 +17,7 @@ PROFILE ?= default
 FUZZ_MINUTES ?= 5
 
 .PHONY: build test lint fmt bench perf-guard test-fuzz test-grammars mutants \
-        ci-setup ci-fuzz ci-basic ci-nightly \
+        ci-setup ci-setup-nix ci-fuzz ci-basic ci-nightly \
         cross-compile-from-linux-to-macos yo-build-and-fetch nix-build
 
 SDK_CACHE := $(HOME)/.cache/rune/MacOSX14.5.sdk
@@ -79,6 +79,10 @@ test-grammars:
 ci-setup:
 	scripts/ci/setup.sh
 
+# Nix, for `ci-nightly`'s flake build only; `ci-basic` stays free of it.
+ci-setup-nix:
+	scripts/ci/nix-setup.sh
+
 ci-fuzz:
 	PROFILE=$(PROFILE) scripts/ci/fuzz-budget.sh $(FUZZ_MINUTES)
 
@@ -86,10 +90,10 @@ ci-fuzz:
 ci-basic: PROFILE = ci
 ci-basic: fmt lint test ci-fuzz
 
-# Nightly gate (~3 h): the basic checks, the grammar soak, a long fuzz.
+# Nightly gate (~3 h): the basic checks, the flake build (needs `ci-setup-nix`), the grammar soak, a long fuzz.
 ci-nightly: PROFILE = ci
 ci-nightly: FUZZ_MINUTES = 150
-ci-nightly: fmt lint test test-grammars ci-fuzz
+ci-nightly: fmt lint nix-build test test-grammars ci-fuzz
 
 # Mutation testing (cargo-mutants, config in .cargo/mutants.toml).
 # PKG=<crate> scopes the run to one package.
