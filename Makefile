@@ -90,10 +90,10 @@ ci-fuzz:
 ci-basic: PROFILE = ci
 ci-basic: fmt lint test ci-fuzz
 
-# Nightly gate (~3 h): the basic checks, the flake build (needs `ci-setup-nix`), the grammar soak, a long fuzz.
+# Nightly gate (~3 h): the basic checks, the grammar soak, a long fuzz, then the flake build (needs `ci-setup-nix`).
 ci-nightly: PROFILE = ci
 ci-nightly: FUZZ_MINUTES = 150
-ci-nightly: fmt lint nix-build test test-grammars ci-fuzz
+ci-nightly: fmt lint test test-grammars ci-fuzz nix-build
 
 # Mutation testing (cargo-mutants, config in .cargo/mutants.toml).
 # PKG=<crate> scopes the run to one package.

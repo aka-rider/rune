@@ -7,9 +7,10 @@ set -euo pipefail
 nix_bin=/nix/var/nix/profiles/default/bin
 
 if ! command -v nix >/dev/null && [ ! -x "$nix_bin/nix" ]; then
-    # `--init none`: Docker runners have no systemd, so Nix runs without a daemon.
+    # `--init none`: Docker runners have no systemd, so Nix runs without a daemon;
+    # `sandbox = false`: they also cannot create the build sandbox's namespaces.
     curl --proto '=https' --tlsv1.2 -fsSL https://install.determinate.systems/nix |
-        sh -s -- install linux --init none --no-confirm
+        sh -s -- install linux --init none --no-confirm --extra-conf "sandbox = false"
 fi
 
 export PATH="$nix_bin:$PATH"
