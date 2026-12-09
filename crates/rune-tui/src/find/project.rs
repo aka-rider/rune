@@ -348,7 +348,9 @@ pub(crate) fn mouse(app: &mut App, rect: Rect, input: MouseInput, effects: &mut 
         }
         MouseKind::Down(MouseButton::Right | MouseButton::Middle)
         | MouseKind::Up(_)
-        | MouseKind::Drag(_) => {}
+        | MouseKind::Drag(_)
+        | MouseKind::ScrollLeft
+        | MouseKind::ScrollRight => {}
     }
 }
 

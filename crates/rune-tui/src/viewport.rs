@@ -25,6 +25,10 @@ pub struct Viewport {
     pub height: u16,
     pub scroll_row: DisplayRow,
     pub scroll_col: VisualCol,
+    /// Set by a sideways wheel scroll: the caret offset the view was left
+    /// scrolled away from. While the caret stays there the view stays put;
+    /// once it moves, the view follows it again.
+    pub col_detached_at: Option<usize>,
     pub wrap_mode: WrapMode,
     pub scrolloff: u16,
     pub mode: ScrollMode,
@@ -37,6 +41,7 @@ impl Default for Viewport {
             height: 24,
             scroll_row: DisplayRow(0),
             scroll_col: VisualCol(0),
+            col_detached_at: None,
             wrap_mode: WrapMode::Soft,
             scrolloff: DEFAULT_SCROLLOFF,
             mode: ScrollMode::FollowCursor,
@@ -53,6 +58,7 @@ impl Viewport {
     pub fn set_wrap(&mut self, wrap_mode: WrapMode) {
         self.wrap_mode = wrap_mode;
         self.scroll_col = VisualCol(0);
+        self.col_detached_at = None;
         self.mode = ScrollMode::FollowCursor;
     }
 
@@ -162,6 +168,7 @@ mod tests {
             height,
             scroll_row: DisplayRow(0),
             scroll_col: VisualCol(0),
+            col_detached_at: None,
             wrap_mode: WrapMode::Soft,
             scrolloff: 0,
             mode: ScrollMode::FollowCursor,

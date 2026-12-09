@@ -19,7 +19,7 @@ fn rows(content: &str) -> Vec<(bool, usize, String)> {
     let (buf, doc) = synced(content, 0, false);
     let (lines, _snap) = emit(buf.content(), doc.blocks(), 80);
     let wrap = WrapMap::new(80).sync(buf.content(), &lines);
-    let display = DisplaySnapshot::from_wrap(&wrap).expand_tables(&wrap, content);
+    let display = DisplaySnapshot::from_wrap(&wrap).expand_tables(&wrap);
     display
         .rows()
         .iter()

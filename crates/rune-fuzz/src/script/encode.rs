@@ -176,6 +176,8 @@ fn encode_mouse_kind(kind: MouseKind) -> String {
         MouseKind::Drag(b) => format!("drag:{}", button(b)),
         MouseKind::ScrollUp => "scroll-up".into(),
         MouseKind::ScrollDown => "scroll-down".into(),
+        MouseKind::ScrollLeft => "scroll-left".into(),
+        MouseKind::ScrollRight => "scroll-right".into(),
     }
 }
 

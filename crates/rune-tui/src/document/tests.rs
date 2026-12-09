@@ -463,7 +463,7 @@ fn spec_at(offset: usize) -> rune_core::cursor::CursorSpec {
 fn a_cursor_added_past_the_right_edge_scrolls_into_view() {
     let mut doc = unwrapped_long_line_doc();
 
-    doc.set_cursors(doc.cursors().add(spec_at(200)));
+    doc.move_cursors_closing_undo_group(doc.cursors().add(spec_at(200)));
     let _ = doc.sync();
 
     assert!(
@@ -476,10 +476,10 @@ fn a_cursor_added_past_the_right_edge_scrolls_into_view() {
 #[test]
 fn the_primary_cursor_wins_when_every_cursor_moves_at_once() {
     let mut doc = unwrapped_long_line_doc();
-    doc.set_cursors(doc.cursors().add(spec_at(200)));
+    doc.move_cursors_closing_undo_group(doc.cursors().add(spec_at(200)));
     let _ = doc.sync();
 
-    doc.set_cursors(CursorSet::new_from_positions(&[1, 250]));
+    doc.move_cursors_closing_undo_group(CursorSet::new_from_positions(&[1, 250]));
     let _ = doc.sync();
 
     assert_eq!(doc.viewport.scroll_col, VisualCol(0));

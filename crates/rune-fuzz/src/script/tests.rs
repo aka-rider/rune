@@ -371,7 +371,12 @@ fn highlight_tree_rejects_malformed_inputs_with_typed_errors() {
 #[test]
 fn mouse_round_trips_every_kind_and_button() {
     let buttons = [MouseButton::Left, MouseButton::Right, MouseButton::Middle];
-    let mut kinds: Vec<MouseKind> = vec![MouseKind::ScrollUp, MouseKind::ScrollDown];
+    let mut kinds: Vec<MouseKind> = vec![
+        MouseKind::ScrollUp,
+        MouseKind::ScrollDown,
+        MouseKind::ScrollLeft,
+        MouseKind::ScrollRight,
+    ];
     for b in buttons {
         kinds.extend([MouseKind::Down(b), MouseKind::Up(b), MouseKind::Drag(b)]);
     }

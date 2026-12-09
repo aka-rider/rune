@@ -16,9 +16,12 @@ use crate::navigate;
 use crate::opentabs;
 use crate::pane::Pane;
 use crate::pointer::{Drag, MouseButton, MouseInput, MouseKind};
-use crate::runtime::Effects;
+use crate::runtime::{Effects, Msg, TimerKey, TimerMsgKey};
+use rune_syntax::wrap::WrapMode;
 
 pub(crate) const WHEEL_ROWS: isize = 3;
+const WHEEL_COLS: isize = 6;
+const DRAG_AUTOSCROLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
 
 pub fn handle(app: &mut App, input: MouseInput, effects: &mut Effects) {
     // A fresh press ends any latched gesture rather than being swallowed:
@@ -40,7 +43,9 @@ pub fn handle(app: &mut App, input: MouseInput, effects: &mut Effects) {
             | MouseKind::Up(_)
             | MouseKind::Drag(_)
             | MouseKind::ScrollUp
-            | MouseKind::ScrollDown => app.pointer.drag = None,
+            | MouseKind::ScrollDown
+            | MouseKind::ScrollLeft
+            | MouseKind::ScrollRight => app.pointer.drag = None,
         }
     }
 
@@ -68,7 +73,9 @@ pub fn handle(app: &mut App, input: MouseInput, effects: &mut Effects) {
             | MouseKind::Up(_)
             | MouseKind::Drag(_)
             | MouseKind::ScrollUp
-            | MouseKind::ScrollDown => app.pointer.drag = None,
+            | MouseKind::ScrollDown
+            | MouseKind::ScrollLeft
+            | MouseKind::ScrollRight => app.pointer.drag = None,
         }
     }
 
@@ -98,7 +105,9 @@ pub fn handle(app: &mut App, input: MouseInput, effects: &mut Effects) {
             | MouseKind::Up(_)
             | MouseKind::Drag(_)
             | MouseKind::ScrollUp
-            | MouseKind::ScrollDown => app.pointer.drag = None,
+            | MouseKind::ScrollDown
+            | MouseKind::ScrollLeft
+            | MouseKind::ScrollRight => app.pointer.drag = None,
         }
     }
 
@@ -175,6 +184,14 @@ pub fn handle(app: &mut App, input: MouseInput, effects: &mut Effects) {
             let col = input.column.saturating_sub(geo.editor.x);
             let row = input.row.saturating_sub(geo.editor.y);
             match input.kind {
+                MouseKind::ScrollUp if input.shift => {
+                    app.shown_doc_mut().scroll_columns(-WHEEL_COLS);
+                }
+                MouseKind::ScrollDown if input.shift => {
+                    app.shown_doc_mut().scroll_columns(WHEEL_COLS);
+                }
+                MouseKind::ScrollLeft => app.shown_doc_mut().scroll_columns(-WHEEL_COLS),
+                MouseKind::ScrollRight => app.shown_doc_mut().scroll_columns(WHEEL_COLS),
                 MouseKind::ScrollUp => nav_scroll::scroll_lines(app.shown_doc_mut(), -WHEEL_ROWS),
                 MouseKind::ScrollDown => nav_scroll::scroll_lines(app.shown_doc_mut(), WHEEL_ROWS),
                 MouseKind::Down(MouseButton::Left) => {
@@ -411,16 +428,48 @@ fn handle_left_drag(app: &mut App, anchor: usize, input: MouseInput) {
     let geo = crate::layout::geometry(area, app);
     let editor = geo.editor;
     let point = ratatui::layout::Position::new(input.column, input.row);
-    if !editor.contains(point) {
+    let beside_the_pane = (editor.y..editor.bottom()).contains(&input.row)
+        && !(editor.x..editor.right()).contains(&input.column);
+    let held_beside = beside_the_pane && app.active_doc().wrap_mode() == WrapMode::Off;
+    if !editor.contains(point) && !held_beside {
         return;
     }
-    let col = input.column.saturating_sub(editor.x);
+    if held_beside {
+        // A held pointer reports nothing more, so the tick replays this
+        // drag until the button goes up or the pointer comes back.
+        app.pointer.last_drag_input = Some(input);
+        app.timers.arm(
+            TimerKey::from(TimerMsgKey::DragAutoscroll),
+            DRAG_AUTOSCROLL_INTERVAL,
+            Msg::Timer {
+                key: TimerMsgKey::DragAutoscroll,
+                generation: 0,
+            },
+        );
+    }
+    let column = input
+        .column
+        .clamp(editor.x, editor.right().saturating_sub(1));
+    let col = column.saturating_sub(editor.x);
     let row = input.row.saturating_sub(editor.y);
     let Some((offset, desired_col)) = hit_test(app, app.active_doc(), row, col) else {
         return;
     };
     let doc = app.active_doc_mut();
     extend_drag_cursor(doc, anchor, offset, desired_col);
+}
+
+/// One autoscroll tick: replays the held drag, which scrolls the view and
+/// re-arms the timer while the pointer is still beside the pane.
+pub(crate) fn autoscroll_tick(app: &mut App) {
+    if let Some(Drag::Text {
+        anchor,
+        pane: Pane::Editor,
+    }) = app.pointer.drag
+        && let Some(input) = app.pointer.last_drag_input
+    {
+        handle_left_drag(app, anchor, input);
+    }
 }
 
 #[cfg(test)]

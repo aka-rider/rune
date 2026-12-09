@@ -19,7 +19,7 @@ fn display_snapshot_row_count_matches_wrap_in_the_no_table_case() {
     let display = DisplaySnapshot::from_wrap(&wrap);
     assert_eq!(display.total_rows(), 2);
     // No table lines: `expand_tables` must be a true no-op.
-    let expanded = DisplaySnapshot::from_wrap(&wrap).expand_tables(&wrap, "");
+    let expanded = DisplaySnapshot::from_wrap(&wrap).expand_tables(&wrap);
     assert_eq!(expanded.total_rows(), 2);
     for r in expanded.rows() {
         assert!(!r.synthetic);
@@ -42,7 +42,7 @@ fn four_line_table_expands_to_seven_display_rows() {
     let wrap = WrapMap::new(80).sync(content, &lines);
     assert_eq!(wrap.total_rows(), 4);
 
-    let display = DisplaySnapshot::from_wrap(&wrap).expand_tables(&wrap, content);
+    let display = DisplaySnapshot::from_wrap(&wrap).expand_tables(&wrap);
     assert_eq!(display.total_rows(), 7);
 
     let synthetic_count = display.rows().iter().filter(|r| r.synthetic).count();
@@ -77,7 +77,7 @@ fn display_row_image_field_defaults_to_none_for_non_image_rows() {
     let blocks = crate::parse::parse(content);
     let (lines, _syntax) = crate::emit::emit(content, &blocks, 80);
     let wrap = WrapMap::new(80).sync(content, &lines);
-    let display = DisplaySnapshot::from_wrap(&wrap).expand_tables(&wrap, content);
+    let display = DisplaySnapshot::from_wrap(&wrap).expand_tables(&wrap);
     assert!(display.rows().iter().any(|r| r.synthetic));
     assert!(display.rows().iter().any(|r| !r.synthetic));
     for r in display.rows() {
@@ -122,7 +122,7 @@ fn wrap_display_round_trip_and_synthetic_adjacency() {
     let blocks = crate::parse::parse(content);
     let (lines, _syntax) = crate::emit::emit(content, &blocks, 80);
     let wrap = WrapMap::new(80).sync(content, &lines);
-    let display = DisplaySnapshot::from_wrap(&wrap).expand_tables(&wrap, content);
+    let display = DisplaySnapshot::from_wrap(&wrap).expand_tables(&wrap);
     assert_round_trip_and_synthetic_adjacency(&wrap, &display);
 }
 
@@ -131,7 +131,7 @@ fn four_line_table_display() -> DisplaySnapshot {
     let blocks = crate::parse::parse(content);
     let (lines, _syntax) = crate::emit::emit(content, &blocks, 80);
     let wrap = WrapMap::new(80).sync(content, &lines);
-    DisplaySnapshot::from_wrap(&wrap).expand_tables(&wrap, content)
+    DisplaySnapshot::from_wrap(&wrap).expand_tables(&wrap)
 }
 
 /// An out-of-range display row clamps to the LAST row (`rows.len() -

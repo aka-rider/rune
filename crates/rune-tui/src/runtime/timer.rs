@@ -21,6 +21,7 @@ pub enum TimerMsgKey {
     MessagesCollapse,
     ProjectSearchSpinner,
     ProjectSearchDebounce,
+    DragAutoscroll,
 }
 
 impl From<TimerMsgKey> for TimerKey {

@@ -9,9 +9,8 @@ pub enum MouseButton {
     Middle,
 }
 
-// `Moved` (button-up hover) and the horizontal scroll variants are dropped
-// by `from_termina` below — mode 1002 never reports plain hover, and this
-// crate has no horizontal-scroll gesture.
+// `Moved` (button-up hover) is dropped by `from_termina` below — mode 1002
+// never reports plain hover.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MouseKind {
     Down(MouseButton),
@@ -19,6 +18,8 @@ pub enum MouseKind {
     Drag(MouseButton),
     ScrollUp,
     ScrollDown,
+    ScrollLeft,
+    ScrollRight,
 }
 
 // One mouse event, in zero-based terminal cell coordinates (matching
@@ -49,7 +50,9 @@ pub fn from_termina(event: termina::event::MouseEvent) -> Option<MouseInput> {
         TK::Drag(b) => MouseKind::Drag(button(b)),
         TK::ScrollUp => MouseKind::ScrollUp,
         TK::ScrollDown => MouseKind::ScrollDown,
-        TK::Moved | TK::ScrollLeft | TK::ScrollRight => return None,
+        TK::ScrollLeft => MouseKind::ScrollLeft,
+        TK::ScrollRight => MouseKind::ScrollRight,
+        TK::Moved => return None,
     };
 
     let m = event.modifiers;
@@ -173,6 +176,10 @@ pub struct PointerState {
     pub click_count: u8,
     pub last_row_index: Option<usize>,
     pub drag: Option<Drag>,
+    /// The latest pointer report of a text drag in the editor: the timer
+    /// tick replays it while the pointer rests outside the pane and
+    /// terminals send no further motion.
+    pub last_drag_input: Option<MouseInput>,
 }
 
 impl PointerState {

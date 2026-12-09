@@ -24,10 +24,15 @@ fn offsets(buf: &Buffer) -> impl Iterator<Item = usize> + '_ {
 
 const ONE: NonZeroUsize = NonZeroUsize::MIN;
 
-#[test]
-fn a_step_lands_on_another_row_that_draws_the_caret() {
+// A table that pivots into wrapped "Label: Value" records at narrow widths, and
+// one inside a list item, whose extra rows own no source and carry an indent.
+const PIVOT_AND_INDENT: &str = "| Name | Description | Notes |\n| --- | --- | --- |\n\
+    | Alpha | a long description that wraps | and some notes that wrap too |\n\n\
+    - item\n\n  | h1 | h2 |\n  | --- | --- |\n  | a long cell that wraps | b |\n\nafter\n";
+
+fn assert_steps_land_on_caret_rows(content: &str) {
     for width in [6, 10, 16, 30, 80] {
-        let (buf, view) = view(MIXED, 0, width);
+        let (buf, view) = view(content, 0, width);
         let rows = CaretRows::new(&view, &buf);
         for from in offsets(&buf) {
             let here = rows.place(from);
@@ -48,6 +53,16 @@ fn a_step_lands_on_another_row_that_draws_the_caret() {
             }
         }
     }
+}
+
+#[test]
+fn a_step_lands_on_another_row_that_draws_the_caret() {
+    assert_steps_land_on_caret_rows(MIXED);
+}
+
+#[test]
+fn a_step_through_pivoted_and_indented_table_rows_lands_on_a_row_that_draws_the_caret() {
+    assert_steps_land_on_caret_rows(PIVOT_AND_INDENT);
 }
 
 #[test]

@@ -346,6 +346,12 @@ fn parse_mouse_kind(s: &str, line: usize) -> Result<MouseKind, ScriptError> {
     if s == "scroll-up" {
         return Ok(MouseKind::ScrollUp);
     }
+    if s == "scroll-left" {
+        return Ok(MouseKind::ScrollLeft);
+    }
+    if s == "scroll-right" {
+        return Ok(MouseKind::ScrollRight);
+    }
     if s == "scroll-down" {
         return Ok(MouseKind::ScrollDown);
     }

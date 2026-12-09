@@ -218,7 +218,7 @@ mod tests {
         let mut dims = ImageDims::new();
         dims.insert("x.png", 10, 4);
         let display = DisplaySnapshot::from_wrap(&wrap)
-            .expand_tables(&wrap, content)
+            .expand_tables(&wrap)
             .expand_images(&wrap, &blocks, content, &dims);
 
         assert!(
@@ -241,7 +241,7 @@ mod tests {
         let mut dims = ImageDims::new();
         dims.insert("x.png", 12, 5);
         let display = DisplaySnapshot::from_wrap(&wrap)
-            .expand_tables(&wrap, content)
+            .expand_tables(&wrap)
             .expand_images(&wrap, &blocks, content, &dims);
 
         assert_eq!(display.total_rows(), 5);
@@ -277,7 +277,7 @@ mod tests {
         let mut dims = ImageDims::new();
         dims.insert("x.png", 12, 5);
         let display = DisplaySnapshot::from_wrap(&wrap)
-            .expand_tables(&wrap, content)
+            .expand_tables(&wrap)
             .expand_images(&wrap, &blocks, content, &dims);
 
         for w in 0..wrap.total_rows() {
@@ -298,7 +298,7 @@ mod tests {
         let wrap = WrapMap::new(80).sync(content, &lines);
         let dims = ImageDims::new();
         let display = DisplaySnapshot::from_wrap(&wrap)
-            .expand_tables(&wrap, content)
+            .expand_tables(&wrap)
             .expand_images(&wrap, &blocks, content, &dims);
 
         assert_eq!(display.total_rows(), 1);
@@ -320,7 +320,7 @@ mod tests {
         let mut dims = ImageDims::new();
         dims.insert("x.png", 12, 5);
         let display = DisplaySnapshot::from_wrap(&wrap)
-            .expand_tables(&wrap, content)
+            .expand_tables(&wrap)
             .expand_images(&wrap, &blocks, content, &dims);
 
         assert_eq!(display.total_rows(), wrap.total_rows());

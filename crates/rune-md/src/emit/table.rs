@@ -317,17 +317,22 @@ pub(super) fn emit_table(content: &str, starts: &[usize], t: &TableM, out: &mut 
 
 /// Display cells of plain-space indent between a table's line start and its
 /// first content byte: the continuation indent of a list item the table
-/// sits in. Any other container prefix (a quote marker) is not indent: it
-/// renders as line decor instead.
+/// sits in, counted after the last quote marker (`>` and the one space that
+/// follows it). A quote marker itself is not indent: it renders as line
+/// decor instead.
 fn container_indent(content: &str, starts: &[usize], t: &TableM) -> usize {
     let Some(first) = t.content_lines.first() else {
         return 0;
     };
     let line_start = starts.get(line_at(starts, first.start)).copied();
     let prefix = line_start.and_then(|s| content.get(s..first.start));
-    prefix
-        .filter(|p| p.bytes().all(|b| b == b' '))
-        .map_or(0, str::len)
+    prefix.map_or(0, |p| match p.rfind('>') {
+        Some(marker) => {
+            let after = &p[marker + 1..];
+            after.strip_prefix(' ').unwrap_or(after).len()
+        }
+        None => p.len(),
+    })
 }
 
 /// `runs` with `indent` leading decorative spaces: a continuation row has no

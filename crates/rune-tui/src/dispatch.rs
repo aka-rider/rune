@@ -61,6 +61,7 @@ pub(crate) fn update_inner(app: &mut App, msg: Msg, effects: &mut Effects) {
             TimerMsgKey::ProjectSearchDebounce => {
                 crate::find::project::handle_debounce(app, effects)
             }
+            TimerMsgKey::DragAutoscroll => crate::commands::mouse::autoscroll_tick(app),
             TimerMsgKey::MessagesCollapse => {
                 let generation = crate::generation::MessagesCollapseGen::from_raw(generation);
                 if crate::messages::is_armed(app, generation) {
