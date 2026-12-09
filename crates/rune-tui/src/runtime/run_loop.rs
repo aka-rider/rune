@@ -68,7 +68,17 @@ pub fn run(app: &mut App) -> io::Result<()> {
         .iter()
         .try_for_each(|text| exit_settle::stderr_report(text));
 
-    fatal.and(flushed).and(draw_failed).and(reported)
+    let losses = tx.losses();
+    let kept_every_report = if losses.is_empty() {
+        Ok(())
+    } else {
+        Err(io::Error::other(losses.join("; ")))
+    };
+    fatal
+        .and(flushed)
+        .and(draw_failed)
+        .and(reported)
+        .and(kept_every_report)
 }
 
 fn report_startup_problems(app: &App) -> io::Result<()> {
@@ -177,7 +187,7 @@ pub(super) fn spawn_input_reader(events: termina::EventReader, tx: LoopTx) {
             match events.read(|_| true) {
                 Ok(event) => {
                     if let Some(msg) = translate_event(event)
-                        && tx.send(msg) == Delivery::LoopClosed
+                        && tx.send(msg) != Delivery::Queued
                     {
                         return;
                     }

@@ -199,7 +199,7 @@ impl App {
             graphics: crate::graphics::GraphicsCaps::default(),
             image_ids: crate::graphics::TerminalImageAllocator::default(),
             root: None,
-            timers: crate::runtime::TimerService::new(),
+            timers: crate::runtime::TimerService::new(Arc::new(crate::pointer::SystemClock)),
             nav_history: crate::navhistory::NavHistory::default(),
             keyboard_flags: None,
         }

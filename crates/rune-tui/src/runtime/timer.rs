@@ -5,6 +5,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::document::DocumentId;
+use crate::pointer::Clock;
 
 use super::{LoopTx, Msg};
 
@@ -39,10 +40,11 @@ struct TimerState {
 pub struct TimerService {
     state: Mutex<TimerState>,
     condvar: Condvar,
+    clock: Arc<dyn Clock + Send + Sync>,
 }
 
 impl TimerService {
-    pub fn new() -> Arc<TimerService> {
+    pub fn new(clock: Arc<dyn Clock + Send + Sync>) -> Arc<TimerService> {
         Arc::new(TimerService {
             state: Mutex::new(TimerState {
                 pending: HashMap::new(),
@@ -50,6 +52,7 @@ impl TimerService {
                 thread_spawned: false,
             }),
             condvar: Condvar::new(),
+            clock,
         })
     }
 
@@ -69,6 +72,15 @@ impl TimerService {
     }
 
     #[cfg(test)]
+    fn nudge(&self) {
+        let _pass_boundary = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.condvar.notify_one();
+    }
+
+    #[cfg(test)]
     pub(crate) fn armed_deadline(&self, key: TimerKey) -> Option<Instant> {
         let state = self
             .state
@@ -78,7 +90,7 @@ impl TimerService {
     }
 
     pub fn arm(&self, key: TimerKey, delay: Duration, msg: Msg) {
-        let deadline = Instant::now() + delay;
+        let deadline = self.clock.now() + delay;
         let mut state = self
             .state
             .lock()
@@ -111,7 +123,7 @@ impl TimerService {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
 
-            let now = Instant::now();
+            let now = self.clock.now();
             let due_keys: Vec<TimerKey> = state
                 .pending
                 .iter()
@@ -138,7 +150,7 @@ impl TimerService {
             let next_deadline = state.pending.values().map(|&(d, _)| d).min();
             match next_deadline {
                 Some(deadline) => {
-                    let wait = deadline.saturating_duration_since(Instant::now());
+                    let wait = deadline.saturating_duration_since(self.clock.now());
                     let (_state, _timed_out) = self
                         .condvar
                         .wait_timeout(state, wait)
@@ -159,130 +171,123 @@ impl TimerService {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+    use crate::pointer::ManualClock;
+    use crate::runtime::LoopRx;
     use std::num::NonZeroU64;
-    use std::time::Duration;
+
+    const HOUR: Duration = Duration::from_secs(3600);
 
     fn doc_id(n: u64) -> DocumentId {
         DocumentId(NonZeroU64::new(n).expect("nonzero"))
     }
 
+    fn snapshot_due(generation: u32) -> Msg {
+        Msg::SnapshotDue {
+            id: doc_id(1),
+            generation,
+        }
+    }
+
+    const SNAPSHOT: TimerKey = TimerKey::Snapshot(DocumentId(NonZeroU64::MIN));
+
+    struct Rig {
+        clock: Arc<ManualClock>,
+        timer: Arc<TimerService>,
+        rx: LoopRx,
+    }
+
+    fn rig() -> Rig {
+        let clock = Arc::new(ManualClock::new());
+        let timer = TimerService::new(Arc::clone(&clock) as Arc<dyn Clock + Send + Sync>);
+        let (tx, rx) = crate::runtime::loop_channel(None);
+        timer.attach(tx);
+        Rig { clock, timer, rx }
+    }
+
+    impl Rig {
+        fn pass(&self, by: Duration) -> Msg {
+            self.clock.advance(by);
+            self.timer.nudge();
+            self.rx.recv().expect("the timer fires")
+        }
+    }
+
+    fn generation_of(msg: Msg) -> u32 {
+        match msg {
+            Msg::SnapshotDue { generation, .. } => generation,
+            other => panic!("expected Msg::SnapshotDue, got {other:?}"),
+        }
+    }
+
     #[test]
     fn arming_without_attach_never_panics_or_blocks() {
-        let timer = TimerService::new();
-        timer.arm(
-            TimerKey::Snapshot(doc_id(1)),
-            Duration::ZERO,
-            Msg::SnapshotDue {
-                id: doc_id(1),
-                generation: 1,
-            },
-        );
+        let timer = TimerService::new(Arc::new(ManualClock::new()));
+        timer.arm(SNAPSHOT, Duration::ZERO, snapshot_due(1));
     }
 
     #[test]
     fn fires_exactly_once_after_its_deadline() {
-        let timer = TimerService::new();
-        let (tx, rx) = crate::runtime::loop_channel(None);
-        timer.attach(tx);
-        timer.arm(
-            TimerKey::Snapshot(doc_id(1)),
-            Duration::from_millis(20),
-            Msg::SnapshotDue {
-                id: doc_id(1),
-                generation: 7,
-            },
-        );
+        let rig = rig();
+        rig.timer.arm(SNAPSHOT, HOUR, snapshot_due(7));
 
-        let msg = rx
-            .recv_timeout(Duration::from_secs(2))
-            .expect("the timer must fire after its deadline");
-        match msg {
-            Msg::SnapshotDue { id, generation } => {
-                assert_eq!(id, doc_id(1));
-                assert_eq!(generation, 7);
-            }
-            other => panic!("expected Msg::SnapshotDue, got {other:?}"),
-        }
-        assert!(
-            rx.recv_timeout(Duration::from_millis(100)).is_err(),
-            "a single arm must fire exactly once, not repeat"
-        );
+        let fired = rig.pass(HOUR);
+
+        assert_eq!(generation_of(fired), 7);
+        assert_eq!(rig.timer.armed_deadline(SNAPSHOT), None);
     }
 
     #[test]
-    fn rearming_the_same_key_replaces_its_deadline() {
-        let timer = TimerService::new();
-        let (tx, rx) = crate::runtime::loop_channel(None);
-        timer.attach(tx);
-
-        timer.arm(
-            TimerKey::Snapshot(doc_id(1)),
-            Duration::from_millis(500),
-            Msg::SnapshotDue {
-                id: doc_id(1),
-                generation: 1,
-            },
-        );
-        timer.arm(
-            TimerKey::Snapshot(doc_id(1)),
-            Duration::from_millis(20),
-            Msg::SnapshotDue {
-                id: doc_id(1),
-                generation: 2,
-            },
-        );
-
-        let msg = rx
-            .recv_timeout(Duration::from_secs(2))
-            .expect("the shorter, later arm must fire");
-        match msg {
-            Msg::SnapshotDue { id, generation } => {
-                assert_eq!(id, doc_id(1));
-                assert_eq!(generation, 2, "the re-arm's generation must win");
-            }
-            other => panic!("expected Msg::SnapshotDue, got {other:?}"),
-        }
-        assert!(
-            rx.recv_timeout(Duration::from_millis(600)).is_err(),
-            "the superseded first arm must never fire on its own"
-        );
-    }
-
-    #[test]
-    fn distinct_keys_fire_independently() {
-        let timer = TimerService::new();
-        let (tx, rx) = crate::runtime::loop_channel(None);
-        timer.attach(tx);
-
-        timer.arm(
-            TimerKey::Snapshot(doc_id(1)),
-            Duration::from_millis(20),
-            Msg::SnapshotDue {
-                id: doc_id(1),
-                generation: 1,
-            },
-        );
-        timer.arm(
+    fn does_not_fire_before_its_deadline() {
+        let rig = rig();
+        rig.timer.arm(SNAPSHOT, 2 * HOUR, snapshot_due(1));
+        rig.timer.arm(
             TimerKey::from(TimerMsgKey::QuitConfirm),
-            Duration::from_millis(60),
+            HOUR,
             Msg::Timer {
                 key: TimerMsgKey::QuitConfirm,
                 generation: 1,
             },
         );
 
-        let mut seen_snapshot = false;
-        let mut seen_quit = false;
-        for _ in 0..2 {
-            let msg = rx
-                .recv_timeout(Duration::from_secs(2))
-                .expect("both keys must fire");
-            match msg {
-                Msg::SnapshotDue { .. } => seen_snapshot = true,
-                Msg::Timer { .. } => seen_quit = true,
-                other => panic!("unexpected message: {other:?}"),
-            }
-        }
-        assert!(seen_snapshot && seen_quit);
+        let fired = rig.pass(HOUR);
+
+        assert!(matches!(fired, Msg::Timer { .. }), "{fired:?}");
+        assert!(rig.timer.armed_deadline(SNAPSHOT).is_some());
+    }
+
+    #[test]
+    fn rearming_the_same_key_replaces_its_deadline() {
+        let rig = rig();
+        rig.timer.arm(SNAPSHOT, 2 * HOUR, snapshot_due(1));
+        rig.timer.arm(SNAPSHOT, HOUR, snapshot_due(2));
+
+        let fired = rig.pass(HOUR);
+
+        assert_eq!(generation_of(fired), 2, "the re-arm's generation must win");
+        assert_eq!(
+            rig.timer.armed_deadline(SNAPSHOT),
+            None,
+            "the superseded first arm must never fire on its own"
+        );
+    }
+
+    #[test]
+    fn distinct_keys_fire_independently() {
+        let rig = rig();
+        rig.timer.arm(SNAPSHOT, HOUR, snapshot_due(1));
+        rig.timer.arm(
+            TimerKey::from(TimerMsgKey::QuitConfirm),
+            2 * HOUR,
+            Msg::Timer {
+                key: TimerMsgKey::QuitConfirm,
+                generation: 1,
+            },
+        );
+
+        let first = rig.pass(HOUR);
+        let second = rig.pass(HOUR);
+
+        assert!(matches!(first, Msg::SnapshotDue { .. }), "{first:?}");
+        assert!(matches!(second, Msg::Timer { .. }), "{second:?}");
     }
 }

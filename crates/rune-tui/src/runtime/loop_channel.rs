@@ -1,6 +1,5 @@
-use std::sync::mpsc::{self, Receiver, RecvError, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
 
 use crate::exit_fallback::{ExitFallback, keep_or_stderr};
 
@@ -14,6 +13,7 @@ enum State {
 struct Shared {
     state: Mutex<State>,
     fallback: Option<ExitFallback>,
+    losses: Mutex<Vec<String>>,
 }
 
 #[derive(Clone)]
@@ -28,6 +28,7 @@ pub struct LoopRx {
 pub enum Delivery {
     Queued,
     LoopClosed,
+    Lost,
 }
 
 pub fn loop_channel(fallback: Option<ExitFallback>) -> (LoopTx, LoopRx) {
@@ -35,6 +36,7 @@ pub fn loop_channel(fallback: Option<ExitFallback>) -> (LoopTx, LoopRx) {
     let shared = Arc::new(Shared {
         state: Mutex::new(State::Open(tx)),
         fallback,
+        losses: Mutex::new(Vec::new()),
     });
     (
         LoopTx(Arc::clone(&shared)),
@@ -49,10 +51,7 @@ impl LoopTx {
     pub fn send(&self, msg: Msg) -> Delivery {
         match self.try_send(msg) {
             Ok(()) => Delivery::Queued,
-            Err(lost) => {
-                self.keep_what_the_user_should_see(*lost);
-                Delivery::LoopClosed
-            }
+            Err(lost) => self.keep_what_the_user_should_see(*lost),
         }
     }
 
@@ -68,11 +67,28 @@ impl LoopTx {
         }
     }
 
-    fn keep_what_the_user_should_see(&self, lost: Msg) {
-        if let Msg::Posted { text, .. } = lost
-            && let Err(_no_sink_left) = keep_or_stderr(self.0.fallback.as_ref(), &text)
-        {
-            // the state directory and stderr both refused: the process has no sink left
+    pub fn losses(&self) -> Vec<String> {
+        self.0
+            .losses
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn keep_what_the_user_should_see(&self, lost: Msg) -> Delivery {
+        let Msg::Posted { text, .. } = lost else {
+            return Delivery::LoopClosed;
+        };
+        match keep_or_stderr(self.0.fallback.as_ref(), &text) {
+            Ok(()) => Delivery::LoopClosed,
+            Err(e) => {
+                self.0
+                    .losses
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(format!("{text} (neither kept nor shown: {e})"));
+                Delivery::Lost
+            }
         }
     }
 }
@@ -84,14 +100,6 @@ impl LoopRx {
 
     pub fn try_recv(&self) -> Result<Msg, TryRecvError> {
         self.rx.try_recv()
-    }
-
-    pub fn recv_timeout(&self, timeout: Duration) -> Result<Msg, RecvTimeoutError> {
-        self.rx.recv_timeout(timeout)
-    }
-
-    pub fn try_iter(&self) -> mpsc::TryIter<'_, Msg> {
-        self.rx.try_iter()
     }
 
     pub fn close(self) -> Vec<Msg> {

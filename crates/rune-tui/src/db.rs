@@ -405,7 +405,8 @@ mod tests {
         on_event(failure("after attach"));
 
         let received: Vec<String> = rx
-            .try_iter()
+            .close()
+            .into_iter()
             .map(|msg| match msg {
                 Msg::Db(DbEvent::Err { error, .. }) => error.message,
                 other => panic!("unexpected message {other:?}"),

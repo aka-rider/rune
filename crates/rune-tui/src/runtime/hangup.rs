@@ -10,7 +10,7 @@ pub fn forward_hangups(tx: LoopTx) -> io::Result<()> {
     let mut signals = Signals::new([SIGHUP, SIGTERM])?;
     thread::spawn(move || {
         for _ in signals.forever() {
-            if tx.send(Msg::Quit) == Delivery::LoopClosed {
+            if tx.send(Msg::Quit) != Delivery::Queued {
                 return;
             }
         }

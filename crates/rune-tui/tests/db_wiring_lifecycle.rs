@@ -178,7 +178,7 @@ fn two_file_launch_delivers_both_load_acks_once_attach_drains_the_bootstrap_buff
     bridge.attach(tx);
 
     let mut effects = Effects::default();
-    for msg in rx.try_iter() {
+    for msg in rx.close() {
         app::update(&mut app, msg, &mut effects);
     }
 
