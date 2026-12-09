@@ -339,7 +339,3 @@ state directory, and make `stderr_report` return its write error to the caller.
 ## A word-wrap toggle made before a first open's load finishes can be overridden
 
 The stored per-document word-wrap choice is applied on the first bind of a document that is still in the default mode. If the user toggles wrap off and back on before the load acknowledgement arrives, the document is back at the default, so the stored choice (off) replaces what the user just chose. Fix candidate: record "the user touched wrap" on the document instead of inferring it from the mode, and skip the restore when set.
-
-## Undo during an in-flight save reads clean while the file is about to hold other text
-
-Between ⌘S and the write landing, undoing back to the text on disk makes the document read clean, yet the write in flight then replaces the file with the pre-undo text. Once the write lands, `adopt_published_text` makes the document dirty again, but a close inside that window trusts the clean flag. The test `close_inflight_save` currently asserts this window as clean, so closing it means changing that test's contract: compare the buffer against the in-flight save's text, not only against the last known disk text.

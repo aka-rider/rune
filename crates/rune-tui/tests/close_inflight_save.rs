@@ -1,13 +1,14 @@
-//! Close-vs-inflight-save ownership: `^w` on a CLEAN document whose save is
-//! still in flight must not sweep the save's op bookkeeping out from under
-//! the eventual ack — the close waits for the ack and completes then, so
-//! the write is recorded and no `db_ops` entry is orphaned. Driven through
-//! `rune_fuzz::Session` against a real in-memory `Store`.
+//! Close while a save is in flight: a document reads clean only when its
+//! buffer equals both the file and the text the save is publishing, so `^w`
+//! never drops text the file is about to lose. A clean close waits for the
+//! ack, so the write is recorded and no `db_ops` entry is orphaned. Driven
+//! through `rune_fuzz::Session` against a real in-memory `Store`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use std::path::Path;
 
 use rune_fuzz::Session;
+use rune_tui::guard::GuardKind;
 use rune_tui::keymap::{KeyCode, KeyInput, Mods};
 
 const SUP: Mods = Mods {
@@ -39,23 +40,70 @@ const CLOSE: KeyInput = KeyInput {
     mods: CTRL,
 };
 
+fn session_with_published_save() -> Session {
+    let mut session = Session::open("/doc.md", "hello");
+    let id = session.app().active;
+    assert!(session.type_("X").is_none());
+    assert!(session.deliver_db_all().is_none());
+    assert!(session.key(SAVE).is_none());
+    assert!(session.deliver_db_all().is_none());
+    assert!(session.deliver().is_none());
+    let doc = session.app().doc(id).unwrap();
+    assert!(
+        doc.save_in_flight(),
+        "the write landed but its record ack is deliberately undelivered"
+    );
+    assert!(!doc.is_dirty());
+    session
+}
+
 #[test]
-fn closing_a_clean_doc_with_a_save_in_flight_settles_the_ack_then_closes() {
+fn closing_a_doc_undone_to_the_file_text_while_its_save_is_in_flight_asks_first() {
     let mut session = Session::open("/doc.md", "hello");
     let id = session.app().active;
 
     assert!(session.type_("X").is_none());
     assert!(session.deliver_db_all().is_none());
-
     assert!(session.key(SAVE).is_none());
+    assert!(session.key(UNDO).is_none());
+    assert_eq!(session.app().doc(id).unwrap().buffer().content(), "hello");
     assert!(
-        session.app().doc(id).unwrap().save_in_flight(),
-        "the save is armed but its prepare ack is deliberately undelivered"
+        session.app().doc(id).unwrap().is_dirty(),
+        "the save in flight is about to replace \"hello\" on disk with \"Xhello\""
     );
 
-    assert!(session.key(UNDO).is_none());
     assert!(session.key(CLOSE).is_none());
+    assert!(session.app().doc(id).is_some());
+    assert!(matches!(
+        session.app().guard,
+        Some(ref p) if p.doc == id && matches!(p.kind, GuardKind::DirtyClose)
+    ));
+    assert!(session.app().pending_close_on_save.is_none());
 
+    assert!(session.deliver_db_all().is_none());
+    assert!(session.deliver().is_none());
+    assert!(session.deliver_db_all().is_none());
+
+    assert_eq!(
+        session.app().vfs.read(Path::new("/doc.md")).unwrap(),
+        b"Xhello",
+        "the in-flight save the user confirmed with \u{2318}S still lands"
+    );
+    let doc = session.app().doc(id).unwrap();
+    assert_eq!(doc.buffer().content(), "hello");
+    assert!(doc.is_dirty());
+    assert!(
+        session.app().db_ops.is_empty(),
+        "no orphaned db_ops entry survives the settled save"
+    );
+}
+
+#[test]
+fn closing_a_clean_doc_with_a_save_in_flight_settles_the_ack_then_closes() {
+    let mut session = session_with_published_save();
+    let id = session.app().active;
+
+    assert!(session.key(CLOSE).is_none());
     assert!(
         session.app().doc(id).is_some(),
         "a clean doc with a save in flight must not close under the ack"
@@ -66,8 +114,6 @@ fn closing_a_clean_doc_with_a_save_in_flight_settles_the_ack_then_closes() {
         Some("save in progress \u{2014} closing once it completes")
     );
 
-    assert!(session.deliver_db_all().is_none());
-    assert!(session.deliver().is_none());
     assert!(session.deliver_db_all().is_none());
 
     assert!(
@@ -81,7 +127,30 @@ fn closing_a_clean_doc_with_a_save_in_flight_settles_the_ack_then_closes() {
     );
     assert_eq!(
         session.app().vfs.read(Path::new("/doc.md")).unwrap(),
-        b"Xhello",
-        "the in-flight save the user confirmed with \u{2318}S still lands"
+        b"Xhello"
+    );
+}
+
+#[test]
+fn a_deferred_close_keeps_a_doc_edited_before_the_save_settles() {
+    let mut session = session_with_published_save();
+    let id = session.app().active;
+
+    assert!(session.key(CLOSE).is_none());
+    assert_eq!(session.app().pending_close_on_save, Some(id));
+    assert!(session.type_("Y").is_none());
+
+    assert!(session.deliver_db_all().is_none());
+
+    let doc = session
+        .app()
+        .doc(id)
+        .expect("the text typed after the close request is not on disk");
+    assert!(doc.buffer().content().contains('Y'));
+    assert!(doc.is_dirty());
+    assert!(session.app().pending_close_on_save.is_none());
+    assert_eq!(
+        rune_tui::messages::newest_text(session.app()),
+        Some("close cancelled \u{2014} the document changed while saving")
     );
 }

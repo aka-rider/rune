@@ -81,7 +81,7 @@ impl SaveState {
         }
     }
 
-    fn capture(&self) -> Option<&SaveCapture> {
+    pub(crate) fn capture(&self) -> Option<&SaveCapture> {
         match self {
             SaveState::Idle => None,
             SaveState::Direct { capture, .. }

@@ -154,7 +154,15 @@ impl Document {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.buffer.version() != self.saved_version && self.buffer.content() != &*self.saved_content
+        self.differs_from(self.saved_version, &self.saved_content)
+            || self
+                .save
+                .capture()
+                .is_some_and(|capture| self.differs_from(capture.version, &capture.content))
+    }
+
+    fn differs_from(&self, version: u64, content: &str) -> bool {
+        self.buffer.version() != version && self.buffer.content() != content
     }
 
     pub fn begin_save(&mut self, version: u64, content: Arc<str>) -> SaveTicket {

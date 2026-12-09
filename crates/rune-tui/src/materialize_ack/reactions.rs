@@ -1,7 +1,7 @@
 use rune_db::MatResult;
 
 use crate::app::App;
-use crate::document::DocumentId;
+use crate::document::{Document, DocumentId};
 use crate::messages;
 use crate::runtime::{CmdError, Effects};
 use crate::workspace;
@@ -13,9 +13,7 @@ mod committed;
 use committed::handle_committed_ack;
 
 pub(crate) fn fail_materialize_locally(app: &mut App, id: DocumentId, message: impl Into<String>) {
-    let pending_version = app
-        .doc(id)
-        .and_then(super::super::document::Document::pending_save_version);
+    let pending_version = app.doc(id).and_then(Document::pending_save_version);
     if let Some(doc) = app.doc_mut(id) {
         doc.abandon_save();
     }
@@ -163,11 +161,7 @@ pub(crate) fn handle_save_done(
     result: Result<(), CmdError>,
     detail: crate::runtime::SaveOutcomeDetail,
 ) {
-    if app
-        .doc(id)
-        .and_then(super::super::document::Document::save_ticket)
-        != Some(ticket)
-    {
+    if app.doc(id).and_then(Document::save_ticket) != Some(ticket) {
         return;
     }
     let succeeded = result.is_ok();
@@ -218,10 +212,18 @@ fn close_if_pending(app: &mut App, id: DocumentId, succeeded: bool) {
         return;
     }
     app.pending_close_on_save = None;
-    if succeeded {
-        let mut effects = Effects::default();
-        let _ = workspace::close_now(app, id, &mut effects);
+    if !succeeded {
+        return;
     }
+    if app.doc(id).is_some_and(Document::is_dirty) {
+        messages::warn(
+            app,
+            "close cancelled \u{2014} the document changed while saving",
+        );
+        return;
+    }
+    let mut effects = Effects::default();
+    let _ = workspace::close_now(app, id, &mut effects);
 }
 
 fn quit_if_pending(app: &mut App, id: DocumentId, version: Option<u64>, succeeded: bool) {
@@ -231,13 +233,22 @@ fn quit_if_pending(app: &mut App, id: DocumentId, version: Option<u64>, succeede
     if !intent.pending.contains_key(&id) {
         return;
     }
-    if succeeded {
-        if version == app.quit.fan_out().and_then(|i| i.pending.get(&id).copied()) {
-            retire_quit_wait(app, id);
-        }
-    } else {
+    if !succeeded {
         app.quit = crate::app::QuitNegotiation::Idle;
+        return;
     }
+    if version != intent.pending.get(&id).copied() {
+        return;
+    }
+    if app.doc(id).is_some_and(Document::is_dirty) {
+        app.quit = crate::app::QuitNegotiation::Idle;
+        messages::warn(
+            app,
+            "quit cancelled \u{2014} a document changed while saving",
+        );
+        return;
+    }
+    retire_quit_wait(app, id);
 }
 
 pub(crate) fn retire_quit_wait(app: &mut App, id: DocumentId) {
