@@ -210,17 +210,6 @@ pub fn cell_order(painted: &Painted) -> Option<Violation> {
     None
 }
 
-/// `TABLE-ROW-WIDTH` (L0, sampled per G19; plan WP5.S3) — no table row is
-/// wider than the viewport under soft wrap, and within one
-/// `table_group`, every row (a content row or a synthesised border) has
-/// the same summed cell width. `Painted.cells`/`Painted.row_meta` are
-/// index-aligned (`rune_tui::row_meta::row_meta` windows the exact same
-/// `viewport.scroll_row`/`height` `render::build_rows` does), so pairing
-/// `cells[i]` with `row_meta[i]` is always the SAME row. A border row
-/// whose width disagrees with its content rows is exactly the defect
-/// class this invariant exists to catch (plan WP5's own docs).
-///
-/// Active-document-switch-safe: L0, single `Painted`'s `cells`/`row_meta`.
 pub fn table_row_width(painted: &Painted) -> Option<Violation> {
     let mut first_of_group: std::collections::HashMap<usize, (usize, usize)> =
         std::collections::HashMap::new();

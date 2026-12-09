@@ -128,8 +128,6 @@ pub(crate) fn painted_tabs(app: &App, rect: Rect) -> Vec<(usize, DocumentId, &Do
         .collect()
 }
 
-// The preview row is carved out of the pane before the tab window is cut, so a
-// full tab list cannot crowd it out. A one-row pane keeps that row for the tabs.
 fn reserves_preview_row(app: &App, rect: Rect) -> bool {
     app.showing_preview() && rect.height >= 2
 }

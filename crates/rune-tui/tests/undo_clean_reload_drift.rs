@@ -1,10 +1,3 @@
-//! Reproduction for #120 (an external disk change reanchored under a clean
-//! buffer leaves a live tab's undo mapping off by the bridge entry it never
-//! learns about). It drives a bare `App`
-//! over a real file-backed `Store` so a restart proves what crash recovery
-//! actually reconstructs — the same idiom `db_wiring_undo_rebase.rs` uses.
-//! It never asserts on `DocDb`'s private bookkeeping: it asserts on what a restarted session
-//! recovers, which is the only way a wrong undo resolution is ever user-visible.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -34,10 +27,6 @@ use rename_common::{plain, send, type_text, wait_for_load};
 
 const DOC: &str = "/root/a.md";
 
-/// `merge_common::external_write`'s shape, generalized off the hardcoded
-/// `/doc.md` there: a real external rewrite of a file that already exists,
-/// which `db_wiring_common::publish`'s `rename_excl` alone refuses (it is
-/// create-only).
 fn external_write(vfs: &dyn Vfs, path: &Path, bytes: &[u8]) {
     vfs.remove(path).expect("remove the stale file");
     publish(vfs, path, bytes);
@@ -109,17 +98,6 @@ fn restart_recovered(mem: &Arc<Mem>, db_path: &Path) -> String {
     }
 }
 
-/// #120: a clean tab (no local edits, buffer matches its last-saved
-/// observation) sits on a row whose file changes externally. The reload
-/// that follows adopts the new disk content into the row's durable
-/// reconstruction via a bridge `reanchor_clean_reload_tx` journals, but
-/// `disk_content == recovered` makes `Document::hydrate` return `NoChange`
-/// — the buffer is never refreshed, and `bind_document_row`'s same-row arm
-/// never computes a coordinate re-base for the bridge the way its
-/// different-db_id arm does. The tab's very next edit is sent with
-/// coordinates that assume its OWN (stale) buffer content, not the row's
-/// actual bridged reconstruction, so it lands at the wrong offset in the
-/// durable history — a silent splice, not the edit the user made.
 #[test]
 fn an_edit_right_after_a_clean_external_reload_lands_at_the_wrong_offset_in_recovery() {
     let dir = temp_db_dir("clean-reload-bridge-drift");

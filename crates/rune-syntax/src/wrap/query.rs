@@ -1,22 +1,9 @@
-//! The coordinate-query half of the wrap pass (split out of
-//! the wrap module, plan Context "Emit -> wrap -> snapshot"): `WrapSnapshot`
-//! answers buffer/syntax/wrap coordinate-conversion and visual-column
-//! questions about the segments `super::WrapMap` already computed. It
-//! stores no copy of the document — an `Identical` span's visible text is
-//! recovered from the caller-supplied `content: &str` on every query that
-//! needs it (`visual_col`/`cluster_stops`), never cached here, so a
-//! `WrapSnapshot` never owns an O(document) allocation of its own.
-
 use super::WrapSegment;
 use super::table;
 use super::width::{grapheme_width_with_tab, next_grapheme};
 use crate::syntax::SyntaxSpan;
 use rune_core::coords::{SyntaxPoint, WrapPoint};
 
-/// A span's visible byte length: `Identical`'s is its `range`'s length (no
-/// `content` needed); `Substituted`'s is its own `text`'s length, which
-/// differs from `range`'s length once wrap-sliced (see this module tree's
-/// own docs).
 pub(super) fn span_visible_len(span: &SyntaxSpan) -> usize {
     match span {
         SyntaxSpan::Identical { range, .. } => range.end - range.start,
@@ -57,8 +44,6 @@ fn cells_up_to(text: &str, bounds: &[usize], byte_col: usize) -> usize {
     cells
 }
 
-/// Every grapheme cluster's end byte with the cells counted through it, in
-/// order: the one width walk every cell-column query shares.
 fn cluster_ends<'a>(
     text: &'a str,
     bounds: &'a [usize],
@@ -73,13 +58,6 @@ fn cluster_ends<'a>(
     })
 }
 
-/// The largest grapheme-cluster boundary in `spans`' concatenated visible
-/// text at or before `byte_col` — the `wrap_to_syntax` counterpart of
-/// `cells_up_to`'s width walk, over the exact same `next_grapheme` chokepoint
-/// so the two can never disagree about where a cluster starts.
-/// `wrap_to_syntax`'s `wp.col` arrives as an already-computed byte offset
-/// that a caller could hand in landing anywhere — this snaps it DOWN to the
-/// nearest cluster start rather than trusting it.
 fn snap_to_grapheme_boundary(content: &str, spans: &[SyntaxSpan], byte_col: usize) -> usize {
     let (text, bounds) = spans_text_and_bounds(content, spans);
     let mut bytes = 0usize;
@@ -232,11 +210,6 @@ impl WrapSnapshot {
             .collect()
     }
 
-    /// `content` is needed to snap `wp.col` down to a grapheme-cluster
-    /// boundary ([rune-syntax 3]): clamping to `seg_len` alone still lets a
-    /// byte column land mid-codepoint inside a multi-byte cluster, since a
-    /// byte length clamp knows nothing about where characters actually
-    /// start.
     pub fn wrap_to_syntax(&self, content: &str, wp: WrapPoint) -> SyntaxPoint {
         let Some(seg) = self.segment_at(wp.row) else {
             return SyntaxPoint { line: 0, col: 0 };

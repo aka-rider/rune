@@ -247,11 +247,6 @@ fn save_cmd(save: DirectSave) -> Cmd {
     })
 }
 
-// A forced publish flags content that differs from the document's last known
-// disk text as `Raced`. This direct-vfs fallback has no recovery store to
-// hand those displaced bytes to, so it durably preserves them itself in a fresh, never-clobbered sibling file
-// next to `path`. A failure to write that sibling is reported too, never
-// swallowed — the primary save already succeeded either way.
 fn preserve_displaced(vfs: &dyn Vfs, path: &Path, displaced: &[u8]) -> SaveRace {
     let sibling = conflict_sibling_path(path);
     match rune_vfs::put(vfs, &sibling, displaced, PutCondition::IfAbsent) {

@@ -18,10 +18,6 @@ use rune_tui::runtime::{Effects, Msg};
 use rune_vfs::{DirEntry, Mem, Stat, Vfs, VfsTestExt};
 use save_flow_common::{press_save, settle_cmds};
 
-/// A direct-vfs save the user forces over a file that changed on disk
-/// displaces bytes the document never held. With no recovery store to hand
-/// them to, the fallback preserves them itself (a durable sibling file next
-/// to `path`) and tells the user.
 #[test]
 fn a_forced_direct_save_that_displaces_changed_disk_content_preserves_it_and_warns() {
     let vfs = Arc::new(Mem::new());

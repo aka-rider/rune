@@ -90,8 +90,6 @@ pub fn display_rows_at(buf: &Buffer, doc: &DocMachine, width: u16) -> Vec<String
         .collect()
 }
 
-/// One display row as the renderer paints it: its decoration cells (quote
-/// bar, bullet) followed by its text.
 #[derive(Debug)]
 pub struct Painted {
     pub decor: usize,
@@ -123,8 +121,6 @@ pub fn painted_rows_at(content: &str, width: u16) -> Vec<Painted> {
         .collect()
 }
 
-/// A GFM table with `prefix` on every line, headers `h1..hn` and one body
-/// row of `cells`.
 pub fn table_with_prefix(prefix: &str, cells: &[&str]) -> String {
     let row = |cells: Vec<&str>| format!("{prefix}| {} |\n", cells.join(" | "));
     let header: Vec<String> = (1..=cells.len()).map(|n| format!("h{n}")).collect();

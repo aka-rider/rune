@@ -1,8 +1,3 @@
-//! A table inside a blockquote draws the quote bar on every one of its
-//! display rows (borders and wrapped continuations included) and never
-//! overflows the pane, at any width: the layout choice (Grid, Wrapped,
-//! Pivoted) and the rows it produces fit the cells the pane has that the
-//! bars have not taken.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 mod table_render_common;

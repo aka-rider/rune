@@ -1,8 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
-//! With word wrap off, a click far along a long line puts the caret on the
-//! character drawn under the pointer, whatever the scroll offset.
-
 use std::path::Path;
 use std::sync::Arc;
 

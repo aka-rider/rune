@@ -2,7 +2,6 @@ use std::ops::Range;
 
 use super::prefix::{Delim, MAX_ORDERED, Marker, MarkerKind, Prefix, format_number, parse_prefix};
 
-/// A numbered line of a list run: the digits a new item above it shifts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sibling {
     pub line: usize,
@@ -18,10 +17,6 @@ impl Sibling {
     }
 }
 
-/// The ordered siblings below one item that a new item inserted after it
-/// pushes down by one, read in a single pass over the lines. Every later
-/// item of the same run is served by the same `Run`, so the lines are read
-/// once however many carets insert into it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Run {
     quote_depth: usize,
@@ -40,8 +35,6 @@ enum Step {
 }
 
 impl Run {
-    /// The run below `of`, scanning `following` whose first line is
-    /// `first_line`. `None` when `of` is not an ordered item.
     pub fn scan<'a>(
         of: &Prefix,
         first_line: usize,
@@ -78,17 +71,10 @@ impl Run {
         &self.siblings
     }
 
-    /// Whether no item whose following lines start at `first_line` or later
-    /// can be served by this run.
     pub fn ends_before(&self, first_line: usize) -> bool {
         self.end_line < first_line
     }
 
-    /// The index of the first sibling that a new item inserted after `of`,
-    /// whose following lines start at `first_line`, pushes down; `None` when
-    /// this run is not the one that item belongs to. The item belongs here
-    /// when it sits in the same list and expects the number this run expects
-    /// at `first_line`, since from there on both read the lines identically.
     pub fn first_shifted_by(&self, of: &Prefix, first_line: usize) -> Option<usize> {
         let (item, n, delim) = ordered(of)?;
         let reaches = (self.first_line..=self.end_line).contains(&first_line);

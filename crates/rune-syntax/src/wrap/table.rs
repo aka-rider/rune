@@ -26,30 +26,9 @@ pub struct TableSegInfo {
     /// Carried through from the source line: a Pivoted table draws no box,
     /// so no border rows may be synthesised around it.
     pub boxed: bool,
-    /// Display cells of container indent (a list item's continuation
-    /// indent) in front of every row of this table. Row 1 carries it as
-    /// source text; continuation rows and synthesised borders have no source
-    /// and read it from here, so the whole table stays in one column.
     pub indent: usize,
 }
 
-/// A table source line's row 1 is `line.spans` (already tiled by the table
-/// renderer) and never re-wrapped — Grid layout leaves `extra_rows` empty,
-/// so this pushes exactly one segment; Wrapped/Pivoted push one more per
-/// `extra_rows` entry. Row 1 tiles the source line, so it owns every syntax
-/// column of the line; the extra rows are laid out from rendered text that
-/// no source column maps into, so each owns an empty extent at the line's
-/// end.
-///
-/// `info.boundary` describes the LOGICAL row's own boundary (whether a top
-/// and/or bottom border belongs around it) — a property of the source line
-/// as a whole, not of any one of its visual sub-rows. Only the FIRST
-/// segment may ever carry a `First`/`Only` boundary (the top border goes
-/// before it) and only the LAST segment may ever carry a `Last`/`Only`
-/// boundary (the bottom border goes after it): every segment in between —
-/// and, for a Grid line, there is exactly one segment so this never fires —
-/// is forced to `Middle`, so `DisplaySnapshot::expand_tables` never
-/// synthesises a border between two visual rows of the SAME wrapped line.
 pub(super) fn wrap_table_line(
     line_idx: usize,
     line: &SyntaxLine,
@@ -104,12 +83,6 @@ pub(super) fn wrap_table_line(
     }
 }
 
-// Where each syntax column of a rendered table line shows in its first row's
-// text, as a byte column, in one forward pass: `cols` must ascend and the
-// answers come back in the same order. The row's spans tile the source line
-// in order, so a span's source extent is its `range` length; inside a
-// substituted span a column shows at the first char whose provenance is at
-// or after that source byte, which skips borders and padding.
 pub(super) fn visible_cols(spans: &[SyntaxSpan], cols: &[usize]) -> Vec<usize> {
     let mut visible_cols = Vec::with_capacity(cols.len());
     let mut pending = cols.iter().copied().peekable();
@@ -199,9 +172,6 @@ pub(super) fn source_col(spans: &[SyntaxSpan], col: usize) -> usize {
     source_cols(spans, &[col]).first().copied().unwrap_or(0)
 }
 
-// Each ascending local byte column resolves to the first char with provenance
-// at or after the char it falls in. The scan for that char is cached while
-// later columns still precede it, so a span of any length is walked once.
 fn substituted_source_cols(
     text: &str,
     source_len: usize,

@@ -39,8 +39,6 @@ pub struct DocumentId(pub(crate) NonZeroU64);
 pub struct Document {
     buffer: Buffer,
     cursors: CursorSet,
-    /// The cursor the last cursor change moved or added: the one the
-    /// unwrapped view scrolls sideways to reveal.
     reveal_cursor: CursorId,
     pub doc: DocMachine,
     pub viewport: Viewport,
@@ -296,7 +294,6 @@ impl Document {
         self.cursors = next;
     }
 
-    /// The cursor the unwrapped view scrolls sideways to keep in view.
     pub(crate) fn reveal_cursor(&self) -> Cursor {
         self.cursors
             .all()

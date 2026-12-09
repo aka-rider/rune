@@ -129,8 +129,6 @@ pub enum Error {
     /// `hash` key — blob rot / bit-flip detection. Surfaced, never
     /// silently returned as if it were the original content.
     BlobHashMismatch { hash: String, got: String },
-    /// `get_blob` could not decompress a row at all — the same blob rot as
-    /// [`Error::BlobHashMismatch`], caught one step earlier.
     BlobUndecodable {
         hash: String,
         source: std::io::Error,

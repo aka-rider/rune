@@ -131,17 +131,12 @@ pub fn resolve_in<C: Copy>(table: &[Binding<C>], key: KeyInput) -> Option<C> {
         .map(|binding| binding.cmd)
 }
 
-// The first non-secondary row of `table` for `cmd`: the one chord every
-// hint, message, and footer names. It is the only place that decides which
-// row is primary.
 pub fn primary_in<C: Copy + PartialEq>(table: &[Binding<C>], cmd: C) -> Option<&Binding<C>> {
     table
         .iter()
         .find(|binding| !binding.secondary && binding.cmd == cmd)
 }
 
-// Every message that shows a chord goes through here, so a rebinding reaches
-// the text with no edit to it.
 pub fn label_in<C: Copy + PartialEq>(table: &[Binding<C>], cmd: C) -> String {
     let label = primary_in(table, cmd).map(Binding::label);
     rune_core::assert_invariant!(label.is_some(), || "a hinted command has no primary chord");

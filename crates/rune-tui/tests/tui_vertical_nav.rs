@@ -1,6 +1,3 @@
-//! Vertical motion through the real update seam: every Up/Down/PageUp/
-//! PageDown either moves a caret to another visual row or gives visible
-//! feedback (the title takes focus, or a message says the document ends).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 mod tui_edit_common;

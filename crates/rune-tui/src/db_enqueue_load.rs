@@ -135,12 +135,6 @@ fn probe_not_scheduled(root: Option<&Path>, paths: &[PathBuf]) -> String {
     )
 }
 
-// Deferred instead of enqueued while the document has a save in flight: a
-// probe issued now would only read the pre-save world and get dropped by
-// the epoch check its ack lands into anyway. `FileBinding::pending_probe`
-// records the request instead; the materialize-ack handler re-calls this
-// function once the save resolves, so the probe reads the disk fact fresh
-// from the post-save world, exactly once.
 fn enqueue_probe(app: &mut App, id: DocumentId) -> Result<(), Unschedulable> {
     if app.store().is_err() {
         return Ok(());

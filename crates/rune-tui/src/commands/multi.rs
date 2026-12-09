@@ -5,8 +5,6 @@ use rune_md::snapshot::CaretRows;
 use crate::commands::nav_scroll::Vertical;
 use crate::document::Document;
 
-/// Targets the next LOGICAL line in plain buffer-line space, landing on its
-/// first caret row, rather than the next visual row vertical motion takes.
 fn add_cursor(doc: &mut Document, dir: isize) -> Vertical {
     let all = doc.cursors().all();
     let Some(&first) = all.first() else {

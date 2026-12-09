@@ -99,10 +99,6 @@ pub(crate) fn handle_global_command(app: &mut App, cmd: GlobalCommand, effects: 
     }
 }
 
-// Commands that move the keyboard to another overlay or pane, switch the
-// document, or flip its reading mode. While a refused title keeps the
-// keyboard, running one would retry the blur and post the refusal again,
-// or change the document, or re-seed the title, under the name being typed.
 fn moves_focus(cmd: GlobalCommand) -> bool {
     match cmd {
         GlobalCommand::Help

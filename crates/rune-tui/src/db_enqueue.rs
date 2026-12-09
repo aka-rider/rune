@@ -126,19 +126,6 @@ fn send_append(app: &mut App, id: DocumentId, step: &Step, of: AppendOf) {
     }
 }
 
-// Detects and neutralizes drift between `id`'s own buffer coordinates and
-// what `db_id`'s row actually, durably reconstructs to (an external reload
-// the buffer never adopted): a binding whose buffer no longer matches the shared truth must
-// never journal an edit at coordinates computed against its own stale view,
-// or the edit lands at the wrong offset in the row's real reconstruction.
-//
-// Cheap in the ordinary case (a lone, never-diverged binding) — no content
-// clone happens at all. Once diverged, a pure single-edit insertion is
-// re-targeted to the tail of the row's own current content (an "append
-// what I just typed" merge — the only unambiguous translation without a
-// real operational-transform engine); anything else falls back to one
-// whole-content replace-all — content-correct always, fully surgical only
-// when it can be.
 fn resolve_drift(
     app: &mut App,
     id: DocumentId,

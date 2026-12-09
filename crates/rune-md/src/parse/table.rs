@@ -57,11 +57,6 @@ fn row_is_truncated(content: &str, line_range: ByteRange, cells: &[TableCellM]) 
     !after_pipe.is_empty()
 }
 
-/// comrak sets a table's end column from the text left after the container
-/// prefix, so inside a blockquote or list item a table with no body row ends
-/// short by the prefix's width and the delimiter line's last bytes escape
-/// the table. A table always ends at the end of its last line; a CR before
-/// the `\n` belongs to the terminator, not to the row.
 pub(super) fn through_last_line_end(
     content: &str,
     starts: &[usize],

@@ -372,9 +372,6 @@ fn line_of(app: &mut App, pos: usize) -> usize {
     app.active_doc_mut().buffer().offset_to_line_col(pos).line
 }
 
-/// The table's last source line carries several wrap segments once the
-/// table is rendered (caret elsewhere): the geometry in which the caret
-/// leaves a layout that reflows under it.
 fn assert_last_row_wraps_when_rendered(table: &WideTable) {
     let mut app = app_with_wide_table(0);
     let view = app.active_doc_mut().view();

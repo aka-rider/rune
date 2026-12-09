@@ -1,7 +1,3 @@
-//! Every cluster stop of a rendered table row names the syntax column that a
-//! lone `wrap_to_syntax` at the same byte names, so converting a whole row's
-//! boundaries in one pass can never place a caret differently than
-//! converting them one at a time.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 mod table_render_common;

@@ -1,10 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
-//! With word wrap off, a frame shows the columns the viewport is scrolled to.
-//! Whatever the scroll offset, those columns must look exactly as the same
-//! columns of a viewport wide enough to show the whole line from column 0:
-//! same glyphs, styles, caret, selection, code background and decor.
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -50,9 +45,6 @@ fn render_at(app: &mut App, width: u16, scroll_col: usize) -> Vec<Vec<Cell>> {
     render::build_rows(app, render::RowSource::Shown, &view)
 }
 
-// What a terminal shows of `cells` in columns `from..from + width`: a wide
-// glyph cut by the left edge leaves blanks in its style, and a cell starting
-// at or past the right edge is not drawn.
 fn shown(cells: &[Cell], from: usize, width: usize) -> Vec<Cell> {
     let mut col = 0usize;
     let mut out = Vec::new();

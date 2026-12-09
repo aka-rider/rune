@@ -89,8 +89,6 @@ fn recover_stops_at_the_undone_positions_own_caret() {
     tx.commit().expect("commit");
 }
 
-/// A snapshot anchored at the journal head leaves nothing to replay, so
-/// there is no journaled caret to report — the caller keeps its own.
 #[test]
 fn an_empty_replay_range_reports_no_journaled_caret() {
     let mut conn = open();
@@ -145,7 +143,6 @@ fn an_empty_cursors_payload_reports_no_journaled_caret() {
     tx.commit().expect("commit");
 }
 
-/// A row written before caret recovery existed can hold SQL NULL there.
 #[test]
 fn a_null_cursors_column_reports_no_journaled_caret() {
     let mut conn = open();

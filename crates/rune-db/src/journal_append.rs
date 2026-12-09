@@ -25,15 +25,6 @@ pub(crate) fn claim_document(
     Ok(())
 }
 
-/// Records an edit event in the durable journal for `doc_id`, tagged with
-/// `session_id`. A no-op (`Ok(0)`) if `step.edits` is empty. If this
-/// session's `current_seq` is non-NULL (it has undone some of its own
-/// events), future events AND snapshots past that position are truncated
-/// before inserting the new one, and `current_seq` resets to NULL. Every
-/// call inserts a fresh row — one `events` row per local `Journal::push`,
-/// always — so the writer seam's own `local_seq` mapping can assert a
-/// strict 1:1 correspondence rather than tolerate a coalesced seq reused
-/// across two pushes. Returns the journal seq of the inserted event.
 pub fn append_edit(
     tx: &Transaction<'_>,
     session_id: SessionId,

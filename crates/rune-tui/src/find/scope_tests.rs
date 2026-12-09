@@ -63,8 +63,6 @@ fn rig() -> Rig {
     }
 }
 
-/// Runs every history load the effects ask for, and the loads that running them asks for in turn.
-/// Other cmds are not this test's business and stay unrun.
 fn settle_history(app: &mut App, effects: Effects) {
     let mut queue: VecDeque<Cmd> = effects.cmds.into();
     while let Some(cmd) = queue.pop_front() {
@@ -95,9 +93,6 @@ impl Rig {
         }
     }
 
-    /// Blocks until the store has acknowledged every write the app is waiting on, handing each
-    /// acknowledgement to the app the way the runtime does. Only then are the loads those
-    /// acknowledgements asked for run, so no read overlaps a write that is still in flight.
     fn await_writes(&mut self) {
         let mut effects = Effects::default();
         while pending_writes(&self.app) > 0 {

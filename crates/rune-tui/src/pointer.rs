@@ -11,8 +11,6 @@ pub enum MouseButton {
     Middle,
 }
 
-// `Moved` (button-up hover) is dropped by `from_termina` below — mode 1002
-// never reports plain hover.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MouseKind {
     Down(MouseButton),
@@ -158,11 +156,7 @@ pub struct EditorDrag {
 
 #[derive(Clone, Copy, Debug)]
 pub enum Drag {
-    // The anchor is a byte offset, so the gesture is only meaningful in
-    // the document and buffer version it began in.
     Editor(EditorDrag),
-    // A drag begun in the messages pane must never bleed into the
-    // editor's own selection.
     Messages { anchor: usize },
     // Moving a splitter. `grab_delta` is the offset between the grabbed
     // cell and the splitter's own edge, so the splitter never jumps to

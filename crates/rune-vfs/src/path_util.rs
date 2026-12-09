@@ -34,10 +34,6 @@ pub(crate) fn lexically_normalize(path: &Path) -> PathBuf {
     out.into_iter().collect()
 }
 
-/// `Mem` has no directory nodes (`MemState.files` is a flat
-/// `HashMap<PathBuf, Node>`), so a directory exists at `path` iff some
-/// stored key sits strictly below it — i.e. `key` starts with `path` plus at
-/// least one more component.
 pub(crate) fn sits_strictly_below(key: &Path, path: &Path) -> bool {
     key.strip_prefix(path)
         .is_ok_and(|rest| rest.components().next().is_some())

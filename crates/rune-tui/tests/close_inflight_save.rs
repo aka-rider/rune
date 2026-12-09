@@ -1,8 +1,3 @@
-//! Close while a save is in flight: a document reads clean only when its
-//! buffer equals both the file and the text the save is publishing, so `^w`
-//! never drops text the file is about to lose. A clean close waits for the
-//! ack, so the write is recorded and no `db_ops` entry is orphaned. Driven
-//! through `rune_fuzz::Session` against a real in-memory `Store`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use std::path::Path;

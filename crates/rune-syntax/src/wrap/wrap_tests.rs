@@ -145,25 +145,6 @@ fn rendered_span_text_and_cell_map_split_together_buffer_range_stays_whole() {
     }
 }
 
-/// `CELL-ORDER` regression: a `Substituted` span (a
-/// concealed link's visible text, same shape `rune-md`'s emitter
-/// produces) immediately followed by an `Identical` span whose text
-/// starts with a LONE zero-width joiner — exactly what both
-/// the two checked-in replay repros reduce to (a ZWJ family
-/// emoji pasted right after concealed/marker text, then edited until
-/// the emoji's own leading base codepoint is gone, leaving the visible
-/// text starting on a bare ZWJ). The renderer's actual `Cell` layout
-/// ALWAYS grapheme-segments each span's own text independently,
-/// span by span: the substituted `"a"` never
-/// joins to the ZWJ starting the next span, because that span's text
-/// is segmented on its own, starting fresh — two single-width cells,
-/// not one fused cluster (a lone ZWJ has nothing to join to at the
-/// start of a string). `visual_col`/`cluster_stops` must agree,
-/// or a cursor's computed column stops lining up with any real `Cell`
-/// — the caret placer's "no matching column" fallback then
-/// appends a synthetic caret cell at the row's END, out of
-/// `buf_offset` order, which is the actual `CELL-ORDER` failure both
-/// repros hit.
 #[test]
 fn visual_col_does_not_fuse_a_zwj_across_a_span_boundary() {
     let content = "a\u{200d}\u{1f469}"; // "a" + ZWJ + 👩
@@ -175,21 +156,6 @@ fn visual_col_does_not_fuse_a_zwj_across_a_span_boundary() {
         },
     ];
 
-    // Per-span segmentation (what the renderer actually builds): "a"
-    // (width 1), then the SECOND span segmented on its own — its text
-    // starts fresh, so the ZWJ has no preceding char to join to and
-    // stands as its own cluster (a LONE zero-width rune, ratatui-
-    // matching per `grapheme_width`'s doc: width 0) — then the emoji
-    // (width 2). Total: 1 + 0 + 2 = 3. A concatenated-then-segmented
-    // walk instead fuses "a" and the ZWJ into one cluster (UAX #29 GB9
-    // joins a ZWJ to WHATEVER precedes it, unconditionally) and
-    // OVERcounts here — the fused "a"+ZWJ cluster measures via
-    // `UnicodeWidthStr::width` (1) instead of "a" and the lone ZWJ
-    // being counted separately (1 + 0), so fusing and not fusing
-    // happen to agree on 1 for THIS pair; what fusing gets wrong is
-    // WHICH byte range the width belongs to, not the row total — the
-    // cluster boundaries below are what actually pin that a span boundary
-    // forces the break.
     let end = ColumnIndex::new(content, &spans)
         .boundary_at_or_past(content, &spans, content.len())
         .cells;

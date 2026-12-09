@@ -314,10 +314,6 @@ fn render_frame_cost_under_budget_with_a_common_word_selected_on_a_5k_line_code_
     let mut app = app_for(&build_5k_line_rust_fixture(), "/x/big.rs");
     settle_highlights(&mut app);
 
-    // `settle_highlights` leaves the caret at end-of-buffer: page back to
-    // the top, drop the column typing at the end left the caret wanting,
-    // walk down onto the first `let` line and across to the word, then
-    // select it — all through the real update seam.
     let mut pages = 0usize;
     while app.active_doc().cursors().primary().position.get() > 0 {
         press(&mut app, KeyCode::PageUp);

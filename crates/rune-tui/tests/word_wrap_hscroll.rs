@@ -1,8 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
-//! With word wrap off, the horizontal wheel (and shift+wheel) scrolls the view
-//! sideways on its own, and the view stays there until the caret moves.
-
 mod tui_edit_common;
 
 use rune_tui::app::{self, App};

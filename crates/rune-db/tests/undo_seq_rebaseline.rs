@@ -253,11 +253,6 @@ fn an_undo_never_resolves_into_another_documents_lineage() {
     );
 }
 
-/// A reload while a token is bound must never rewrite the journal the token
-/// numbers its positions against: with more steps than the history cap, a
-/// reload that trimmed the oldest rows would leave the token's deep undo
-/// pointing at deleted seqs, and the next append would then truncate away
-/// the recovery floor. The deepest undo is the oldest step the window keeps.
 #[test]
 fn a_reload_of_a_bound_document_with_a_long_history_keeps_deep_undo_recoverable() {
     let dir = temp_dir("long-history");

@@ -176,7 +176,6 @@ impl<'a> CaretRows<'a> {
 
     pub fn land(&self, landing: Landing, desired: VisualCol) -> BufferOffset {
         match landing.anchor {
-            // The origin's line now lays out around the caret, so retake the step.
             Anchor::Within { origin } => match self.step(origin, desired, landing.direction) {
                 Step::To(again) => again.offset,
                 Step::Edge => landing.offset,
@@ -282,10 +281,6 @@ impl<'a> CaretRows<'a> {
     }
 
     fn listed_rows(&self, line: usize) -> Vec<Row<'static>> {
-        // Each candidate offset joins the row `place` draws it on, never the row
-        // it was found on; the line's end is a candidate because a lone `\r` hides
-        // it from every boundary. Where several draw in one cell, the line's end
-        // wins, else the first. A wrap row no offset draws on is not a caret row.
         let wrap = &self.view.wrap;
         let content = self.buf.content();
         let first = wrap.model_line_to_first_row(line);

@@ -25,11 +25,6 @@ pub struct DocDb {
     /// doc comment) — sticky once true: a token that has diverged never
     /// trusts its own raw local coordinates again, only a fresh bind does.
     pub(crate) diverged: bool,
-    /// What THIS binding believes the row's actual content is, right now —
-    /// seeded from the row's true content at bind time, advanced by every
-    /// edit this binding sends. A rebind that keeps the token compares it
-    /// against the row's content to detect an external reload this binding
-    /// never saw.
     pub(crate) synced_content: String,
     pub(crate) pending_rebase: Option<rune_core::undo::Step>,
     pub(crate) journal: JournalSync,
@@ -114,10 +109,6 @@ pub struct FileBinding {
     pub pending_rebaseline_hash: Option<String>,
     pub baseline_epoch: u32,
     pub pending_probe: bool,
-    /// The row's actual current content, as best known from every bind and
-    /// every append its one binding has sent — what `db_enqueue::resolve_drift`
-    /// re-targets a diverged binding's edits onto. Empty until the first bind
-    /// or edit populates it.
     pub(crate) shared_content: String,
 }
 

@@ -1,10 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
-//! With word wrap off, the keyboard alone brings a table wider than the
-//! viewport into view column by column: the caret walking to the last cell of
-//! a row never leaves the screen, in the revealed row and in its rendered
-//! neighbours alike.
-
 mod tui_edit_common;
 
 use ratatui::style::Modifier;

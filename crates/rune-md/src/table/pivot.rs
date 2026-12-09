@@ -36,8 +36,6 @@ pub fn pivot_rows(
             .filter(|t| !t.is_empty())
             .map_or_else(|| format!("Col{}", i + 1), str::to_string);
 
-        // A label comes from the header line, so a real offset on it would run
-        // backwards against this row's value offsets; labels carry none.
         let mut flat: Vec<FlatChar> = Vec::new();
         for ch in "  ".chars() {
             flat.push(FlatChar {
@@ -93,7 +91,6 @@ fn wrap_flat(flat: Vec<FlatChar>, width: usize) -> Vec<Vec<FlatChar>> {
             .collect::<Vec<_>>()
     };
     let cell_width = |c: &FlatChar| grapheme_width(c.ch.encode_utf8(&mut [0; 4]));
-    // Break at the last space that fits, else mid-word, until the char fits.
 
     let mut lines: Vec<Vec<FlatChar>> = Vec::new();
     let mut line: Vec<FlatChar> = Vec::new();

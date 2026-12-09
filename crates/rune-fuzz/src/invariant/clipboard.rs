@@ -94,10 +94,6 @@ fn append_violation(
     ))
 }
 
-// Unlike the file-search/palette queries below (append-only), the find, replace
-// and glob fields are full `TextField` line editors now: a paste lands at
-// the caret, replacing any selection, so the expected text is computed
-// from `prev`'s cursor rather than assumed to land at the end.
 fn find_paste_violation(prev: &Snapshot, next: &Snapshot, text: &str) -> Option<Violation> {
     let sanitized = strip_control(text);
     let (Some(before), Some(after)) = (&prev.find_paste_field, &next.find_paste_field) else {

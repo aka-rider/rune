@@ -1,10 +1,3 @@
-//! In-memory `Vfs` for tests.
-//!
-//! A `Mutex`-backed `HashMap<PathBuf, Node>` with synthetic inodes (so
-//! `Vfs::exchange`/`rename_excl` can be verified to move identity the same
-//! way `Disk`'s `renamex_np` does) and an optional one-shot `fail_next`
-//! injection scoped to a specific `OpKind`.
-
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -337,25 +330,6 @@ impl Vfs for Mem {
         Ok(())
     }
 
-    /// `Mem` has no directory nodes (`MemState.files` is a flat
-    /// `HashMap<PathBuf, Node>`), so children are derived from key
-    /// shape: for every key under `path`, the component immediately below
-    /// `path` becomes an entry. A key exactly one component deeper is a
-    /// file; anything deeper contributes its first component as a
-    /// synthetic directory. A key not under `path` at all is not a
-    /// component-prefix match, so it's skipped.
-    ///
-    /// Exactly ONE entry per name, even when a name is claimed BOTH ways —
-    /// once as a synthetic directory (some key goes deeper below it) and
-    /// once as an exact file key itself (e.g. `path/a` stored as a file AND
-    /// `path/a/b.md` stored too, an inconsistent-but-representable `Mem`
-    /// state): the directory claim always wins, contributing `FileKind::
-    /// Dir`, and the file claim for the same name is dropped rather than
-    /// contributing a second entry. Every key under `path` is folded into a
-    /// `name -> kind` map first (dir overwrites file, never the reverse; a
-    /// HashMap's iteration order can visit either key first) and only THEN
-    /// turned into `entries`, so the result never depends on which of the
-    /// colliding keys `state.files` happens to iterate first.
     fn read_dir(&self, path: &Path) -> io::Result<Vec<DirEntry>> {
         #[cfg(any(test, feature = "fault-injection"))]
         self.take_failure(OpKind::ReadDir)?;

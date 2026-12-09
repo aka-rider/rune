@@ -103,8 +103,6 @@ impl DbBridge {
     }
 
     pub fn wait_until_bootstrap_event_arrived(&self, mut pred: impl FnMut(&DbEvent) -> bool) {
-        // An attached bridge buffers nothing, so there is nothing to wait for;
-        // the consuming wait reports it.
         let _attached_or_arrived =
             self.wait_bootstrap(|buf| buf.iter().any(&mut pred).then_some(()));
     }

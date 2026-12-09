@@ -16,15 +16,6 @@ pub(crate) enum Adoption {
     Lost(HistoryLoss),
 }
 
-/// Takes over the most recent dead session's lineage for `doc_id`, trimmed
-/// to the history cap. Declines when there is nothing to adopt, or when the
-/// stored history is damaged or has no saved baseline (`Adoption::Lost`: the
-/// caller must tell the user, since the declined rows are reaped once this
-/// session writes), so
-/// the caller falls back to inheriting the dead session's draft as a single
-/// step. Trimming is safe here and nowhere later: this is the one moment
-/// before `session_id` has any history for `doc_id`, hence before any
-/// binding can number undo positions against it.
 pub(crate) fn adopt_dead_lineage(
     conn: &mut Connection,
     liveness_check: &dyn Fn(i64, &str) -> bool,

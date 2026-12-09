@@ -3,10 +3,6 @@
 use super::*;
 use crate::testing::VfsTestExt;
 
-/// `stat` and `read_dir` derive "is this a synthetic directory" from the
-/// same predicate (`sits_strictly_below`); this exercises both entry
-/// points against the same fixture to prove they agree at every level —
-/// the file itself, its immediate parent, and an ancestor two levels up.
 #[test]
 fn stat_and_read_dir_agree_on_synthetic_directories() {
     let vfs = Mem::new();
@@ -22,11 +18,6 @@ fn stat_and_read_dir_agree_on_synthetic_directories() {
 
     let stat_file = vfs.stat(Path::new("/a/b/c.md")).unwrap();
     assert_eq!(stat_file.kind, FileKind::File);
-    // A file key with no descendants below it lists no children — same
-    // shape `mem_read_dir_excludes_the_queried_path_itself` already
-    // relies on — rather than erroring the way `Disk::read_dir` would
-    // on a real non-directory path (`Mem` has no directory nodes to
-    // distinguish "file" from "empty directory" by).
     assert_eq!(
         vfs.read_dir(Path::new("/a/b/c.md")).unwrap(),
         Vec::<DirEntry>::new()
@@ -123,7 +114,6 @@ fn fail_next_trash_makes_the_next_trash_fail() {
     let err = vfs.trash(Path::new("/a/b.md")).unwrap_err();
 
     assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
-    // The failed attempt never touched state: the file is still there.
     assert!(vfs.read(Path::new("/a/b.md")).is_ok());
 }
 

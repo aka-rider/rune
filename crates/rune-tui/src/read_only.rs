@@ -4,8 +4,6 @@ use crate::messages;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadOnly {
     No,
-    /// The user asked for reading view — the same chord returns it,
-    /// with the document's journal, `db` binding, and unsaved bytes intact.
     Reading,
     /// No editable form exists: the Help tab, the error banner, an image
     /// document. Nothing can toggle it back — only a mint site sets it.

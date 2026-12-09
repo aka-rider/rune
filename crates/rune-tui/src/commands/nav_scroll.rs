@@ -64,8 +64,6 @@ pub(crate) fn page_step(doc: &Document) -> NonZeroUsize {
 
 fn move_rows(doc: &mut Document, extend: Extend, direction: Direction) -> Vertical {
     let at_edge = edge_rule(direction, extend);
-    // Reveal follows the caret, so a landing line can reflow on arrival: step in
-    // the view the user sees, then re-land on the same line in the settled view.
     let original: Vec<Cursor> = doc.cursors().all().to_vec();
     let view = doc.view();
     let steps: Vec<Step> = {
@@ -242,8 +240,6 @@ fn display_row_of_byte(doc: &mut Document, target: usize) -> DisplayRow {
 }
 
 pub(crate) fn scroll_to_byte_offset(doc: &mut Document, target: usize) {
-    // Never moves a cursor: the next journal step's cursors_before must still
-    // reopen the hunk an undo restores.
     let row = display_row_of_byte(doc, target);
     scroll_to(doc, row);
 }

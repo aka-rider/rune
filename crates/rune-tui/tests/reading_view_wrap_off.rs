@@ -1,5 +1,3 @@
-//! Reading view with word wrap off: a table keeps every word reachable even
-//! though reading view has no sideways scroll.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use rune_tui::app::{self, App};
@@ -75,10 +73,6 @@ fn occurrences(text: &str, word: &str) -> usize {
         .count()
 }
 
-/// Wrap off keeps a table in its natural grid (a long row scrolls sideways).
-/// Reading view has no sideways scroll, so it must wrap tables, including
-/// the pivoted list layout a narrow pane collapses a wide table into. Else
-/// the right-hand text is cut off with no way to reach it.
 #[test]
 fn reading_view_shows_every_word_of_a_pivoted_table_when_word_wrap_is_off() {
     let text = reading_view_text_with_wrap_off(&wide_table("", CELLS));

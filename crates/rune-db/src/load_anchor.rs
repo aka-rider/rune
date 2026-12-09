@@ -123,18 +123,6 @@ fn bridge_edit_tx(
     )
 }
 
-/// Re-anchors on the dead session's own baseline (`H0`), bridges `H0` to
-/// `draft`, then records a bare sighting of disk's current content
-/// (`ctx.disk_hash`, `H1`) last — the blob read and all three writes commit
-/// as ONE transaction, so a concurrent fresh session on the same path
-/// can never observe a partially-anchored bridge. `Ok(None)` when
-/// `baseline`'s blob is unusable as an anchor: [`Error::NotFound`] (GC'd or
-/// never captured) or a corrupt blob both mean "H0 is
-/// gone, fall back to the plain disk-anchor flow" — the caller still
-/// preserves the draft via the disk-anchored bridge, it just can't honor
-/// H0 as the undo baseline. Every other error from the blob read (a real
-/// SQLite/IO failure) propagates instead of silently changing recovery
-/// semantics.
 fn anchor_diverged(
     conn: &mut Connection,
     ctx: &LoadContext<'_>,

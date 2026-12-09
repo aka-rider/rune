@@ -1,7 +1,3 @@
-//! A boxed table never overflows the pane, whatever its column count and
-//! the pane width (the frame is `3n + 1` cells: `n + 1` bars and two
-//! padding cells per column), and its rows fill the pane up to the cell
-//! when the layout is as wide as it may be.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 mod table_render_common;

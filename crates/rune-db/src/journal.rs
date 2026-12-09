@@ -44,12 +44,6 @@ pub struct PeekedStep {
     pub kind: EditKind,
 }
 
-/// One edit row tagged with the journal seq it was recorded at, plus the
-/// caret state the editing session held once the row's edits had landed and
-/// the `EditKind` it was journaled under — a row written before this
-/// column existed reads back `EditKind::Other`, the same "ungrouped"
-/// behavior recovery already gave every row (`edit_kind_from_text`'s own
-/// doc comment).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct EditRow {
     pub seq: Seq,

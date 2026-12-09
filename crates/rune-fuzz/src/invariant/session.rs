@@ -14,55 +14,6 @@ use super::Violation;
 use crate::snapshot::Snapshot;
 use crate::step::{MsgTag, StepCtx};
 
-/// `SAVE-INFLIGHT-SM` — `save_in_flight` goes false->true only on a save
-/// key, on the `Db` ack that binds a draft whose name awaited that binding,
-/// OR a modal-captured `s`/`S` key while the dirty-close Guard is up,
-/// where "save key" covers BOTH stateless resolutions dispatch consults:
-/// `keymap::resolve`'s `Command::Save` (the tag's own `command`, the editor
-/// pane's stage-3 resolver) and the global chord table's `GlobalCommand::
-/// Save` rows (`^S`/`⌘S`), which `dispatch::handle_key` stage 2 fires
-/// before any pane resolver ever sees the key — `keymap::resolve` alone
-/// returns `None` for `^S`, so matching only the tag's `command` would
-/// mis-attribute every ordinary `^S` save as an unexplained arming, and true->false only on one of THREE legitimate
-/// completions (G9: at most one save `Cmd` is ever outstanding, so none of
-/// them can ever be ambiguous about which attempt it answers): the no-store
-/// fallback's own `SaveDone`; a store-backed save's caller-side `vfs` `Cmd`
-/// settling synchronously (`MsgTag::MaterializeVfsDone`, `materialize_ack::
-/// handle_materialize_vfs_done`'s `Missing`/`Error`/`PathDisagreement`
-/// arms — every other outcome instead enqueues a further `Db` op and
-/// leaves `save_in_flight` untouched until THAT lands); or the `Db` ack for
-/// that further op landing (`materialize_ack::handle_materialize_ack`, or
-/// `on_store_failure`'s whole-store degrade stranding this document's
-/// still-armed save). Never a blanket allowance for every `Db`/
-/// `MaterializeVfsDone` message — see the two arms below for exactly how
-/// each is recognized without reaching into either module's private
-/// functions.
-///
-/// The Guard arm exists because `banner::handle_dirty_close_key`'s `s`/`S`
-/// option calls `trigger_save` directly — a modal captures every key at
-/// stage 1 of `dispatch::handle_key`, before `keymap::resolve` ever sees it,
-/// so this arming path never carries `Command::Save` in its tag. It only
-/// exists at all once a modal was already up on the PREVIOUS snapshot
-/// (`prev.modal_open`); no other modal kind (`Error`, `RenameCollision`)
-/// ever calls `trigger_save`, so requiring `prev.modal_open` here is not a
-/// loose stand-in for "was a DirtyClose Guard up" — it just doesn't need to
-/// be any tighter, since arming still only ever follows a genuine
-/// `trigger_save` call in production regardless of which modal was up.
-///
-/// The palette arm exists because activating the `save` row — Enter or a
-/// click — runs the command from the palette's own key and mouse handlers,
-/// so the tag carries no `Command::Save`; it requires the palette open on
-/// the PREVIOUS snapshot and closed on this one.
-///
-/// `save_in_flight` is doc-scoped (`Document::save_in_flight`, read off
-/// `app.active_doc()` at capture time), so it is only meaningful across two
-/// snapshots of the SAME active document. Scoped to `prev.active ==
-/// next.active` for exactly the reason `VERSION-MONOTONE`/`REDO-CLEAR`
-/// already are (those invariants' own docs): switching the active document
-/// (e.g. `F1` toggling to the Help virtual document) makes `prev`/`next`
-/// describe two UNRELATED documents, and the freshly-active one having no
-/// save in flight is not a state-machine transition of the document the
-/// save was actually issued against.
 pub fn save_inflight_sm(prev: &Snapshot, next: &Snapshot, ctx: &StepCtx) -> Option<Violation> {
     if prev.active != next.active {
         return None;

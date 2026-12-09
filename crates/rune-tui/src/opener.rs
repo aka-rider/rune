@@ -10,8 +10,6 @@ use crate::exit_fallback::FILE_PREFIX;
 use crate::messages::{self, Severity};
 use crate::runtime::{Cmd, Effects, Msg};
 
-// The shell outlives rune, so a failure is written where the next launch looks
-// before rune hears of it; rune removes the file once it has shown the line.
 // The link and the program travel as separate argv elements, never
 // interpolated into the script, so a crafted link cannot inject a command.
 const REAPER_SCRIPT: &str = r#"

@@ -85,12 +85,6 @@ pub(super) fn visible_byte_range(rows: &[Vec<Cell>]) -> Option<Range<usize>> {
     if hi <= lo { None } else { Some(lo..hi) }
 }
 
-// Paints the caret and, per-cursor, its selection background — under two
-// SEPARATE gates rather than one combined gate: a read-only
-// document has no insertion point for a caret to mark, but a mouse
-// selection in it is real (the user can still copy it), so it may show
-// `selection` while `caret` stays false. An unfocused document shows
-// neither.
 pub(super) fn apply_cursor_overlays(
     rows: &mut [Vec<Cell>],
     windows: &[RowWindow],

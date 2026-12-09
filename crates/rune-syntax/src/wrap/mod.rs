@@ -1,25 +1,3 @@
-//! The wrap pass (plan Context, "Emit -> wrap -> snapshot"). Producer-agnostic
-//! (WP3): consumes whatever `SyntaxLine`s a producer emitted — `rune-md`'s
-//! `DocMachine::snapshot` is the only caller today ("children never wrap
-//! themselves"), but nothing here depends on markdown.
-//!
-//! A `Substituted` (concealed) span's visible TEXT is not byte-for-byte
-//! aligned to its BUFFER `range` (delimiters were dropped), so a
-//! `Substituted` span's `range` cannot be narrowed when the greedy break
-//! lands inside it — but its `text` and `cell_map` CAN be, and are:
-//! `slice_spans` below slices `Substituted` spans exactly like `Identical`
-//! ones for `text`, and slices `cell_map` by RUNE count into that same byte
-//! range, while leaving `range` at the span's full original value — the
-//! `cell_map`, not the buffer range, is the authoritative per-char mapping
-//! for a `Substituted` span from here on.
-//!
-//! Split in two along the seam the wrap pass already has: this module
-//! computes wrap segments (`WrapMap`, `wrap_line`,
-//! `slice_spans`); the sibling `query` submodule answers coordinate
-//! questions about them (`WrapSnapshot`'s `syntax_to_wrap`/`wrap_to_syntax`/
-//! `visual_col`/`cluster_stops`/etc). `WrapSegment` is defined here,
-//! where it's produced, and read by both halves.
-
 mod columns;
 mod decor;
 mod query;
@@ -47,9 +25,6 @@ use rune_core::assert_invariant;
 pub struct WrapSegment {
     pub spans: Vec<SyntaxSpan>,
     pub model_line: usize,
-    /// The syntax columns of its line this segment owns. A prose segment's
-    /// extent is its own text's byte range within the line. A rendered table
-    /// line's first row owns the whole line and its extra rows own none.
     pub source: Range<usize>,
     /// `Some` only for a segment that came from a table source line —
     /// `None` for every other segment, prose included.

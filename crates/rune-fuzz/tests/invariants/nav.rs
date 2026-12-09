@@ -1,8 +1,3 @@
-//! Unit tests for `NAV-PROGRESS`. Same controlled-experiment pattern as
-//! every other file here: a hand-built pair in which the key changed
-//! nothing must fire, and companions that changed one visible thing must
-//! stay silent.
-
 use rune_core::coords::DisplayRow;
 use rune_fuzz::invariant::nav_progress;
 use rune_fuzz::snapshot::Snapshot;

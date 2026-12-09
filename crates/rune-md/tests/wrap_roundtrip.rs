@@ -1,5 +1,3 @@
-//! WP4.S2: round-trip proptest, plus pinned CJK/emoji/tab cases, for
-//! `visual_col`/`cluster_stops`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use proptest::prelude::*;
@@ -121,10 +119,6 @@ proptest! {
     }
 }
 
-// ---------------------------------------------------------------------
-// Pinned CJK / emoji / tab cases for visual_col / cluster_stops.
-// ---------------------------------------------------------------------
-
 fn wrap_for(
     content: &str,
     width: u16,
@@ -163,8 +157,6 @@ fn emoji_zwj_family_width_round_trips() {
     let content = "a \u{1F469}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466} b\n";
     let (buf, wrap) = wrap_for(content, 80);
     let line_len = wrap.segment_len_at(0);
-    // visual_col is monotonic non-decreasing with byte_col, and every
-    // cluster boundary stays within the line.
     let mut last_visual = 0usize;
     for byte_col in 0..=line_len {
         let visual = wrap.visual_col(buf.content(), 0, byte_col);
@@ -196,5 +188,5 @@ fn tab_expands_to_next_stop_of_four() {
             .map(|s| (s.byte, s.cells))
             .collect::<Vec<_>>()
             .contains(&(2, 4))
-    ); // 'b' starts at byte 2
+    );
 }

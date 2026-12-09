@@ -1,4 +1,3 @@
-//! The fixture the succession tests share: a store and an in-memory disk holding one document.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::Path;

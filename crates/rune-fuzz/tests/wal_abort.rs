@@ -79,9 +79,6 @@ impl Drop for ScratchDir {
     }
 }
 
-/// Runs one child-mode test in a fresh process. Its output is captured: a child
-/// that fails on purpose would otherwise print `FAILED` into the parent run's
-/// log and look like a failing test.
 fn run_child(dir: &Path, test_name: &str) -> std::process::Output {
     Command::new(env::current_exe().expect("current test binary path"))
         .args(["--ignored", "--exact", "--test-threads=1", test_name])

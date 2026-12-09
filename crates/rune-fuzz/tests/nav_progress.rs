@@ -1,7 +1,3 @@
-//! `NAV-PROGRESS` driven through a real session: every Up/Down/PageUp/
-//! PageDown, extending or not, with one cursor or several, shows the user
-//! something — including on the rows of rendered tables wider than the
-//! terminal, on a wrapped first line, and at the document's ends.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use rune_fuzz::Session;
@@ -90,8 +86,6 @@ fn assert_down_makes_progress(content: &str, width: u16) {
     assert!(caret(&session) > before, "Down left the caret at {before}");
 }
 
-/// Presses `key` `times` times, failing on the first `NAV-PROGRESS` (or
-/// any other) violation.
 fn press(session: &mut Session, key: KeyInput, times: usize) {
     for n in 0..times {
         if let Some(v) = session.key(key) {

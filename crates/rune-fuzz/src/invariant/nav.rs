@@ -37,17 +37,6 @@ pub fn nav_bounds(snap: &Snapshot) -> Option<Violation> {
     None
 }
 
-/// `NAV-PROGRESS` (L2) — every `LineUp`/`LineDown`/`PageUp`/`PageDown`,
-/// extending or not, that reaches the editor shows the user something.
-/// On an editable document with one caret, `LineUp`/`LineDown` must move
-/// that caret; only at an end (Up on the first display row, Down at the buffer
-/// end) may it instead hand focus to the title or post that end's own
-/// notice. Elsewhere — page motions, several carets, reading view — any
-/// moved cursor, scrolled viewport, moved focus or posted message counts.
-///
-/// Only checked when the key demonstrably dispatched to the editor's motion
-/// command: the step is a `Key` that resolved to the motion, no Guard is
-/// up, and the editor (not an overlay or another pane) owns the keystroke.
 pub fn nav_progress(prev: &Snapshot, next: &Snapshot, ctx: &StepCtx) -> Option<Violation> {
     let MsgTag::Key {
         command:

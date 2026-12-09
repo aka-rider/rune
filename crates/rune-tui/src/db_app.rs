@@ -25,10 +25,6 @@ impl crate::app::App {
         self.file_bindings.get(&db_id)
     }
 
-    /// Creates `db_id`'s binding (no baseline yet) on the first sighting.
-    /// Never races `install_file_binding`'s own seeding — every
-    /// scratch-bind call site passes both a `None` baseline, so whichever
-    /// runs first still leaves the other a vacant slot to (not) seed.
     pub(crate) fn set_shared_content(&mut self, db_id: i64, content: &str) {
         self.file_bindings
             .entry(db_id)

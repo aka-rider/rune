@@ -15,7 +15,6 @@ use rune_syntax::wrap::WrapMap;
 
 const SCOPE: ScopeId = ScopeId(0);
 
-/// One 4-byte-wide `Identical` span, used as filler for every row.
 fn filler_span(content: &str, range: std::ops::Range<usize>) -> Vec<SyntaxSpan> {
     vec![SyntaxSpan::identical(content, SCOPE, range)]
 }
@@ -40,9 +39,6 @@ fn table_line(content: &str, boundary: RowBoundary, extra_rows: usize) -> Syntax
 }
 
 fn boundaries_for(boundary: RowBoundary, extra_rows: usize) -> Vec<RowBoundary> {
-    // 4 bytes per row is enough content for `extra_rows` extra segments plus
-    // row 1; the exact text doesn't matter, only that each row's filler span
-    // has a distinct byte range.
     let content = "x".repeat(4 + extra_rows * 4);
     let line = table_line(&content, boundary, extra_rows);
     let width = 999; // wide enough that only the table branch ever fires

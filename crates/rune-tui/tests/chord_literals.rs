@@ -1,7 +1,3 @@
-//! Every chord shown to the user is read from a binding table. A key
-//! chord spelled by hand in a message rots the day its binding moves, so
-//! production source may not contain one: no modifier glyph (⌘ ⌃ ⇧ ⌥) and
-//! no `^X` control-key spelling and no bare `Esc` inside user-facing text.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs;

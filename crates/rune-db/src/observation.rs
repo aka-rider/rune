@@ -419,9 +419,6 @@ pub fn saved_obs_for(
     get_observation(tx, obs_id).map(Some)
 }
 
-/// Whether `session_id` already put `hash`'s disk text in front of the user
-/// through a load that kept the buffer instead of adopting it: a bare
-/// `load` sighting, newer than the saved baseline `after`.
 pub(crate) fn load_kept_buffer_over(
     tx: &Transaction<'_>,
     session_id: SessionId,

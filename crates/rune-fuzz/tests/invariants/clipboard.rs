@@ -201,8 +201,6 @@ fn paste_verbatim_checks_a_paste_replacing_a_search_field_selection() {
     assert_eq!(paste_verbatim(&prev, &next, &paste_ctx("bye")), None);
 }
 
-/// A paste that sanitizes to nothing is refused, so the selected text it
-/// would have replaced stays.
 #[test]
 fn paste_verbatim_requires_a_search_field_paste_that_sanitizes_to_nothing_to_keep_the_selection() {
     let prev = find_snapshot("find field", " ", selection_cursor(1, 0, 1));

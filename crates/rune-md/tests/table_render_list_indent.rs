@@ -1,9 +1,3 @@
-//! A table inside a list item sits at the item's indent. Every visual row
-//! of it (the boxed rows, their wrapped continuations, the synthesised
-//! borders and the pivoted records) must start at that same indent and
-//! still fit the pane, else the continuation rows jump back to column 0 and
-//! the box spills past the right edge.
-
 mod table_render_common;
 
 use rune_md::emit::emit_with;

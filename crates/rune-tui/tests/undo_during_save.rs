@@ -1,7 +1,3 @@
-//! A document whose buffer differs from the file is never reported clean:
-//! undoing an edit while its save is in flight, then letting the file land,
-//! must leave the document dirty, because the file now holds the undone text.
-//! Driven through `rune_fuzz::Session` against a real in-memory `Store`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use rune_fuzz::Session;

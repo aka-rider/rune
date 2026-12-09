@@ -371,8 +371,6 @@ fn grid_row_chars_carry_their_own_rows_role_scope_not_the_others() {
     );
 }
 
-/// A source column of a rendered Grid row places on the rendered char it
-/// came from, and that char maps back to the same source column.
 #[test]
 fn a_source_column_places_on_its_own_rendered_char_and_back() {
     let (buf, doc) = synced(NAME_AGE_TABLE, 0, false);

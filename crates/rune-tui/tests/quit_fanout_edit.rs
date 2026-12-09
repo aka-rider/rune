@@ -1,8 +1,3 @@
-//! The quit guard's save fan-out quits only when every awaited document
-//! still reads clean after its save lands: text typed while the save was in
-//! flight is not on disk, so the quit is cancelled instead of dropping it.
-//! Driven through `rune_fuzz::Session` with no recovery store, so the quit
-//! guard covers the document.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use std::path::Path;

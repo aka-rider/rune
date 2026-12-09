@@ -126,8 +126,6 @@ pub(crate) fn run(
     keymap::KeyOutcome::Consumed
 }
 
-/// With no caret row left that way, the cursors go to the document's edge;
-/// once they are there, a message says so.
 fn past_the_last_row(app: &mut App, outcome: Vertical, direction: Direction, extend: Extend) {
     if outcome == Vertical::Moved {
         return;
@@ -137,8 +135,6 @@ fn past_the_last_row(app: &mut App, outcome: Vertical, direction: Direction, ext
     }
 }
 
-/// Up past the first row hands focus to the title; where the title cannot
-/// take it and nothing said why, a message says the document starts here.
 fn up_into_the_title(app: &mut App) {
     let posts = messages::posts(app);
     app.focus_title();

@@ -179,11 +179,6 @@ pub(crate) fn replay(
         .unwrap_or_else(|fault| Replay::lost(position, HistoryLoss::Unreplayable(fault))))
 }
 
-/// Deletes the steps `replay` kept out of the lineage because of the cap: the
-/// done steps older than the window, leaving a snapshot of the content at the
-/// new floor, and the redo steps past its far end. Only a session that no
-/// binding has numbered positions against yet may call this: the rows it
-/// deletes are rows a live token could still map an undo onto.
 pub(crate) fn trim_to_cap(
     tx: &Transaction<'_>,
     session_id: SessionId,

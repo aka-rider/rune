@@ -254,7 +254,6 @@ fn tabs_pane(app: &App) -> Rect {
     crate::layout::geometry(app.frame_area(), app).tabs_inner
 }
 
-/// Opens named documents until the tab list holds `total` tabs.
 fn open_tabs_until(app: &mut App, total: usize) {
     for n in 0..total - app.documents.order().len() {
         let id = app.open_document(CoreBuffer::new("body"));
@@ -263,7 +262,6 @@ fn open_tabs_until(app: &mut App, total: usize) {
     app.sync_view();
 }
 
-/// Opens enough documents that the tab list is longer than the Tabs pane.
 fn overfill_tabs(app: &mut App) -> Rect {
     let rows = usize::from(tabs_pane(app).height);
     assert!(rows >= 2, "test setup: the Tabs pane has room for rows");

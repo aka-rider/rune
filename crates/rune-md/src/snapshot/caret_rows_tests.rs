@@ -22,8 +22,6 @@ fn offsets(buf: &Buffer) -> impl Iterator<Item = usize> + '_ {
     (0..=buf.len()).filter(|&o| buf.content().is_char_boundary(o))
 }
 
-// A table that pivots into wrapped "Label: Value" records at narrow widths, and
-// one inside a list item, whose extra rows own no source and carry an indent.
 const PIVOT_AND_INDENT: &str = "| Name | Description | Notes |\n| --- | --- | --- |\n\
     | Alpha | a long description that wraps | and some notes that wrap too |\n\n\
     - item\n\n  | h1 | h2 |\n  | --- | --- |\n  | a long cell that wraps | b |\n\nafter\n";

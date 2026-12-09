@@ -1,7 +1,3 @@
-//! With word wrap off, one 1 MiB line is one display row: a frame, a key
-//! press and a replace preview there must cost what the viewport shows, not
-//! what the line holds.
-
 use std::time::{Duration, Instant};
 
 use rune_core::coords::VisualCol;
@@ -18,12 +14,6 @@ use crate::support::{
     press, press_with,
 };
 
-/// Measured on a Linux VM (release profile): 0.02 ms per frame at the end of
-/// the line, 7 ms per key press there, against 430 ms and 160 ms before the
-/// frame was windowed to the visible columns and the caret column was read
-/// from the wrap segment's column index. The frame budget is wide; the key
-/// budget is about 4x, since a key press still copies and reparses the
-/// whole document by design.
 const MEGABYTE_LINE_FRAME_BUDGET: Duration = Duration::from_micros(250);
 const MEGABYTE_LINE_KEY_BUDGET: Duration = Duration::from_millis(30);
 const MEGABYTE_LINE_DRAG_BUDGET: Duration = Duration::from_millis(1);

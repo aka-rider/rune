@@ -1,8 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
-//! A selection dragged past the top or bottom of the editor keeps scrolling
-//! the view and extending the selection while the pointer is held there.
-
 mod tui_edit_common;
 
 use ratatui::layout::Rect;

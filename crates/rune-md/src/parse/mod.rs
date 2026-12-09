@@ -158,11 +158,6 @@ pub(crate) fn last_line_of(starts: &[usize], range: ByteRange) -> usize {
     line_at(starts, range.end.saturating_sub(1).max(range.start))
 }
 
-/// `range` stretched through the end of the last line any descendant of
-/// `node` reaches. comrak closes a list item's own range at the end of its
-/// paragraph's text, before the delimiter line that turns that paragraph
-/// into a table header, so a table with no body row sticks out below its
-/// item.
 pub(crate) fn through_last_descendant_line(
     content: &str,
     starts: &[usize],

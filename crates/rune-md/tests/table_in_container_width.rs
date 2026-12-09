@@ -1,8 +1,3 @@
-//! A table inside a container (blockquote, list item, or a mix) renders a
-//! box whose every display row, synthesised borders included, is exactly as
-//! wide as its content rows. The fuzz catch behind it: a quoted table that
-//! had a delimiter row and no body row, `> |---|---|` twice, rendered its
-//! delimiter row two cells wider than its borders.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 mod table_render_common;
@@ -12,9 +7,6 @@ use rune_md::snapshot::DisplaySnapshot;
 use rune_syntax::wrap::WrapMap;
 use table_render_common::{display_width, synced};
 
-/// Display rows of `content` as `(is_boxed_row, width)`, where a boxed row is
-/// one whose text starts with a box-drawing character. The width counts the
-/// row's decoration cells too, as the renderer paints them.
 fn rows(content: &str) -> Vec<(bool, usize, String)> {
     let (buf, doc) = synced(content, 0, false);
     let (lines, _snap) = emit(buf.content(), doc.blocks(), 80);

@@ -60,10 +60,6 @@ impl<K> HistoryPersistence<K> {
         self.ops.remove(&op_id)
     }
 
-    /// Rolls the debounce back on a failed write, so the same value is
-    /// eligible to retry rather than being mistaken for already durable.
-    /// Only the newest write owns the guard: an older write failing leaves
-    /// the newer value's guard in place.
     pub fn fail(&mut self, op_id: u64) -> bool {
         if self.ops.remove(&op_id) {
             if self.newest_op == Some(op_id) {

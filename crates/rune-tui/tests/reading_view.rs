@@ -352,9 +352,6 @@ fn ctrl_shift_p_while_the_title_holds_focus_does_not_derail_an_in_progress_renam
     );
 }
 
-/// Whichever pane or overlay holds the keyboard, ⌃⇧P flips the active
-/// document, and the press says so because the editor is not the surface
-/// the user is looking at.
 #[test]
 fn ctrl_shift_p_flips_the_active_document_from_every_focus_target_and_says_so() {
     let focusing_chords = [
@@ -396,8 +393,6 @@ fn ctrl_shift_p_flips_the_active_document_from_every_focus_target_and_says_so() 
     }
 }
 
-/// Cut is copy plus delete. In reading view the delete is refused, but the
-/// copy still lands and the message says the text stayed put.
 #[test]
 fn cmd_x_in_reading_view_copies_the_selection_keeps_the_text_and_says_so() {
     let mut app = app_basic("hello");
@@ -437,7 +432,6 @@ fn cmd_x_in_reading_view_copies_the_selection_keeps_the_text_and_says_so() {
     );
 }
 
-/// With nothing to copy, the refusal still names the mode.
 #[test]
 fn cmd_x_in_reading_view_on_an_empty_document_still_says_why_nothing_happened() {
     let mut app = app_basic("");
