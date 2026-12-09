@@ -350,7 +350,7 @@ fn a_history_past_the_cap_shows_its_newest_steps_and_deletes_nothing() {
 }
 
 #[test]
-fn the_cap_counts_done_steps_from_the_undo_position_and_never_drops_the_redo_tail() {
+fn the_cap_counts_done_steps_from_the_undo_position_and_keeps_a_redo_tail_within_the_cap() {
     let text: String = ('a'..='z').cycle().take(2100).collect();
     let mut f = fixture("");
     let seqs = f.type_text(0, &text);
@@ -365,7 +365,7 @@ fn the_cap_counts_done_steps_from_the_undo_position_and_never_drops_the_redo_tai
 }
 
 #[test]
-fn a_shallow_undo_position_keeps_every_done_step() {
+fn a_shallow_undo_position_keeps_every_done_step_and_caps_the_redo_tail() {
     let text: String = ('a'..='z').cycle().take(1005).collect();
     let mut f = fixture("");
     let seqs = f.type_text(0, &text);
@@ -376,7 +376,7 @@ fn a_shallow_undo_position_keeps_every_done_step() {
     assert_eq!(loss, None);
     assert_eq!(lineage.base_seq, Seq(0));
     assert_eq!(lineage.done.len(), 3);
-    assert_eq!(lineage.undone.len(), 1002);
+    assert_eq!(lineage.undone.len(), 1000);
 }
 
 #[test]
@@ -498,3 +498,6 @@ fn a_sealed_step_reads_back_sealed_and_a_row_without_the_marker_reads_unsealed()
     let seals: Vec<bool> = lineage.done.iter().map(|s| s.step.seals_before).collect();
     assert_eq!(seals, [false, true]);
 }
+
+#[path = "history_cap_tests.rs"]
+mod cap;

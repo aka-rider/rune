@@ -294,20 +294,38 @@ impl Launch {
     }
 
     pub(super) fn kill_store(&mut self) {
-        let app = self.app();
         let doc_id = rune_db::DocId(
-            app.active_doc()
+            self.app()
+                .active_doc()
                 .doc_db()
                 .expect("the draft is store-bound")
                 .db_id,
         );
-        let db = app.db.as_ref().expect("the store is open");
+        self.kill_writer(doc_id);
+    }
+
+    pub(super) fn open_draft_while_the_store_dies(&mut self) {
+        self.new_draft_unsettled();
+        self.kill_writer(rune_db::DocId(0));
+        let mut effects = std::mem::take(&mut self.effects);
+        update(
+            self.app(),
+            Msg::Db(rune_db::DbEvent::Fatal {
+                error: "the writer died".to_string(),
+            }),
+            &mut effects,
+        );
+        self.effects = effects;
+    }
+
+    fn kill_writer(&mut self, probe_doc: rune_db::DocId) {
+        let db = self.app().db.as_ref().expect("the store is open");
         db.store
             .kill_writer_for_test()
             .expect("enqueue the kill op");
         let max_attempts = 4 * rune_db::QUEUE_DEPTH;
         for attempt in 0..=max_attempts {
-            match db.store.probe_blocking_for_test(doc_id) {
+            match db.store.probe_blocking_for_test(probe_doc) {
                 Ok(_) => assert!(attempt < max_attempts, "writer never confirmed dead"),
                 Err(rune_db::Error::WriterGone) => return,
                 Err(e) => panic!("unexpected error while awaiting writer death: {e}"),

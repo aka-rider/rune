@@ -13,8 +13,14 @@ pub(crate) enum Backing {
     File,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ScratchRow {
+    Absent,
+    MayRemain,
+}
+
 pub(crate) enum Replica {
-    Detached(Backing),
+    Detached(Backing, ScratchRow),
     Binding {
         backing: Backing,
         base: String,
@@ -35,23 +41,47 @@ impl Replica {
     }
 
     pub(crate) fn is_detached_draft(&self) -> bool {
-        matches!(self, Replica::Detached(Backing::Draft))
+        matches!(self, Replica::Detached(Backing::Draft, _))
     }
 
     fn backing(&self) -> Backing {
         match self {
-            Replica::Detached(backing) | Replica::Binding { backing, .. } => *backing,
+            Replica::Detached(backing, _) | Replica::Binding { backing, .. } => *backing,
             Replica::Bound(db) if db.draft_row().is_some() => Backing::Draft,
             Replica::Bound(_) => Backing::File,
         }
     }
 
+    fn scratch_row(&self) -> ScratchRow {
+        match self {
+            Replica::Detached(_, row) => *row,
+            Replica::Binding {
+                backing: Backing::Draft,
+                ..
+            } => ScratchRow::MayRemain,
+            Replica::Binding {
+                backing: Backing::File,
+                ..
+            } => ScratchRow::Absent,
+            Replica::Bound(db) if db.draft_row().is_some() => ScratchRow::MayRemain,
+            Replica::Bound(_) => ScratchRow::Absent,
+        }
+    }
+
     pub(crate) fn detach(&mut self) {
-        *self = Replica::Detached(self.backing());
+        *self = Replica::Detached(self.backing(), self.scratch_row());
+    }
+
+    pub(crate) fn detach_as_file(&mut self) {
+        *self = Replica::Detached(Backing::File, self.scratch_row());
+    }
+
+    pub(crate) fn draft_row_may_outlive_publish(&self) -> bool {
+        self.scratch_row() == ScratchRow::MayRemain
     }
 
     pub(crate) fn file_now_exists(&mut self) {
-        if let Replica::Detached(backing) = self {
+        if let Replica::Detached(backing, _) = self {
             *backing = Backing::File;
         }
     }
@@ -83,20 +113,20 @@ impl Replica {
     pub(crate) fn doc_db(&self) -> Option<&DocDb> {
         match self {
             Replica::Bound(db) => Some(db),
-            Replica::Detached(_) | Replica::Binding { .. } => None,
+            Replica::Detached(..) | Replica::Binding { .. } => None,
         }
     }
 
     pub(crate) fn doc_db_mut(&mut self) -> Option<&mut DocDb> {
         match self {
             Replica::Bound(db) => Some(db),
-            Replica::Detached(_) | Replica::Binding { .. } => None,
+            Replica::Detached(..) | Replica::Binding { .. } => None,
         }
     }
 
     pub(crate) fn take_window(&mut self) -> ReplicaWindow {
-        let backing = self.backing();
-        match std::mem::replace(self, Replica::Detached(backing)) {
+        let detached = Replica::Detached(self.backing(), self.scratch_row());
+        match std::mem::replace(self, detached) {
             Replica::Binding {
                 base,
                 pending,
@@ -107,7 +137,7 @@ impl Replica {
                 pending,
                 opened_at,
             },
-            Replica::Detached(_) | Replica::Bound(_) => ReplicaWindow {
+            Replica::Detached(..) | Replica::Bound(_) => ReplicaWindow {
                 base: None,
                 pending: Vec::new(),
                 opened_at: 0,

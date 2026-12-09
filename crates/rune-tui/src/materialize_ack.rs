@@ -24,8 +24,7 @@ const DRAFT_ROW_OUTLIVES_PUBLISH_WARNING: &str = "recovery is off \u{2014} the u
 pub(crate) fn warn_if_draft_row_outlives_publish(app: &mut App, id: DocumentId) {
     let row_outlives = app
         .doc(id)
-        .and_then(crate::document::Document::doc_db)
-        .is_some_and(|doc_db| doc_db.draft_row().is_some());
+        .is_some_and(|doc| doc.replica.draft_row_may_outlive_publish());
     if row_outlives {
         messages::warn(app, DRAFT_ROW_OUTLIVES_PUBLISH_WARNING);
     }
@@ -165,7 +164,7 @@ fn record_outcome(
 fn warn_saved_but_unrecorded(app: &mut App, id: DocumentId, failure: &rune_db::DbFailure) {
     let detached = app
         .doc(id)
-        .is_some_and(|doc| matches!(doc.replica, crate::document::Replica::Detached(_)));
+        .is_some_and(|doc| matches!(doc.replica, crate::document::Replica::Detached(..)));
     let consequence = if detached {
         "recovery no longer covers this document"
     } else {

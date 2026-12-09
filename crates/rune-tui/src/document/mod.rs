@@ -6,7 +6,7 @@ pub(crate) mod sync;
 mod tests;
 
 pub use crate::read_only::ReadOnly;
-pub(crate) use replica::{Backing, PendingStep, Replica};
+pub(crate) use replica::{Backing, PendingStep, Replica, ScratchRow};
 pub(crate) use save_state::PublishParams;
 pub use save_state::{SaveCapture, SavePhase, SaveTicket};
 use save_state::{SaveState, SaveTicketMint};
@@ -134,7 +134,7 @@ impl Document {
             save: SaveState::default(),
             next_save_ticket: SaveTicketMint::default(),
             view: None,
-            replica: Replica::Detached(Backing::Draft),
+            replica: Replica::Detached(Backing::Draft, ScratchRow::Absent),
             display_name: None,
             catalogue: Vec::new(),
             reading_link_focus: None,

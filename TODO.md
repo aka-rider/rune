@@ -130,35 +130,40 @@ cursor beyond the right edge of an unwrapped line is painted nowhere and nothing
 multi-cursor edit can change text the user cannot see. Candidate fix: reveal the cursor the last command
 moved or added, not only the primary one.
 
-## Persistent undo: the redo tail and a long session's history are never trimmed while it runs
+## Persistent undo: a long session's journal is never trimmed while it runs
 
-`history::replay` keeps a window of the lineage: the 1000 newest done steps counted back from the undo
-pointer, plus the whole redo tail after it. Steps older than the window are hidden from the lineage but not deleted. Rows go only through
-`history::trim_to_cap`, whose sole caller `succession::take_over_lineage` (a dead session's file or draft)
-runs once per restart, and only then does the user see `HistoryLoss::Truncated`. Two consequences:
+`history::replay` keeps a window of the lineage: the 1000 nearest done steps counted back from the undo
+pointer and the 1000 nearest redo steps after it. Rows outside the window are deleted only by
+`history::trim_to_cap`, which every dead-session takeover (a file, a draft, or `scratch` recovery) reaches
+through `succession::take_over_lineage`, once per restart. A running session is never trimmed, so its
+`events` table grows with the length of the session. Every reopen reads and verifies every row after the
+snapshot nearest the window floor, so the cost of a reopen and the size of the store grow with it.
 
-- A session parked more than 1000 steps deep in undo keeps every redo step; the window caps only the done side.
-- A single long session's `events` table grows without bound. Every reopen reads and verifies every row after
-  the snapshot nearest the window floor, so the cost of a reopen and the size of the store grow with the
-  length of the session.
-
-Fix: trim in the same load-time transaction that computes the lineage, which is only safe while no binding
-has numbered undo positions against the rows (see `trim_to_cap`), or make the writer trim as it appends.
-Cap the far end of the redo tail the same way.
-
-## Persistent undo: a dead session without a saved baseline is not adopted
-
-`adopt_dead_lineage` declines a dead session that has no `saved_obs` for the document, because the
-adopted lineage would then have no baseline for `sync` to compare against. Every load records one, so
-this only happens for a damaged store; the draft is still inherited through `find_inheritable_draft`,
-as one bridge step instead of step by step.
+The writer cannot trim as it appends today. The in-memory `rune_core::undo::Journal` has no cap, so a live
+tab can still undo to a step the writer would have deleted, and each `BindingToken` resolves its local undo
+positions to durable seqs through `DocUndoState`. A fix needs both: cap `Journal` at the same 1000 steps and
+shift `DocUndoState` when the oldest steps fall off, then trim in the writer's append transaction.
 
 ## Persistent undo: two tabs on hard links of one file share one undo position
 
 Two hard links of a file resolve to one inode, hence one recovery-store document row, and the writer
 keeps a single `current_seq` per (session, row). The second tab is no longer seeded with the first
 tab's stored lineage (it says so), but both tabs still move the same `current_seq` when they undo or
-redo. Fix: key the writer's undo position by binding token instead of by row.
+redo.
+
+"Key the undo position by binding token" does not fix it: recovery reads one content per row, so a
+per-token position still has to pick which tab's stream the row recovers to. Two concrete policies, both
+checked against the code and neither landed:
+
+- Re-bridge on every undo or redo while `App::documents_bound_to(db_id)` has 2+ tabs: the row then holds
+  exactly what the acting tab shows (`db_enqueue::rebase` already does this when a position cannot be
+  resolved). It contradicts `undo_shared_row_drift.rs`, which pins that A's undo keeps B's earlier edit
+  (`βα`), and it drops B's unsaved text from recovery.
+- Keep position moves and accept the union: A undo then redo recovers `αβω` while A shows `αω`.
+
+The user must pick the policy first. The sound alternative is to give a hard link that is already open
+its own row (`document::open_path_by_inode` treats the second path as a rename of the first today, which
+moves the row's path to the link just opened).
 
 ## The Tabs pane can still hide the preview row in two layouts
 

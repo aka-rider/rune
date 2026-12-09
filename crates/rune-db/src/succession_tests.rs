@@ -251,3 +251,21 @@ fn a_lost_history_stays_lost_only_once_across_a_restart() {
     assert_eq!(restarted.history_losses, Vec::new());
     assert_eq!(done_seqs(&restarted), vec![third]);
 }
+
+#[test]
+fn a_dead_session_without_a_saved_baseline_is_not_adopted_and_says_its_history_is_lost() {
+    let mut w = World::new("hello");
+    let a = w.session();
+    let doc = w.load(a, &alive).doc_id;
+    w.type_at_start(a, doc, "x");
+    w.conn
+        .execute("UPDATE session_documents SET saved_obs=NULL", [])
+        .expect("lose the baseline");
+
+    let b = w.session();
+    let result = w.load(b, &always_dead);
+
+    assert_eq!(result.recovered.content, "xhello", "the draft is inherited");
+    assert_eq!(result.history_losses, vec![HistoryLoss::Unreadable]);
+    assert_eq!(result.history.done.len(), 1, "as one bridge step");
+}

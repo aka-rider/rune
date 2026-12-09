@@ -421,7 +421,7 @@ fn a_failed_load_detaches_the_replica_so_later_edits_are_not_buffered_forever() 
     assert!(
         matches!(
             app.doc(id).expect("doc exists").replica,
-            Replica::Detached(_)
+            Replica::Detached(..)
         ),
         "a failed load must end the binding state, not leave it waiting for an ack that never comes"
     );
@@ -447,7 +447,7 @@ fn a_failed_load_detaches_the_replica_so_later_edits_are_not_buffered_forever() 
     assert!(
         matches!(
             app.doc(id).expect("doc exists").replica,
-            Replica::Detached(_)
+            Replica::Detached(..)
         ),
         "an edit after the failed load must not be buffered for the store"
     );

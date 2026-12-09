@@ -27,7 +27,7 @@ enum Via {
 fn route(app: &App, id: DocumentId) -> Option<Route> {
     let replica = &app.doc(id)?.replica;
     Some(match (replica, app.db.is_some()) {
-        (_, false) | (Replica::Detached(_), true) => Route::Now(Via::Plain),
+        (_, false) | (Replica::Detached(..), true) => Route::Now(Via::Plain),
         (Replica::Binding { .. }, true) => Route::AfterBind,
         (Replica::Bound(doc_db), true) => Route::Now(Via::Store {
             db_id: doc_db.db_id,

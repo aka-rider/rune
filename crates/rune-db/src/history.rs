@@ -52,10 +52,22 @@ struct Floor {
     content: String,
 }
 
+#[derive(Default)]
+struct Excess {
+    floor: Option<Floor>,
+    redo_cut: Option<Seq>,
+}
+
+impl Excess {
+    fn is_empty(&self) -> bool {
+        self.floor.is_none() && self.redo_cut.is_none()
+    }
+}
+
 pub(crate) struct Replay {
     pub(crate) lineage: Lineage,
     pub(crate) loss: Option<HistoryLoss>,
-    floor: Option<Floor>,
+    excess: Excess,
 }
 
 impl Replay {
@@ -66,7 +78,7 @@ impl Replay {
                 ..Lineage::default()
             },
             loss: Some(loss),
-            floor: None,
+            excess: Excess::default(),
         }
     }
 }
@@ -74,6 +86,7 @@ impl Replay {
 struct Window {
     anchor: Anchor,
     floor_seq: Option<Seq>,
+    redo_cut: Option<Seq>,
     rows: Vec<EditRow>,
 }
 
@@ -146,9 +159,10 @@ pub(crate) fn replay(
         .unwrap_or_else(|| Replay::lost(position, HistoryLoss::Unreplayable)))
 }
 
-/// Deletes the steps `replay` kept out of the lineage because of the cap,
-/// leaving a snapshot of the content at the new floor. Only a session that
-/// no binding has numbered positions against yet may call this: the rows it
+/// Deletes the steps `replay` kept out of the lineage because of the cap: the
+/// done steps older than the window, leaving a snapshot of the content at the
+/// new floor, and the redo steps past its far end. Only a session that no
+/// binding has numbered positions against yet may call this: the rows it
 /// deletes are rows a live token could still map an undo onto.
 pub(crate) fn trim_to_cap(
     tx: &Transaction<'_>,
@@ -157,19 +171,29 @@ pub(crate) fn trim_to_cap(
     replay: &Replay,
     now: SystemTime,
 ) -> Result<bool, Error> {
-    let Some(floor) = &replay.floor else {
-        return Ok(false);
-    };
-    tx.execute(
-        "DELETE FROM events WHERE doc_id=?1 AND session_id=?2 AND seq <= ?3",
-        params![doc_id, session_id, floor.seq],
-    )?;
-    tx.execute(
-        "DELETE FROM snapshots WHERE doc_id=?1 AND session_id=?2 AND seq <= ?3",
-        params![doc_id, session_id, floor.seq],
-    )?;
-    snapshot::create_snapshot(tx, session_id, now, doc_id, &floor.content, floor.seq)?;
-    Ok(true)
+    let Excess { floor, redo_cut } = &replay.excess;
+    if let Some(floor) = floor {
+        tx.execute(
+            "DELETE FROM events WHERE doc_id=?1 AND session_id=?2 AND seq <= ?3",
+            params![doc_id, session_id, floor.seq],
+        )?;
+        tx.execute(
+            "DELETE FROM snapshots WHERE doc_id=?1 AND session_id=?2 AND seq <= ?3",
+            params![doc_id, session_id, floor.seq],
+        )?;
+        snapshot::create_snapshot(tx, session_id, now, doc_id, &floor.content, floor.seq)?;
+    }
+    if let Some(cut) = redo_cut {
+        tx.execute(
+            "DELETE FROM events WHERE doc_id=?1 AND session_id=?2 AND seq >= ?3",
+            params![doc_id, session_id, cut],
+        )?;
+        tx.execute(
+            "DELETE FROM snapshots WHERE doc_id=?1 AND session_id=?2 AND seq >= ?3",
+            params![doc_id, session_id, cut],
+        )?;
+    }
+    Ok(!replay.excess.is_empty())
 }
 
 fn capped_floor(
@@ -184,6 +208,22 @@ fn capped_floor(
          AND seq > ?4 AND seq <= ?5 \
          ORDER BY seq DESC LIMIT 1 OFFSET ?3",
         params![doc_id, session_id, MAX_STEPS, base, position],
+        |r| r.get(0),
+    )
+    .optional()
+    .map_err(Error::from)
+}
+
+fn first_redo_step_past_cap(
+    tx: &Transaction<'_>,
+    session_id: SessionId,
+    doc_id: DocId,
+    position: Seq,
+) -> Result<Option<Seq>, Error> {
+    tx.query_row(
+        "SELECT seq FROM events WHERE doc_id=?1 AND session_id=?2 AND seq > ?4 \
+         ORDER BY seq ASC LIMIT 1 OFFSET ?3",
+        params![doc_id, session_id, MAX_STEPS, position],
         |r| r.get(0),
     )
     .optional()
@@ -217,10 +257,13 @@ fn read_window(
     let Some(anchor) = anchor else {
         return Ok(None);
     };
-    let rows = journal::edits_in_range(tx, session_id, doc_id, anchor.seq, Seq(i64::MAX))?;
+    let redo_cut = first_redo_step_past_cap(tx, session_id, doc_id, position)?;
+    let newest_kept = redo_cut.map_or(Seq(i64::MAX), |cut| Seq(cut.0 - 1));
+    let rows = journal::edits_in_range(tx, session_id, doc_id, anchor.seq, newest_kept)?;
     Ok(Some(Window {
         anchor,
         floor_seq,
+        redo_cut,
         rows,
     }))
 }
@@ -229,6 +272,7 @@ fn fold(window: Window, position: Seq, shown: &str) -> Option<Replay> {
     let Window {
         anchor,
         floor_seq,
+        redo_cut,
         rows,
     } = window;
     let dropped = floor_seq.map_or(0, |floor| rows.partition_point(|row| row.seq <= floor));
@@ -268,7 +312,7 @@ fn fold(window: Window, position: Seq, shown: &str) -> Option<Replay> {
             undone,
         },
         loss: None,
-        floor,
+        excess: Excess { floor, redo_cut },
     })
 }
 

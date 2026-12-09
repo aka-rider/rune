@@ -71,7 +71,7 @@ fn reestablish_baseline_or_detach(app: &mut App, id: DocumentId, db_id: Option<i
     let still_usable = app.db.as_ref().is_some_and(|db| !db.degraded);
     if !re_baselined || !still_usable {
         if let Some(doc) = app.doc_mut(id) {
-            doc.replica = crate::document::Replica::Detached(crate::document::Backing::File);
+            doc.replica.detach_as_file();
         }
         if let Some(db_id) = db_id {
             app.prune_file_binding(db_id);

@@ -141,6 +141,21 @@ fn a_draft_named_while_the_store_is_degraded_warns_that_its_row_may_come_back() 
 }
 
 #[test]
+fn a_draft_named_after_the_store_failed_before_acking_its_row_warns_that_the_row_may_come_back() {
+    let home = ScratchHome::new("named-unacked");
+    let mem = Arc::new(Mem::new());
+    let mut run = Launch::bare_on(&home.0, mem.clone());
+    run.open_draft_while_the_store_dies();
+    assert!(!run.recovery_enabled(), "test setup: the store degraded");
+    run.type_text(WORDS);
+
+    draft_named_in(&mut run, &mem);
+
+    let log = run.message_log();
+    assert!(log.contains(REAPPEAR_WARNING), "{log}");
+}
+
+#[test]
 fn saving_a_named_draft_after_the_store_died_warns_that_its_row_may_come_back() {
     let home = ScratchHome::new("named-save-dead");
     let mem = Arc::new(Mem::new());

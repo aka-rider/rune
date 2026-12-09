@@ -220,7 +220,7 @@ fn open_binding_window(
     first_step: Option<Step>,
 ) {
     if let Some(doc) = app.doc_mut(id)
-        && matches!(doc.replica, Replica::Detached(_))
+        && matches!(doc.replica, Replica::Detached(..))
     {
         doc.replica = Replica::binding(backing, start.base, start.opened_at);
         if let Some(step) = first_step {
