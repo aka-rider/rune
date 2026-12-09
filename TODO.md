@@ -312,9 +312,16 @@ Apple-branded hardware, which is why `make cross-compile-from-linux-to-macos` st
 
 ## Forge CI: monitoring from the console
 
-The forgejo console utility is not installed yet. Once it is, record in `CLAUDE.md` the exact commands to
-list runs, follow a run's log, and re-run a job (`tea actions runs list|logs -f` or `fj actions ...`; both
-are unverified against this Forgejo version), and check that they work with this instance.
+No branch can reach forge CI yet, so `make test` and the fuzzer have not run on the forge for any change.
+
+- The repository has no `forge` remote: `git remote -v` lists only `origin` (GitHub), and no forge URL appears
+  in git config, the Makefile, `.forgejo/` or the environment.
+- The console utility is `fj` (forgejo-cli) at `/run/current-system/sw/bin/fj`, but it has no login:
+  `fj auth list` prints "No logins", and `fj whoami` fails with `unexpected status code 410 Gone`.
+- `fj actions` offers `tasks`, `variables`, `secrets` and `dispatch`, with no run list and no log-follow mode.
+
+Fix: add the `forge` remote, log `fj` in, find how to list runs and follow a run's log with this Forgejo
+version, and record the exact commands in `CLAUDE.md`.
 
 ## Forge CI: endgame, feature to forge to trunk on GitHub to release
 
@@ -373,8 +380,56 @@ wrap-aware conversion `nav.rs` uses) when the batch places the caret.
 
 ## Flaky test: `db_ack::rebind_tests::a_load_that_lands_after_its_file_was_renamed_never_binds_the_old_name` hangs
 
-In a full `cargo test -p rune-tui --lib` run the test sometimes never returns: it blocks in `pump_next_load_ack`,
-which waits on `DbBridge::wait_for_bootstrap_event` for a `Load` ack that never arrives. Alone it passes. On
-`feat/undo-groups` before the undo seal work it hung in 2 of 4 full runs, so the cause predates that work. The wait
-has no bound, so a lost ack turns into a hung suite instead of a failure. Fix: find why the `Load` ack for
-`other.md` goes missing when the store degrades mid-test, and give the bootstrap wait a bounded, failing exit.
+In about half of full `cargo test -p rune-tui --lib` runs this test never returns. Run alone, it passes.
+
+The cause is a race in the test. The test opens `other.md`, which queues a load on the store thread, and then
+runs the rename at once. When the suite loads the machine, the rename wins. The load then fails with
+`Err { error: "io: not found" }`. But `pump_next_load_ack` waits only for an `Ok` `Load` ack, so it waits forever.
+Temporary logging in `pump_next_load_ack` showed this: a hung run saw that `Err` for the load, and a passing run
+saw `Ok(Load("other words"))`.
+
+The wait in `DbBridge::wait_for_bootstrap_event` also has no bound, so this race hangs the suite instead of
+failing a test.
+
+Fix: commit `9c62d9a` on `fix/draft-forget-undo-durability` makes the test wait for its own load by op id before
+the rename, and accept `Err` and `Fatal` too. Merge that branch, then give the bootstrap wait a bounded exit that
+fails. Until then, a full local run must skip this test.
+
+## Six rune-tui lib tests fail on `main`
+
+These tests panic with `the load target is file-backed`:
+
+- the four `db_ack::history_tests`
+- `db_ack::tests::binding_only_load_does_not_rehydrate`
+- `db_ack::tests::handle_load_ack_messages_a_non_diverged_adoption`
+
+Commit `545a1c4` on `main` made a load ack carry its path, through `LoadIssue`, and refuse the ack if the
+document has another name by then. The test helpers build `LoadIssue` from `doc.resolved_path()`, but these six
+fixtures build an untitled document. So the helpers panic before the test starts. The production behavior is
+correct; the fixtures are wrong.
+
+Fix: commit `fc25128` on `fix/draft-forget-undo-durability` adds one shared file-backed fixture. Merge that branch.
+
+## A failed undo-history replay turns into "no history" without a reason
+
+`crates/rune-db/src/history.rs` calls `reapply_verified(...).ok()?` at two places, near lines 241 and 255. A
+replay that fails therefore returns `None`, the same value as a document that has no undo history. The
+error says why the replay failed: a mismatched deleted text, or an edit out of bounds. It is dropped, so
+nothing reports it to the user or to a log, and nothing can tell a corrupt history apart from an empty one.
+Since the in-place apply change, edits that overlap after earlier edits shifted them are refused, so a
+corrupt row now takes this path too.
+
+Fix: return the error to the caller, which reports it with the history-loss warning it already posts for the
+user (`HistoryLoss`), at its severity.
+
+## `make test` and `make test-fuzz` do not run in the devbox
+
+Both targets call `cargo nextest`, and the devbox environment does not install `cargo-nextest`. A local run must
+therefore call `cargo test` directly, for example:
+
+```
+PROPTEST_CASES=512 cargo test -p rune-fuzz --test human_session -- --ignored --exact human_session
+```
+
+That path skips the nextest profiles in `.config/nextest.toml`, including the `ci` profile's timeout. Fix: add
+`cargo-nextest` to `devbox.json`, or have the Makefile fail with a clear message when it is missing.
