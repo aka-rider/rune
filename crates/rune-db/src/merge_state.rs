@@ -159,24 +159,43 @@ pub(crate) fn resume_candidate(
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
         if marker_hash == recovered_hash {
-            let theirs = crate::observation::get_observation(tx, theirs_obs)?;
-            return match crate::blob::get_blob(tx, theirs.blob_hash.as_str()) {
-                Ok(bytes) => Ok(Resumption::Resumable(ResumableMerge {
+            return match read_theirs(tx, theirs_obs)? {
+                TheirsRead::Bytes(bytes) => Ok(Resumption::Resumable(ResumableMerge {
                     blocks_json,
                     theirs_obs,
                     theirs_text: codec::decode(bytes),
                 })),
-                Err(e) if e.is_stored_data_damage() => {
+                TheirsRead::Damaged => {
                     set_state(tx, row_id, MergeRowState::Abandoned)?;
                     Ok(Resumption::Unreadable)
                 }
-                Err(e) => Err(e),
             };
         }
         set_state(tx, row_id, MergeRowState::Abandoned)?;
         return Ok(Resumption::Nothing);
     }
     Ok(Resumption::Nothing)
+}
+
+enum TheirsRead {
+    Bytes(Vec<u8>),
+    Damaged,
+}
+
+fn read_theirs(tx: &Transaction<'_>, theirs_obs: ObsId) -> Result<TheirsRead, Error> {
+    let theirs = match crate::observation::get_observation(tx, theirs_obs) {
+        Ok(theirs) => theirs,
+        Err(Error::Sqlite(
+            rusqlite::Error::FromSqlConversionFailure(..) | rusqlite::Error::InvalidColumnType(..),
+        )) => return Ok(TheirsRead::Damaged),
+        Err(e) if e.is_stored_data_damage() => return Ok(TheirsRead::Damaged),
+        Err(e) => return Err(e),
+    };
+    match crate::blob::get_blob(tx, theirs.blob_hash.as_str()) {
+        Ok(bytes) => Ok(TheirsRead::Bytes(bytes)),
+        Err(e) if e.is_stored_data_damage() => Ok(TheirsRead::Damaged),
+        Err(e) => Err(e),
+    }
 }
 
 fn active_rows_newest_first(

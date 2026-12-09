@@ -483,3 +483,26 @@ mod cap;
 
 #[path = "history_seal_tests.rs"]
 mod seal;
+
+#[test]
+fn a_column_that_cannot_be_converted_fails_the_history_read_instead_of_counting_as_a_loss() {
+    let mut f = fixture("ab");
+    let seqs = f.type_text(2, "cd");
+    f.conn
+        .execute(
+            "UPDATE events SET seals_before='x' WHERE seq=?1",
+            params![seqs[0]],
+        )
+        .expect("store a value of the wrong type");
+
+    let tx = f.conn.transaction().expect("tx");
+    let read = read_lineage(&tx, f.session, f.doc, "abcd", SystemTime::now());
+
+    assert!(
+        matches!(
+            read,
+            Err(Error::Sqlite(rusqlite::Error::InvalidColumnType(..)))
+        ),
+        "got {read:?}"
+    );
+}

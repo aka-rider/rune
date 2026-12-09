@@ -173,7 +173,7 @@ fn a_damaged_theirs_blob_abandons_the_merge_but_recovers_the_buffer() {
     let missing: &dyn Fn(&Connection, &str) = &|conn, hash| {
         conn.execute("PRAGMA foreign_keys=OFF", []).expect("fk off");
         conn.execute("DELETE FROM blobs WHERE hash=?1", params![hash])
-            .expect("delete");
+            .expect("repoint");
     };
     for (name, damage) in [
         ("not zstd", garbled),
@@ -183,6 +183,44 @@ fn a_damaged_theirs_blob_abandons_the_merge_but_recovers_the_buffer() {
         let mut world = interrupted_merge();
         let hash = world.theirs_hash();
         damage(&world.conn, &hash);
+
+        let result = world.restart();
+
+        assert_eq!(result.recovered.content, "mine base", "{name}");
+        assert!(result.resumable_merge.is_none(), "{name}");
+        assert_eq!(
+            result.history_losses,
+            vec![HistoryLoss::MergeNotResumed],
+            "{name}"
+        );
+        assert_eq!(
+            world.merge_states(),
+            vec!["abandoned".to_string()],
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_damaged_or_missing_theirs_observation_abandons_the_merge_but_recovers_the_buffer() {
+    let garbled: &dyn Fn(&Connection, ObsId) = &|conn, obs| {
+        conn.execute(
+            "UPDATE observations SET confirmed=7 WHERE id=?1",
+            params![obs],
+        )
+        .expect("garble");
+    };
+    let missing: &dyn Fn(&Connection, ObsId) = &|conn, obs| {
+        conn.execute("PRAGMA foreign_keys=OFF", []).expect("fk off");
+        conn.execute(
+            "UPDATE merges SET theirs_obs=999999 WHERE theirs_obs=?1",
+            params![obs],
+        )
+        .expect("repoint");
+    };
+    for (name, damage) in [("unreadable column", garbled), ("missing row", missing)] {
+        let mut world = interrupted_merge();
+        damage(&world.conn, world.theirs_obs);
 
         let result = world.restart();
 
