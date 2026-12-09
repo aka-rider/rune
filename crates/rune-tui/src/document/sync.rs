@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use rune_core::buffer::Buffer;
 use rune_core::coords::{BufferOffset, DisplayRow, VisualCol, WrapRow};
 use rune_core::cursor::{Cursor, CursorId, CursorSet};
@@ -34,14 +36,18 @@ pub(super) fn revealed_by_change(
     next: &CursorSet,
     previous: CursorId,
 ) -> CursorId {
+    let before: HashMap<CursorId, (BufferOffset, BufferOffset)> = old
+        .all()
+        .iter()
+        .map(|o| (o.id, (o.position, o.anchor)))
+        .collect();
     let moved: Vec<&Cursor> = next
         .all()
         .iter()
         .filter(|c| {
-            old.all()
-                .iter()
-                .find(|o| o.id == c.id)
-                .is_none_or(|o| (o.position, o.anchor) != (c.position, c.anchor))
+            before
+                .get(&c.id)
+                .is_none_or(|&was| was != (c.position, c.anchor))
         })
         .collect();
     let primary = next.primary();

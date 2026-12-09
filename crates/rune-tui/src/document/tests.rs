@@ -484,3 +484,37 @@ fn the_primary_cursor_wins_when_every_cursor_moves_at_once() {
 
     assert_eq!(doc.viewport.scroll_col, VisualCol(0));
 }
+
+#[test]
+fn the_cursor_revealed_is_the_last_one_a_move_changed() {
+    let mut doc = Document::new(Buffer::new("0123456789abcdef"));
+    doc.move_cursors_closing_undo_group(CursorSet::new_from_positions(&[2, 6, 10]));
+    let [first, second, third] =
+        <[Cursor; 3]>::try_from(doc.cursors().all().to_vec()).expect("three cursors were placed");
+    let moved = |c: Cursor, to: usize| Cursor {
+        position: BufferOffset(to),
+        anchor: BufferOffset(to),
+        ..c
+    };
+
+    doc.move_cursors_closing_undo_group(CursorSet::new_from(&[
+        first,
+        moved(second, 7),
+        moved(third, 11),
+    ]));
+    assert_eq!(doc.reveal_cursor().id, third.id);
+
+    doc.move_cursors_closing_undo_group(CursorSet::new_from(&[
+        first,
+        moved(second, 8),
+        moved(third, 11),
+    ]));
+    assert_eq!(doc.reveal_cursor().id, second.id);
+
+    doc.move_cursors_closing_undo_group(CursorSet::new_from(&[
+        first,
+        moved(second, 8),
+        moved(third, 11),
+    ]));
+    assert_eq!(doc.reveal_cursor().id, second.id);
+}
