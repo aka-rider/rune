@@ -14,6 +14,7 @@ use rusqlite::{Connection, Transaction};
 use rune_core::undo::Step;
 use rune_vfs::{Stat, Vfs};
 
+use crate::failure::DbFailure;
 use crate::Error;
 use crate::ids::{BindingToken, BlobHash, DocId, ObsId, Seq, SessionId};
 use crate::materialize::{MaterializeOutcome, MaterializeTarget};
@@ -48,10 +49,9 @@ pub(crate) fn append_edit(
     args: AppendEditArgs,
 ) -> Result<OpOutcome, Error> {
     let state = ensure_token_state(undo_state, args.token, &args.token_origin);
-    let seq = record_append(conn, state, args.session_id, args.doc_id, args.now, |tx| {
+    record_append(conn, state, args.session_id, args.doc_id, args.now, |tx| {
         crate::journal::append_edit(tx, args.session_id, args.now, args.doc_id, &args.step)
-    })?;
-    Ok(OpOutcome::Seq(seq))
+    })
 }
 
 pub(crate) fn record_append(
@@ -60,18 +60,21 @@ pub(crate) fn record_append(
     session_id: SessionId,
     doc_id: DocId,
     now: SystemTime,
-    mut append: impl FnMut(&Transaction<'_>) -> Result<Seq, Error>,
-) -> Result<Seq, Error> {
+    append: impl FnMut(&Transaction<'_>) -> Result<Seq, Error>,
+) -> Result<OpOutcome, Error> {
     state.ensure_sound()?;
-    let pushed = retry::with_retry(conn, |tx| {
-        let seq = append(tx)?;
-        let next = state.pushed(doc_id, seq);
-        crate::history::forget_below(tx, session_id, doc_id, next.base_seq, now)?;
-        Ok((seq, next))
-    });
-    let (seq, next) = state.settle(pushed)?;
-    *state = next;
-    Ok(seq)
+    let seq = state.settle(retry::with_retry(conn, append))?;
+    state.push_seq(doc_id, seq);
+    let floor = state.base_seq;
+    let trim = if state.trim_due() {
+        retry::with_retry(conn, |tx| {
+            crate::history::forget_below_in_window_batches(tx, session_id, doc_id, floor, now)
+        })
+        .map_err(|e| DbFailure::from(&e))
+    } else {
+        Ok(())
+    };
+    Ok(OpOutcome::Appended { seq, trim })
 }
 
 pub(crate) fn move_undo_pos(

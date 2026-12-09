@@ -219,7 +219,7 @@ pub(crate) fn save_and_die() {
     let seq = match rx.recv_timeout(MARKER_SAFETY_DEADLINE) {
         Ok(DbEvent::Ok {
             id: got,
-            result: rune_db::OpOutcome::Seq(seq),
+            result: rune_db::OpOutcome::Appended { seq, .. },
         }) if got == id => seq,
         other => panic!("expected append ack, got {other:?}"),
     };

@@ -104,7 +104,7 @@ fn type_at_end(
             },
         )
         .expect("enqueue append");
-    assert!(matches!(ok(rx, op), OpOutcome::Seq(_)));
+    assert!(matches!(ok(rx, op), OpOutcome::Appended { .. }));
 }
 
 fn recovered_at(db_path: &Path, session_id: rune_db::SessionId, doc_id: DocId) -> String {

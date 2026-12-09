@@ -104,7 +104,7 @@ fn undo_then_append_with_in_flight_style_interleaving_matches_the_buffer() {
             },
         )
         .expect("enqueue append alpha");
-    assert!(matches!(recv(&rx, op1), OpOutcome::Seq(_)));
+    assert!(matches!(recv(&rx, op1), OpOutcome::Appended { .. }));
 
     // "beta" (local position 2) and "gamma" (local position 3) — enqueued
     // but their acks deliberately left UNDRAINED, simulating a typing burst
@@ -165,7 +165,7 @@ fn undo_then_append_with_in_flight_style_interleaving_matches_the_buffer() {
     // corrupted journal surfaces exactly there).
     for op_id in [op2, op3, op4, op5] {
         match recv(&rx, op_id) {
-            OpOutcome::Seq(_) | OpOutcome::None => {}
+            OpOutcome::Appended { .. } | OpOutcome::None => {}
             other => panic!("op {op_id}: unexpected outcome {other:?}"),
         }
     }
@@ -266,7 +266,7 @@ fn edit_after_undo_then_redo_keeps_the_document_recoverable() {
 
     for op_id in [op_a, op_b, op_c, op_undo1, op_d, op_undo2, op_redo, op_e] {
         match recv(&rx, op_id) {
-            OpOutcome::Seq(_) | OpOutcome::None => {}
+            OpOutcome::Appended { .. } | OpOutcome::None => {}
             other => panic!("op {op_id}: unexpected outcome {other:?}"),
         }
     }
@@ -327,7 +327,7 @@ fn after_a_failed_pointer_write_no_later_write_lands_until_a_resync_restores_the
 
     for text in ["a", "b", "c"] {
         let op = append(&store, token, &mut buf, text);
-        assert!(matches!(recv(&rx, op), OpOutcome::Seq(_)));
+        assert!(matches!(recv(&rx, op), OpOutcome::Appended { .. }));
     }
 
     let fault = rune_db::open_raw_connection_at_path_for_test(&db_path).expect("open db file");
@@ -362,11 +362,11 @@ fn after_a_failed_pointer_write_no_later_write_lands_until_a_resync_restores_the
     let op_resync = store
         .resync_content(doc_id, resync_token, &TokenOrigin::at(Seq(0)), &buf)
         .expect("enqueue resync");
-    assert!(matches!(recv(&rx, op_resync), OpOutcome::Seq(_)));
+    assert!(matches!(recv(&rx, op_resync), OpOutcome::Appended { .. }));
     assert_eq!(recover(), "a", "the resync must replay the buffer");
 
     let op_e = append(&store, resync_token, &mut buf, "e");
-    assert!(matches!(recv(&rx, op_e), OpOutcome::Seq(_)));
+    assert!(matches!(recv(&rx, op_e), OpOutcome::Appended { .. }));
 
     store.shutdown();
 

@@ -370,7 +370,7 @@ fn a_second_processs_real_save_is_a_real_divergence_for_merge_prep() {
     match rx.recv_timeout(MARKER_SAFETY_DEADLINE) {
         Ok(DbEvent::Ok {
             id: got,
-            result: rune_db::OpOutcome::Seq(_),
+            result: rune_db::OpOutcome::Appended { .. },
         }) if got == id => {}
         other => panic!("expected session A's append ack, got {other:?}"),
     }

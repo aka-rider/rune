@@ -16,9 +16,12 @@ pub(crate) fn handle_db_event(app: &mut App, evt: DbEvent, effects: &mut Effects
     match evt {
         DbEvent::Ok {
             id: op_id,
-            result: rune_db::OpOutcome::Seq(seq),
+            result: rune_db::OpOutcome::Appended { seq, trim },
         } => with_pending_op(app, op_id, |app, pending| {
             crate::db_ack::resolve_append_ack(app, pending.doc, seq);
+            if let Err(failure) = trim {
+                crate::db_failure::trim_failed(app, pending.doc, &failure);
+            }
             if let Some(token) = pending.write_token {
                 crate::db_failure::write_landed(app, pending.doc, token);
             }

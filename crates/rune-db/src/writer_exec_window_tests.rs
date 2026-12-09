@@ -40,32 +40,56 @@ fn session() -> Session {
 
 impl Session {
     fn type_chars(&mut self, count: i64) {
-        for n in 0..count {
-            let at = self.typed.len();
-            let ch = char::from(b'a' + u8::try_from(n % 26).unwrap()).to_string();
-            append_edit(
-                &mut self.conn,
-                &mut self.undo_state,
-                AppendEditArgs {
-                    session_id: self.session_id,
-                    now: SystemTime::now(),
-                    doc_id: self.doc_id,
-                    step: Step {
-                        edits: vec![AppliedEdit {
-                            start: at,
-                            end: at,
-                            deleted: String::new(),
-                            insert: ch.clone(),
-                        }],
-                        ..Step::default()
-                    },
-                    token: self.token,
-                    token_origin: TokenOrigin::at(Seq(0)),
-                },
-            )
-            .expect("append");
-            self.typed.push_str(&ch);
+        for _ in 0..count {
+            self.type_char().expect("append");
         }
+    }
+
+    fn type_char(&mut self) -> Result<OpOutcome, Error> {
+        let at = self.typed.len();
+        let ch = char::from(b'a' + u8::try_from(at % 26).unwrap()).to_string();
+        let outcome = append_edit(
+            &mut self.conn,
+            &mut self.undo_state,
+            AppendEditArgs {
+                session_id: self.session_id,
+                now: SystemTime::now(),
+                doc_id: self.doc_id,
+                step: Step {
+                    edits: vec![AppliedEdit {
+                        start: at,
+                        end: at,
+                        deleted: String::new(),
+                        insert: ch.clone(),
+                    }],
+                    ..Step::default()
+                },
+                token: self.token,
+                token_origin: TokenOrigin::at(Seq(0)),
+            },
+        )?;
+        self.typed.push_str(&ch);
+        Ok(outcome)
+    }
+
+    fn oldest_row(&self) -> (i64, String) {
+        self.conn
+            .query_row(
+                "SELECT seq, edits FROM events WHERE doc_id=?1 AND session_id=?2 \
+                 ORDER BY seq LIMIT 1",
+                params![self.doc_id, self.session_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+    }
+
+    fn set_edits(&self, seq: i64, edits: &str) {
+        self.conn
+            .execute(
+                "UPDATE events SET edits=?1 WHERE seq=?2",
+                params![edits, seq],
+            )
+            .unwrap();
     }
 
     fn undo_to(&mut self, local_pos: i64) -> Result<OpOutcome, Error> {
@@ -153,4 +177,39 @@ fn reading_the_lineage_of_a_long_session_replays_at_most_two_windows_of_rows() {
     assert!(rows <= 2 * WINDOW, "got {rows}");
     assert_eq!(replay.loss, None);
     assert_eq!(replay.lineage.done.len(), usize::from(UNDO_WINDOW));
+}
+
+#[test]
+fn an_unreplayable_old_row_fails_the_trim_but_never_the_append_and_journaling_goes_on() {
+    let mut s = session();
+    s.type_chars(2 * WINDOW - 1);
+    let (oldest, _) = s.oldest_row();
+    s.set_edits(oldest, "not an edit");
+
+    let warned = s.type_char().expect("the append itself must land");
+    s.type_chars(WINDOW / 2);
+
+    assert!(
+        matches!(warned, OpOutcome::Appended { trim: Err(_), .. }),
+        "{warned:?}"
+    );
+    assert_eq!(s.rows("events"), 2 * WINDOW + WINDOW / 2);
+}
+
+#[test]
+fn a_failed_trim_waits_a_window_of_appends_then_retries_and_cuts() {
+    let mut s = session();
+    s.type_chars(2 * WINDOW - 1);
+    let (oldest, edits) = s.oldest_row();
+    s.set_edits(oldest, "not an edit");
+    s.type_char().expect("append");
+    s.set_edits(oldest, &edits);
+
+    s.type_chars(WINDOW - 1);
+    let before_retry = s.rows("events");
+    s.type_chars(1);
+
+    assert_eq!(before_retry, 3 * WINDOW - 1);
+    assert!(s.rows("events") <= 2 * WINDOW, "got {}", s.rows("events"));
+    assert_eq!(s.recovered(), s.typed);
 }

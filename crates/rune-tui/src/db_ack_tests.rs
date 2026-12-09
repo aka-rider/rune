@@ -130,7 +130,10 @@ fn handle_db_event_ok_seq_pops_db_ops_and_routes_to_the_right_document() {
         &mut app,
         crate::runtime::Msg::Db(DbEvent::Ok {
             id: op_for_a,
-            result: OpOutcome::Seq(rune_db::Seq(99)),
+            result: OpOutcome::Appended {
+                seq: rune_db::Seq(99),
+                trim: Ok(()),
+            },
         }),
         &mut effects,
     );
@@ -453,4 +456,37 @@ fn a_failed_load_detaches_the_replica_so_later_edits_are_not_buffered_forever() 
         ),
         "an edit after the failed load must not be buffered for the store"
     );
+}
+
+#[test]
+fn an_append_whose_history_trim_failed_lands_and_warns_about_the_trim() {
+    let mut app = App::new(
+        Buffer::new("a"),
+        None,
+        Arc::new(Mem::new()),
+        Some(in_memory_db()),
+    );
+    let id = app.active;
+    app.doc_mut(id).expect("doc exists").replica =
+        Replica::Bound(DocDb::new(1, PublishMode::CreateOnly, rune_db::Seq(0)));
+    append_edit(&mut app, id, &Step::default());
+    let op = *app.db_ops.keys().next().expect("append op recorded");
+
+    let trim = rune_db::DbFailure::new(rune_db::FailureKind::DocumentDamaged, "replay failed");
+    crate::app::update(
+        &mut app,
+        crate::runtime::Msg::Db(DbEvent::Ok {
+            id: op,
+            result: OpOutcome::Appended {
+                seq: rune_db::Seq(5),
+                trim: Err(trim),
+            },
+        }),
+        &mut crate::runtime::Effects::default(),
+    );
+
+    let doc_db = app.doc(id).expect("doc").doc_db().expect("bound");
+    assert_eq!(doc_db.last_known_seq, rune_db::Seq(5));
+    let problems = crate::messages::problems(&app).join("\n");
+    assert!(problems.contains("replay failed"), "{problems}");
 }

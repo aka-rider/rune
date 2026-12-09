@@ -226,10 +226,7 @@ fn cut_below(
     Ok(())
 }
 
-// A live binding has forgotten every step at or below `floor`, so those rows
-// can go. They go in batches of a whole window, so the snapshot that anchors
-// the new floor is written once per window of steps instead of once per edit.
-pub(crate) fn forget_below(
+pub(crate) fn forget_below_in_window_batches(
     tx: &Transaction<'_>,
     session_id: SessionId,
     doc_id: DocId,
@@ -245,10 +242,12 @@ pub(crate) fn forget_below(
     if !batch_full {
         return Ok(());
     }
-    let Some(anchor) = snapshot::anchor_at(tx, session_id, doc_id, floor)? else {
-        return cut_below(tx, session_id, doc_id, floor);
+    let at_floor = match snapshot::anchor_at(tx, session_id, doc_id, floor)? {
+        snapshot::Anchoring::BelowEverySnapshot => return cut_below(tx, session_id, doc_id, floor),
+        snapshot::Anchoring::Replayable(anchor) => {
+            snapshot::replay_onto(tx, session_id, doc_id, anchor, floor)?
+        }
     };
-    let at_floor = snapshot::replay_onto(tx, session_id, doc_id, anchor, floor)?;
     cut_below(tx, session_id, doc_id, floor)?;
     snapshot::create_snapshot(tx, session_id, now, doc_id, &at_floor.content, floor)?;
     Ok(())

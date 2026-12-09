@@ -6,6 +6,7 @@ use crate::buffer::{
     AppliedEdit, Buffer, BufferError, Edit, SortedEdits, duplicate_applied_start, edit_delta,
 };
 use crate::cursor::Cursor;
+use std::collections::VecDeque;
 use std::ops::Range;
 
 use crate::undo_group::Entry;
@@ -254,7 +255,7 @@ impl JournalCommit {
 /// same peek-then-commit shape, not a new one).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Journal {
-    entries: Vec<Entry>,
+    entries: VecDeque<Entry>,
     pos: usize,
     sealed: bool,
     forgotten: usize,
@@ -297,8 +298,8 @@ impl Journal {
     }
 
     fn append(&mut self, step: Step) -> &Entry {
-        let entry = Entry::after(self.entries.last(), step);
-        self.entries.push_mut(entry)
+        let entry = Entry::after(self.entries.back(), step);
+        self.entries.push_back_mut(entry)
     }
 
     pub fn undo_group_len(&self) -> usize {

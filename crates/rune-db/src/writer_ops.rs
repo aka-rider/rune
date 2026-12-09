@@ -367,8 +367,10 @@ pub(crate) enum OpKind {
 pub enum OpOutcome {
     /// No meaningful return value (`Noop`, `MoveUndoPos`, `ResolveAbandon`).
     None,
-    /// `AppendEdit`'s journal seq.
-    Seq(crate::ids::Seq),
+    Appended {
+        seq: crate::ids::Seq,
+        trim: Result<(), crate::failure::DbFailure>,
+    },
     /// `CreateSnapshot`'s new `snapshots.id`.
     SnapshotRowId(i64),
     ScratchDocId(DocId),

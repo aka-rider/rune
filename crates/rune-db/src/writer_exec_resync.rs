@@ -27,7 +27,7 @@ pub(crate) fn resync(
     args: ResyncArgs,
 ) -> Result<OpOutcome, Error> {
     let state = ensure_token_state(undo_state, args.token, &args.token_origin);
-    let seq = record_append(conn, state, args.session_id, args.doc_id, args.now, |tx| {
+    record_append(conn, state, args.session_id, args.doc_id, args.now, |tx| {
         let durable = crate::snapshot::recover_document(tx, args.session_id, args.doc_id)?.content;
         crate::journal::append_edit(
             tx,
@@ -45,8 +45,7 @@ pub(crate) fn resync(
                 ..Step::default()
             },
         )
-    })?;
-    Ok(OpOutcome::Seq(seq))
+    })
 }
 
 #[cfg(test)]

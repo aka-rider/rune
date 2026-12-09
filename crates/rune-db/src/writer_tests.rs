@@ -122,7 +122,10 @@ fn append_edit_op_runs_through_the_writer_and_echoes_seq() {
         DbEvent::Ok { id: 1, result } => {
             assert_eq!(
                 result,
-                OpOutcome::Seq(Seq(1)),
+                OpOutcome::Appended {
+                    seq: Seq(1),
+                    trim: Ok(())
+                },
                 "first event for this doc must be seq 1"
             );
         }

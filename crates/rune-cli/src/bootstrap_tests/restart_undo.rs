@@ -50,7 +50,7 @@ fn dead_session_that_typed(
                 },
             )
             .expect("enqueue append");
-        assert!(matches!(wait_ok(&bridge, op), OpOutcome::Seq(_)));
+        assert!(matches!(wait_ok(&bridge, op), OpOutcome::Appended { .. }));
     }
     store.shutdown();
 }

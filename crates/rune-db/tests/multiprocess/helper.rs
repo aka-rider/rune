@@ -189,7 +189,7 @@ fn recv_seq(rx: &mpsc::Receiver<DbEvent>, id: u64) -> rune_db::Seq {
     match rx.recv_timeout(MARKER_SAFETY_DEADLINE) {
         Ok(DbEvent::Ok {
             id: got,
-            result: rune_db::OpOutcome::Seq(seq),
+            result: rune_db::OpOutcome::Appended { seq, .. },
         }) if got == id => seq,
         Ok(other) => panic!("expected Ok(id:{id}, Seq(_)), got {other:?}"),
         Err(e) => panic!("timed out waiting for ack of op {id}: {e}"),

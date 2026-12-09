@@ -177,21 +177,24 @@ pub(crate) fn oldest_anchor(
     )
 }
 
-// `None` only when snapshots exist but all of them lie above `target`: the rows
-// below the oldest snapshot are then anchored by nothing, and recovery never
-// reads them.
+pub(crate) enum Anchoring {
+    Replayable(Anchor),
+    BelowEverySnapshot,
+}
+
 pub(crate) fn anchor_at(
     conn: &Connection,
     session_id: SessionId,
     doc_id: DocId,
     target: Seq,
-) -> Result<Option<Anchor>, Error> {
+) -> Result<Anchoring, Error> {
     if let Some(anchor) = newest_anchor_at(conn, session_id, doc_id, target)? {
-        return Ok(Some(anchor));
+        return Ok(Anchoring::Replayable(anchor));
     }
-    Ok(oldest_anchor(conn, session_id, doc_id)?
-        .is_none()
-        .then(Anchor::empty))
+    Ok(match oldest_anchor(conn, session_id, doc_id)? {
+        Some(_) => Anchoring::BelowEverySnapshot,
+        None => Anchoring::Replayable(Anchor::empty()),
+    })
 }
 
 struct ReplayStart {
