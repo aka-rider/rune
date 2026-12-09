@@ -25,6 +25,21 @@ pub fn load_dir_cmd(
     })
 }
 
+#[derive(Debug)]
+pub struct FileRead {
+    pub bytes: Vec<u8>,
+    pub identity: Option<rune_vfs::FileId>,
+}
+
+impl From<rune_vfs::Sighting> for FileRead {
+    fn from(sighting: rune_vfs::Sighting) -> FileRead {
+        FileRead {
+            identity: sighting.sighted.file_id(),
+            bytes: sighting.bytes,
+        }
+    }
+}
+
 pub fn read_file_cmd(
     vfs: Arc<dyn Vfs + Send + Sync>,
     path: PathBuf,
@@ -32,7 +47,7 @@ pub fn read_file_cmd(
 ) -> Cmd {
     Cmd::read_file(move || {
         let result = rune_vfs::get(vfs.as_ref(), &path, rune_vfs::MAX_DOCUMENT_BYTES)
-            .map(|sighting| sighting.bytes)
+            .map(FileRead::from)
             .map_err(CmdError::from);
         Some(Msg::FileOpened {
             path,

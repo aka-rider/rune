@@ -49,6 +49,7 @@ pub struct Document {
     pub read_only: ReadOnly,
     pub pinned: bool,
     file_path: Option<crate::resolved::ResolvedPath>,
+    file_id: Option<rune_vfs::FileId>,
     pub saved_version: u64,
     pub(crate) saved_content: Arc<str>,
     save: SaveState,
@@ -141,6 +142,7 @@ impl Document {
             journal: Journal::new(),
             read_only: ReadOnly::No,
             file_path: None,
+            file_id: None,
             saved_version,
             saved_content,
             save: SaveState::default(),
@@ -390,6 +392,14 @@ impl Document {
             .unwrap_or("[No Name]")
     }
 
+    pub fn file_id(&self) -> Option<rune_vfs::FileId> {
+        self.file_id
+    }
+
+    pub fn record_file_id(&mut self, file_id: Option<rune_vfs::FileId>) {
+        self.file_id = file_id;
+    }
+
     pub fn path(&self) -> Option<&Path> {
         self.file_path.as_deref()
     }
@@ -420,6 +430,7 @@ impl Document {
         let Some(path) = self.file_path.take() else {
             return;
         };
+        self.file_id = None;
         if self.display_name.is_none() {
             self.display_name = path
                 .file_name()

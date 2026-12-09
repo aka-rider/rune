@@ -86,11 +86,11 @@ Today a human merges to `main` on the forge and `cut-release.yml` runs on GitHub
 - `nightly.sh mark` pushes a tag with the workflow token, which needs write access to the repository.
   If Forgejo's default token cannot push tags, give the workflow a repository secret with a deploy key.
 
-## Opening a file stats every open tab inside `update`
+## A tab's recorded file identity goes stale when another program replaces the file
 
-`find` in `crates/rune-tui/src/workspace/open_tab.rs` decides whether a path is already open. When no tab has the
-same path, it stats the wanted path and then stats the path of every open tab to compare file identities, so it
-catches hard links. These are synchronous disk reads on the update thread, one per tab, on every open. With many
-tabs on a slow or network disk, an open freezes the UI. Fix candidate: keep the path-only check in `update`, and
-compare identities inside the async open's own result, which already reads the file, then switch to the matching
-tab when it arrives.
+Each open tab records the device and inode of its file when its read lands, at launch, and after each of rune's own
+saves (`Document::record_file_id`). The hard-link check on open compares a new read against those records, so it needs
+no stat. When another program replaces an open file on disk (an atomic save by another editor, `git checkout`), the
+tab keeps the old inode. Opening a second path that is a hard link of the old inode then switches to that tab even
+though the tab's path now names a different file. Fix candidate: refresh the record from the probe, which already
+re-reads the disk, by adding the identity to the probe result.

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use rune_vfs::Vfs;
 
-use super::{Cmd, CmdError, Msg};
+use super::{Cmd, CmdError, FileRead, Msg};
 
 pub const MAX_PREVIEW_BYTES: u64 = 2 * 1024 * 1024;
 
@@ -14,7 +14,7 @@ pub fn read_preview_cmd(
 ) -> Cmd {
     Cmd::read_file(move || {
         let result = match rune_vfs::get(vfs.as_ref(), &path, MAX_PREVIEW_BYTES) {
-            Ok(sighting) => Ok(sighting.bytes),
+            Ok(sighting) => Ok(FileRead::from(sighting)),
             Err(rune_vfs::GetRefusal::TooLarge { .. }) => {
                 Err(CmdError::Refused("too large to preview".to_string()))
             }

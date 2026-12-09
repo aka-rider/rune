@@ -5,7 +5,7 @@ use rune_core::buffer::Buffer;
 use crate::app::App;
 use crate::document::{Document, DocumentId};
 use crate::pane::Pane;
-use crate::runtime::{CmdError, Effects};
+use crate::runtime::{CmdError, Effects, FileRead};
 use crate::workspace;
 
 pub struct Preview {
@@ -70,7 +70,7 @@ pub(crate) fn maybe_consume_reply(
     app: &mut App,
     path: &Path,
     preview_generation: Option<crate::generation::PreviewGen>,
-    result: &Result<Vec<u8>, CmdError>,
+    result: &Result<FileRead, CmdError>,
     effects: &mut Effects,
 ) -> bool {
     let Some(generation) = preview_generation else {
@@ -80,13 +80,16 @@ pub(crate) fn maybe_consume_reply(
         return true;
     }
     app.explorer.preview_awaiting = None;
-    if resolved_target(app, path)
-        .is_some_and(|resolved| workspace::open_tab::find(app, &resolved).is_some())
+    let resolved = resolved_target(app, path);
+    let identity = result.as_ref().ok().and_then(|read| read.identity);
+    if let Some(resolved) = &resolved
+        && let Some(tab) = workspace::open_tab::find_read(app, resolved, identity)
     {
+        workspace::open_tab::show(app, tab, resolved);
         return true;
     }
     match result {
-        Ok(bytes) => apply_loaded(app, path, bytes.clone(), effects),
+        Ok(read) => apply_loaded(app, path, read.bytes.clone(), effects),
         Err(reason) => apply_failed(app, path, &reason.to_string(), effects),
     }
     true

@@ -229,7 +229,7 @@ fn handle_put_outcome(
                 stat: rune_db::stat_facts_from(sighted.stat()),
             };
             if live {
-                adopt_published_text(app, id, content);
+                adopt_published_text(app, id, content, &sighted);
                 record_outcome(app, id, target, outcome, true);
             } else {
                 record_orphan_outcome(app, db_id, seq, resolved_path, outcome);
@@ -256,7 +256,7 @@ fn handle_put_outcome(
                 displaced: displaced.bytes,
             };
             if live {
-                adopt_published_text(app, id, content);
+                adopt_published_text(app, id, content, &sighted);
                 record_outcome(app, id, target, outcome, true);
             } else {
                 record_orphan_outcome(app, db_id, seq, resolved_path, outcome);
@@ -265,8 +265,9 @@ fn handle_put_outcome(
     }
 }
 
-fn adopt_published_text(app: &mut App, id: DocumentId, content: &str) {
+fn adopt_published_text(app: &mut App, id: DocumentId, content: &str, sighted: &rune_vfs::Sighted) {
     if let Some(doc) = app.doc_mut(id) {
         doc.adopt_disk_text(content);
+        doc.record_file_id(sighted.file_id());
     }
 }

@@ -14,9 +14,9 @@ use rune_tui::app::{self, App};
 use rune_tui::db::{Db, DbBridge, LoadIssue, LoadPurpose, PendingOp};
 use rune_tui::pane::Pane;
 use rune_tui::resolved::ResolvedPath;
-use rune_tui::runtime::{CmdKind, Effects, Msg};
+use rune_tui::runtime::{CmdKind, Effects, FileRead, Msg};
 use rune_tui::{messages, workspace};
-use rune_vfs::{Mem, Vfs, VfsTestExt};
+use rune_vfs::{FileId, Mem, OpKind, Vfs, VfsTestExt};
 
 const A: &str = "/vault/a.md";
 const B: &str = "/vault/b.md";
@@ -40,13 +40,30 @@ fn resolved(mem: &Arc<Mem>, path: &str) -> ResolvedPath {
     ResolvedPath::resolve(vfs_of(mem).as_ref(), Path::new(path)).expect("the path resolves")
 }
 
+fn file_id_of(mem: &Arc<Mem>, path: &str) -> Option<FileId> {
+    mem.stat(Path::new(path))
+        .expect("the file exists")
+        .identity
+        .known()
+}
+
 fn app_open_on_a(mem: &Arc<Mem>) -> App {
-    App::new(
+    let mut app = App::new(
         Buffer::new("shared bytes"),
         Some(resolved(mem, A)),
         vfs_of(mem),
         None,
-    )
+    );
+    app.active_doc_mut().record_file_id(file_id_of(mem, A));
+    app
+}
+
+fn settle_reads(app: &mut App, effects: &mut Effects) {
+    for cmd in effects.cmds.drain(..) {
+        assert_eq!(cmd.kind(), CmdKind::ReadFile, "only reads are expected");
+        let msg = cmd.run().expect("a read replies");
+        app::update(app, msg, &mut Effects::default());
+    }
 }
 
 fn ack_load(app: &mut App, bridge: &DbBridge) {
@@ -99,6 +116,7 @@ fn a_hard_link_open_never_renames_the_stored_binding_of_the_first_path() {
         vfs_of(&mem),
         Some(Db::new(store, Arc::clone(&bridge), false)),
     );
+    app.active_doc_mut().record_file_id(file_id_of(&mem, A));
     let tab_a = app.active;
     let op_id = app
         .db
@@ -152,7 +170,7 @@ fn a_hard_link_open_never_renames_the_stored_binding_of_the_first_path() {
 }
 
 #[test]
-fn a_link_followed_to_a_hard_link_of_an_open_file_issues_no_read_and_focuses_the_tab() {
+fn a_link_followed_to_a_hard_link_of_an_open_file_focuses_the_tab_once_the_read_lands() {
     let mem = linked_pair();
     let mut app = app_open_on_a(&mem);
     let tab_a = app.active;
@@ -162,10 +180,12 @@ fn a_link_followed_to_a_hard_link_of_an_open_file_issues_no_read_and_focuses_the
 
     workspace::open_path_async(&mut app, Path::new(B), None, &mut effects);
 
-    assert!(
-        effects.cmds.iter().all(|c| c.kind() != CmdKind::ReadFile),
-        "nothing is read for a file that is already open"
+    assert_eq!(
+        app.active, other,
+        "the open waits for the read before it can tell"
     );
+    settle_reads(&mut app, &mut effects);
+    assert_eq!(app.documents.len(), 2);
     assert_eq!(app.active, tab_a);
     assert_eq!(app.focus(), Pane::Editor);
     assert_eq!(messages::newest_text(&app), Some(SWITCHED));
@@ -183,7 +203,10 @@ fn a_read_reply_for_a_path_that_became_a_hard_link_of_an_open_tab_adds_no_tab() 
         &mut app,
         Msg::FileOpened {
             path: Path::new(B).to_path_buf(),
-            result: Ok(b"shared bytes".to_vec()),
+            result: Ok(FileRead {
+                bytes: b"shared bytes".to_vec(),
+                identity: file_id_of(&mem, B),
+            }),
             anchor: None,
             preview_generation: None,
         },
@@ -223,4 +246,91 @@ fn opening_a_symlink_to_an_open_file_reactivates_its_tab_without_a_hard_link_mes
     assert_eq!(opened, Some(tab_a));
     assert_eq!(app.documents.len(), 1);
     assert_eq!(messages::newest_text(&app), None);
+}
+
+#[test]
+fn opening_a_file_stats_nothing_inside_update() {
+    let mem = linked_pair();
+    mem.save_atomic(Path::new("/vault/c.md"), b"unrelated")
+        .expect("seed c.md");
+    let mut app = app_open_on_a(&mem);
+    let other = app.open_document(Buffer::new("elsewhere"));
+    workspace::switch_to(&mut app, other);
+    mem.fail_next(OpKind::Stat, std::io::ErrorKind::PermissionDenied);
+
+    workspace::open_path_async(
+        &mut app,
+        Path::new("/vault/c.md"),
+        None,
+        &mut Effects::default(),
+    );
+
+    assert!(
+        mem.stat(Path::new("/vault/c.md")).is_err(),
+        "the armed stat fault is still pending, so update consumed no stat"
+    );
+}
+
+#[test]
+fn two_hard_link_paths_opened_before_either_read_lands_end_in_one_tab_with_one_recovery_binding() {
+    let mem = linked_pair();
+    let bridge = DbBridge::bootstrap();
+    let store = rune_db::Store::open_in_memory(
+        Arc::new(std::time::SystemTime::now),
+        vfs_of(&mem),
+        bridge.on_event(),
+    )
+    .expect("open store");
+    let mut app = App::new(
+        Buffer::new(""),
+        None,
+        vfs_of(&mem),
+        Some(Db::new(store, Arc::clone(&bridge), false)),
+    );
+    let mut first = Effects::default();
+    let mut second = Effects::default();
+    workspace::open_path_async(&mut app, Path::new(A), None, &mut first);
+    workspace::open_path_async(&mut app, Path::new(B), None, &mut second);
+    assert_eq!(app.documents.len(), 1, "both opens are still in flight");
+
+    settle_reads(&mut app, &mut first);
+    let bindings_after_first = app.db_ops.len();
+    settle_reads(&mut app, &mut second);
+
+    assert_eq!(app.documents.len(), 2, "the placeholder plus one tab");
+    assert_eq!(app.doc(app.active).unwrap().path(), Some(Path::new(A)));
+    assert_eq!(messages::newest_text(&app), Some(SWITCHED));
+    assert_eq!(
+        app.db_ops.len(),
+        bindings_after_first,
+        "the duplicate load bound no recovery row"
+    );
+}
+
+#[test]
+fn a_read_with_no_usable_identity_never_matches_a_tab() {
+    let mem = linked_pair();
+    let mut app = app_open_on_a(&mem);
+    let other = app.open_document(Buffer::new("elsewhere"));
+    workspace::switch_to(&mut app, other);
+
+    app::update(
+        &mut app,
+        Msg::FileOpened {
+            path: Path::new(B).to_path_buf(),
+            result: Ok(FileRead {
+                bytes: b"shared bytes".to_vec(),
+                identity: None,
+            }),
+            anchor: None,
+            preview_generation: None,
+        },
+        &mut Effects::default(),
+    );
+
+    assert_eq!(
+        app.documents.len(),
+        3,
+        "an unknown identity is never assumed equal"
+    );
 }

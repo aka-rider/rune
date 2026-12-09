@@ -118,10 +118,16 @@ pub struct Identity {
     pub device: Option<u64>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileId {
+    pub inode: u64,
+    pub device: u64,
+}
+
 impl Identity {
-    pub fn known(&self) -> Option<(u64, u64)> {
+    pub fn known(&self) -> Option<FileId> {
         match (self.inode, self.device) {
-            (Some(inode), Some(device)) if inode != 0 => Some((inode, device)),
+            (Some(inode), Some(device)) if inode != 0 => Some(FileId { inode, device }),
             _ => None,
         }
     }

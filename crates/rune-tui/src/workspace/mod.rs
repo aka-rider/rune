@@ -13,7 +13,7 @@ use crate::help;
 use crate::messages;
 use crate::pane::Pane;
 use crate::resolved::ResolvedPath;
-use crate::runtime::{CmdError, Effects};
+use crate::runtime::{CmdError, Effects, FileRead};
 
 pub fn resolve_or_report(app: &mut App, path: &Path, verb: &str) -> Option<ResolvedPath> {
     match ResolvedPath::resolve(app.vfs.as_ref(), path) {
@@ -28,7 +28,7 @@ pub fn resolve_or_report(app: &mut App, path: &Path, verb: &str) -> Option<Resol
 pub fn open_path(app: &mut App, path: &Path) -> Option<DocumentId> {
     match resolve_and_read(app, path) {
         ReadOutcome::Reactivated(id) => Some(id),
-        ReadOutcome::Read { resolved, bytes } => Some(open_bytes(app, &resolved, bytes)),
+        ReadOutcome::Read { resolved, read } => Some(open_read(app, &resolved, read)),
         ReadOutcome::Failed => None,
     }
 }
@@ -36,11 +36,11 @@ pub fn open_path(app: &mut App, path: &Path) -> Option<DocumentId> {
 pub fn open_path_checked(app: &mut App, path: &Path, effects: &mut Effects) -> Option<DocumentId> {
     match resolve_and_read(app, path) {
         ReadOutcome::Reactivated(id) => Some(id),
-        ReadOutcome::Read { resolved, bytes } => {
+        ReadOutcome::Read { resolved, read } => {
             if !crate::opentabs::limit::ensure_room(app, effects) {
                 return None;
             }
-            Some(open_bytes(app, &resolved, bytes))
+            Some(open_read(app, &resolved, read))
         }
         ReadOutcome::Failed => None,
     }
@@ -50,7 +50,7 @@ enum ReadOutcome {
     Reactivated(DocumentId),
     Read {
         resolved: ResolvedPath,
-        bytes: Vec<u8>,
+        read: FileRead,
     },
     Failed,
 }
@@ -66,10 +66,16 @@ fn resolve_and_read(app: &mut App, path: &Path) -> ReadOutcome {
     }
 
     match rune_vfs::get(app.vfs.as_ref(), &resolved, rune_vfs::MAX_DOCUMENT_BYTES) {
-        Ok(sighting) => ReadOutcome::Read {
-            resolved,
-            bytes: sighting.bytes,
-        },
+        Ok(sighting) => {
+            let read = FileRead::from(sighting);
+            match open_tab::find_linked(app, read.identity) {
+                Some(tab) => {
+                    open_tab::show(app, tab, &resolved);
+                    ReadOutcome::Reactivated(tab.id)
+                }
+                None => ReadOutcome::Read { resolved, read },
+            }
+        }
         Err(e) => {
             messages::error(app, format!("could not open {}: {e}", resolved.display()));
             ReadOutcome::Failed
@@ -111,7 +117,7 @@ pub fn open_path_async(
 pub(crate) fn handle_file_opened(
     app: &mut App,
     path: &Path,
-    result: Result<Vec<u8>, CmdError>,
+    result: Result<FileRead, CmdError>,
     anchor: Option<rune_nav::Anchor>,
     preview_generation: Option<crate::generation::PreviewGen>,
     effects: &mut Effects,
@@ -130,12 +136,13 @@ pub(crate) fn handle_file_opened(
         return;
     };
 
-    let existing = open_tab::find(app, &resolved);
+    let identity = result.as_ref().ok().and_then(|read| read.identity);
+    let existing = open_tab::find_read(app, &resolved, identity);
     let id = if let Some(tab) = existing {
         tab.id
     } else {
-        let bytes = match result {
-            Ok(bytes) => bytes,
+        let read = match result {
+            Ok(read) => read,
             Err(e) => {
                 messages::error(app, format!("could not open {}: {e}", path.display()));
                 return;
@@ -144,7 +151,7 @@ pub(crate) fn handle_file_opened(
         if !crate::opentabs::limit::ensure_room(app, effects) {
             return;
         }
-        add_tab(app, &resolved, bytes)
+        add_tab(app, &resolved, read)
     };
     if !title_kept {
         match existing {
@@ -171,18 +178,27 @@ pub fn warn_raw_bytes(app: &mut App, path: &Path, raw_bytes: usize) {
     );
 }
 
-fn open_bytes(app: &mut App, resolved: &ResolvedPath, bytes: Vec<u8>) -> DocumentId {
-    let id = add_tab(app, resolved, bytes);
+fn open_read(app: &mut App, resolved: &ResolvedPath, read: FileRead) -> DocumentId {
+    let id = add_tab(app, resolved, read);
     switch_to(app, id);
     id
 }
 
 // Adds the document as a tab and leaves the active document alone.
-fn add_tab(app: &mut App, resolved: &ResolvedPath, bytes: Vec<u8>) -> DocumentId {
-    if crate::document_support::is_image_path(resolved) {
-        return add_image_tab(app, resolved, &bytes);
+fn add_tab(app: &mut App, resolved: &ResolvedPath, read: FileRead) -> DocumentId {
+    let FileRead { bytes, identity } = read;
+    let id = if crate::document_support::is_image_path(resolved) {
+        add_image_tab(app, resolved, &bytes)
+    } else {
+        add_text_tab(app, resolved, bytes)
+    };
+    if let Some(doc) = app.doc_mut(id) {
+        doc.record_file_id(identity);
     }
+    id
+}
 
+fn add_text_tab(app: &mut App, resolved: &ResolvedPath, bytes: Vec<u8>) -> DocumentId {
     let buffer = Buffer::from_bytes(bytes);
     let raw_bytes = codec::count_raw_bytes(buffer.content());
     if raw_bytes > 0 {
@@ -440,7 +456,10 @@ mod tests {
         handle_file_opened(
             &mut app,
             Path::new("/root/new.md"),
-            Ok(b"new body".to_vec()),
+            Ok(FileRead {
+                bytes: b"new body".to_vec(),
+                identity: None,
+            }),
             None,
             None,
             &mut effects,

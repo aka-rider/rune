@@ -23,6 +23,10 @@ impl Sighted {
         }
     }
 
+    pub fn file_id(&self) -> Option<crate::FileId> {
+        self.stat().and_then(|stat| stat.identity.known())
+    }
+
     pub fn is_confirmed(&self) -> bool {
         matches!(self, Sighted::Confirmed(_))
     }

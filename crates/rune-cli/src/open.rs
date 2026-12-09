@@ -160,19 +160,22 @@ fn open_first_text(
     // chokepoint (`Document::hydrate`) `db::handle_load_ack` uses, once
     // `App::new` exists to hold it. Pre-replacing the buffer here would skip
     // that chokepoint's suspicion check entirely.
-    let (buffer, mut db_bootstrap, raw_bytes) = match loaded {
+    let (buffer, mut db_bootstrap, raw_bytes, file_id) = match loaded {
         Some(LoadedFile { sighting, text }) => {
             let raw_bytes = rune_core::codec::count_raw_bytes(&text);
+            let file_id = sighting.sighted.file_id();
             (
                 rune_core::buffer::Buffer::new(text),
                 bootstrap_db(Arc::clone(vfs), &path, home, sighting),
                 raw_bytes,
+                file_id,
             )
         }
         None => (
             rune_core::buffer::Buffer::new(""),
             bootstrap_new_file(Arc::clone(vfs), &path, home),
             0,
+            None,
         ),
     };
 
@@ -182,6 +185,7 @@ fn open_first_text(
         Arc::clone(vfs),
         db_bootstrap.db.take(),
     );
+    app.active_doc_mut().record_file_id(file_id);
     if raw_bytes > 0 {
         workspace::warn_raw_bytes(&mut app, &path, raw_bytes);
     }

@@ -1,7 +1,8 @@
 use crate::app::App;
-use crate::document::DocumentId;
+use crate::document::{Document, DocumentId};
 use crate::messages;
 use crate::resolved::ResolvedPath;
+use rune_vfs::FileId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Via {
@@ -16,28 +17,31 @@ pub(crate) struct OpenTab {
 }
 
 pub(crate) fn find(app: &App, path: &ResolvedPath) -> Option<OpenTab> {
-    if let Some(id) = app.documents.document_for(path) {
-        return Some(OpenTab {
-            id,
-            via: Via::SamePath,
-        });
-    }
-    let wanted = app.vfs.stat(path).ok()?.identity.known()?;
+    app.documents.document_for(path).map(|id| OpenTab {
+        id,
+        via: Via::SamePath,
+    })
+}
+
+pub(crate) fn find_linked(app: &App, identity: Option<FileId>) -> Option<OpenTab> {
+    let wanted = identity?;
     app.documents
         .order()
         .iter()
         .copied()
-        .find(|&id| {
-            app.doc(id)
-                .and_then(|doc| doc.resolved_path())
-                .and_then(|open| app.vfs.stat(open).ok())
-                .and_then(|stat| stat.identity.known())
-                == Some(wanted)
-        })
+        .find(|&id| app.doc(id).and_then(Document::file_id) == Some(wanted))
         .map(|id| OpenTab {
             id,
             via: Via::HardLink,
         })
+}
+
+pub(crate) fn find_read(
+    app: &App,
+    path: &ResolvedPath,
+    identity: Option<FileId>,
+) -> Option<OpenTab> {
+    find(app, path).or_else(|| find_linked(app, identity))
 }
 
 pub(crate) fn show(app: &mut App, tab: OpenTab, asked: &ResolvedPath) {

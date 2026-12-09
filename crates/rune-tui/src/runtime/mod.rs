@@ -139,7 +139,7 @@ pub enum Msg {
     },
     FileOpened {
         path: PathBuf,
-        result: Result<Vec<u8>, CmdError>,
+        result: Result<FileRead, CmdError>,
         anchor: Option<rune_nav::Anchor>,
         preview_generation: Option<crate::generation::PreviewGen>,
     },
@@ -251,8 +251,8 @@ use run_loop::{apply, spawn_cmd, spawn_input_reader};
 
 mod io_cmd;
 pub use io_cmd::{
-    load_dir_cmd, load_exit_reports_cmd, load_replace_history_cmd, load_search_history_cmd,
-    load_ui_setting_cmd, read_file_cmd,
+    FileRead, load_dir_cmd, load_exit_reports_cmd, load_replace_history_cmd,
+    load_search_history_cmd, load_ui_setting_cmd, read_file_cmd,
 };
 
 mod preview_cmd;
