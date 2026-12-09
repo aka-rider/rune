@@ -75,6 +75,7 @@ perf-guard: require-nextest
 	$(CARGO) nextest run -p rune-tui --release --test perf_guard --run-ignored only -E 'test(=megabyte_line::typing_and_moving_at_the_end_of_a_megabyte_unwrapped_line_stay_under_budget)'
 	$(CARGO) nextest run -p rune-tui --release --test perf_guard --run-ignored only -E 'test(=megabyte_line::up_and_down_onto_the_end_of_a_megabyte_unwrapped_line_stay_under_budget)'
 	$(CARGO) nextest run -p rune-tui --release --test perf_guard --run-ignored only -E 'test(=megabyte_line::render_frame_cost_under_budget_previewing_a_replacement_along_a_megabyte_unwrapped_line)'
+	$(CARGO) nextest run -p rune-tui --release --test perf_guard --run-ignored only -E 'test(=megabyte_line::dragging_a_selection_along_the_end_of_a_megabyte_unwrapped_line_stays_under_budget)'
 
 # One invocation, one test, for the same reason as perf-guard.
 # Debug profile on purpose: keeps the buffer/undo/render debug_asserts armed.

@@ -63,6 +63,7 @@ impl App {
             .set_search_reveal_offsets(search_offsets);
         let view = self.active_doc_mut().sync();
         self.active_doc_mut().view = Some(view);
+        crate::render::sync_preview_splices(self);
         self.sync_preview();
         crate::diff_view::sync(self);
     }

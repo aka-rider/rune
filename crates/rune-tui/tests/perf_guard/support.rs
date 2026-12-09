@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use rune_core::buffer::Buffer;
 use rune_tui::app::{self, App};
 use rune_tui::keymap::{KeyCode, KeyInput, Mods};
+use rune_tui::pointer::{MouseInput, MouseKind};
 use rune_tui::render;
 use rune_tui::runtime::{CmdKind, Effects, Msg};
 use rune_vfs::Mem;
@@ -174,4 +175,22 @@ pub fn press_with(app: &mut App, code: KeyCode, mods: Mods) {
 pub fn build_megabyte_line_fixture() -> String {
     let line = "lorem ipsum dolor sit amet ".repeat(1_048_576 / 27 + 1);
     format!("{line}\n")
+}
+
+pub fn mouse(app: &mut App, kind: MouseKind, column: u16, row: u16) {
+    let mut effects = Effects::default();
+    app::update(
+        app,
+        Msg::Mouse(MouseInput {
+            kind,
+            column,
+            row,
+            shift: false,
+            alt: false,
+            ctrl: false,
+        }),
+        &mut effects,
+    );
+    effects.cmds.clear();
+    app.sync_view();
 }

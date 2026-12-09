@@ -151,14 +151,19 @@ pub(super) fn segment_window(
     )
 }
 
-pub fn segment_geometry(content: &str, spans: &[SyntaxSpan]) -> Vec<Cell> {
-    let mut cells = Vec::with_capacity(visible_len(spans));
+pub fn segment_geometry(
+    content: &str,
+    spans: &[SyntaxSpan],
+    from: ColumnStop,
+    through_col: usize,
+) -> Vec<Cell> {
+    let mut cells = Vec::new();
     segment_cells_with(
         &mut cells,
         content,
         spans,
-        ColumnStop::default(),
-        |_, _| false,
+        from,
+        |_, col| col > through_col,
         |_| Style::default(),
         Style::default(),
     );
@@ -333,10 +338,11 @@ mod tests {
             .iter()
             .map(|c| c.width)
             .collect();
-        let geometry: Vec<u8> = segment_geometry(content, &[span])
-            .iter()
-            .map(|c| c.width)
-            .collect();
+        let geometry: Vec<u8> =
+            segment_geometry(content, &[span], ColumnStop::default(), usize::MAX)
+                .iter()
+                .map(|c| c.width)
+                .collect();
         assert_eq!(painted, geometry);
         assert_eq!(painted, [1, 4, 1]);
     }

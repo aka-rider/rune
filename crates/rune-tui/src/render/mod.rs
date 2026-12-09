@@ -18,7 +18,12 @@ mod replace_preview;
 pub mod rowbg;
 mod selection_match;
 mod splices;
+
+pub(crate) use replace_preview::sync_splices as sync_preview_splices;
+pub(crate) use splices::PreviewSplices;
 pub mod title;
+
+use std::borrow::Cow;
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -63,14 +68,10 @@ pub fn build_rows(app: &App, source: RowSource<'_>, view: &ViewSnapshots) -> Vec
                 if hscroll::spans_the_viewport(row) {
                     return (whole_row_cells(app, content, row), RowWindow::Pinned);
                 }
-                let windowed = view
-                    .wrap
-                    .segments()
-                    .get(row.wrap_row)
-                    .filter(|segment| !row.synthetic && segment.table.is_none());
+                let windowed = hscroll::windowed_segment(view, row);
                 let spliced = windowed.map(|segment| match &preview {
-                    Some(preview) => preview.row_splices(content, segment),
-                    None => Some(splices::Splices::default()),
+                    Some(preview) => preview.splices_for(view, content, row.wrap_row, segment),
+                    None => Some(Cow::Owned(splices::Splices::default())),
                 });
                 match (windowed, spliced.flatten()) {
                     (Some(segment), Some(splices)) => {
@@ -115,11 +116,7 @@ pub fn build_rows(app: &App, source: RowSource<'_>, view: &ViewSnapshots) -> Vec
         && painted_doc == Some(app.active)
         && let Some(window) = overlay::visible_byte_range(&rows)
     {
-        for m in state
-            .matches
-            .iter()
-            .filter(|m| m.start < window.end && m.end > window.start)
-        {
+        for m in state.matches_within(window) {
             paint_range(&mut rows, m.clone(), app.theme.chrome.search_match_bg);
         }
         if let Some(current) = state.current.and_then(|idx| state.matches.get(idx)) {

@@ -121,6 +121,7 @@ pub(crate) fn open(app: &mut App, kind: FilterKind, expand_replace: bool, effect
             history_generation,
             history_key,
             replace_history_generation,
+            preview_splices: crate::render::PreviewSplices::default(),
         },
         clearance,
     );

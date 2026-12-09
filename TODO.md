@@ -14,15 +14,6 @@ no automatic updates. Follow-up work for usable Linux distribution support:
 Prerelease versions skip package publishing (gated in workflow); future repos should
 inherit that behavior.
 
-## Replace preview reads every match on a long row once per frame
-
-With word wrap off, a frame under the replace preview builds only the visible columns of a long row. To know
-how far the splices before those columns move them, `Preview::row_splices` in
-`crates/rune-tui/src/render/replace_preview.rs` still visits every match on the row, each frame. On a 1 MiB
-line with 38,837 matches that costs 0.49 ms per frame, against 0.06 ms for the same frame with the find
-field focused instead. The perf guard `megabyte_line::render_frame_cost_under_budget_previewing_a_replacement_along_a_megabyte_unwrapped_line`
-allows 2 ms. Fix candidate: compute the running width change of the matches once per buffer version and
-replacement text, in `find::sync`, and let a frame look it up with a binary search.
 
 ## Forge CI: runners, labels, and limits are unverified
 

@@ -273,7 +273,7 @@ impl<'a> CaretRows<'a> {
             let at = self.wrap_point(offset);
             (at.row == wrap_row).then(|| Stop {
                 col: segment
-                    .columns()
+                    .columns(self.buf.content())
                     .boundary_at_or_past(self.buf.content(), &segment.spans, at.col)
                     .cells,
                 offset,

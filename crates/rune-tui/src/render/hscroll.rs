@@ -1,3 +1,4 @@
+use rune_md::element::doc::ViewSnapshots;
 use rune_md::snapshot::SnapshotRow;
 use rune_syntax::wrap::{ColumnStop, WrapSegment};
 
@@ -43,6 +44,19 @@ pub(super) fn spans_the_viewport(row: &SnapshotRow) -> bool {
     row.image.is_some() || row.decor.as_ref().is_some_and(|decor| decor.is_rule)
 }
 
+pub(super) fn windowed_segment<'v>(
+    view: &'v ViewSnapshots,
+    row: &SnapshotRow,
+) -> Option<&'v WrapSegment> {
+    if spans_the_viewport(row) {
+        return None;
+    }
+    view.wrap
+        .segments()
+        .get(row.wrap_row)
+        .filter(|segment| !row.synthetic && segment.table.is_none())
+}
+
 // The cells of the columns `viewport` shows, starting from the column index
 // stop before its left edge: the cells between that stop and the edge
 // stay, so the passes keyed by column see the same cells they would on the
@@ -66,14 +80,14 @@ pub(super) fn window_cells(
     };
     let mut from = if scroll > decor {
         segment
-            .columns()
+            .columns(content)
             .last_stop_where(|stop| spliced_col(stop) < scroll - decor)
     } else {
         ColumnStop::default()
     };
     while let Some(start) = splices.start_around(from.offset(spans)) {
         from = segment
-            .columns()
+            .columns(content)
             .last_stop_where(|stop| stop.offset(spans) <= start);
     }
     let limit = right_edge(viewport).saturating_sub(decor);

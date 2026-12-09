@@ -171,7 +171,10 @@ fn type_text(app: &mut App, text: &str) {
 }
 
 fn previewing(find: &str, replace: &str) -> App {
-    let mut app = app();
+    preview_in(app(), find, replace)
+}
+
+fn preview_in(mut app: App, find: &str, replace: &str) -> App {
     let ctrl = Mods {
         ctrl: true,
         ..Mods::NONE
@@ -209,4 +212,67 @@ fn a_replacement_previewed_wider_narrower_or_blank_shows_the_same_columns_as_the
             assert_window_matches_whole_line(&mut app, scroll_col);
         }
     }
+}
+
+fn assert_scrolled_window_matches_whole_line(app: &mut App, scroll_col: usize) {
+    let window = render_at(app, WIDTH, scroll_col);
+    let whole = render_at(app, 2 * WIDTH + u16::try_from(scroll_col).unwrap(), 0);
+    for (i, (whole_row, window_row)) in whole.iter().zip(&window).enumerate() {
+        assert_eq!(
+            shown(window_row, 0, usize::from(WIDTH)),
+            shown(whole_row, scroll_col, usize::from(WIDTH)),
+            "row {i} at scroll column {scroll_col}"
+        );
+    }
+}
+
+const FAR_ALONG: usize = 1_675;
+
+#[test]
+fn typing_more_of_the_replacement_moves_the_scrolled_preview_like_the_whole_line() {
+    let mut app = previewing("c d", "z");
+    render_at(&mut app, WIDTH, FAR_ALONG);
+
+    type_text(&mut app, "zzz");
+
+    assert_scrolled_window_matches_whole_line(&mut app, FAR_ALONG);
+}
+
+#[test]
+fn toggling_regex_moves_the_scrolled_preview_like_the_whole_line() {
+    let mut app = previewing("c d", "$0$0");
+    render_at(&mut app, WIDTH, FAR_ALONG);
+
+    press(&mut app, KeyCode::Char('r'), ALT);
+
+    assert_scrolled_window_matches_whole_line(&mut app, FAR_ALONG);
+    let whole: String = render_at(&mut app, u16::MAX, 0)
+        .iter()
+        .flatten()
+        .map(|cell| cell.text.as_str())
+        .collect();
+    assert!(
+        whole.contains("c dc d"),
+        "the regex toggle must expand `$0`, or this compares nothing"
+    );
+}
+
+const ALT: Mods = Mods {
+    alt: true,
+    ..Mods::NONE
+};
+
+#[test]
+fn resizing_a_wrapped_pane_under_a_preview_draws_what_a_fresh_frame_would() {
+    let soft_at = |width: u16| {
+        let mut app = app();
+        app.active_doc_mut().viewport.wrap_mode = WrapMode::Soft;
+        app.active_doc_mut().viewport.set_size(width, HEIGHT);
+        preview_in(app, "c d", "zzzzzz")
+    };
+    let mut app = soft_at(WIDTH);
+
+    let resized = render_at(&mut app, WIDTH + 7, 0);
+
+    assert_eq!(resized, render_at(&mut soft_at(WIDTH + 7), WIDTH + 7, 0));
 }

@@ -23,6 +23,7 @@ pub(crate) fn recompute(app: &mut App) {
     if let Some(state) = app.find_mut() {
         state.pattern = pattern;
         state.matches = matches;
+        state.preview_splices = crate::render::PreviewSplices::default();
         state.doc = active;
         state.buffer_version = version;
         state.current = None;

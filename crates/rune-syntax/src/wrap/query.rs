@@ -305,7 +305,7 @@ impl WrapSnapshot {
         let Some(seg) = self.segment_at(row) else {
             return 0;
         };
-        seg.columns
+        seg.columns(content)
             .boundary_at_or_past(content, &seg.spans, byte_col)
             .cells
     }

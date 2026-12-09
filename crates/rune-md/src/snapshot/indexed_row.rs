@@ -36,7 +36,7 @@ impl<'a> IndexedRow<'a> {
                 .segments()
                 .get(wrap_row + 1)
                 .is_none_or(|next| next.model_line != line);
-        if !alone || segment.table.is_some() || segment.columns().is_empty() {
+        if !alone || segment.table.is_some() || segment.columns(buf.content()).is_empty() {
             return None;
         }
         let range = verbatim_range(&segment.spans)?;
@@ -61,7 +61,7 @@ impl<'a> IndexedRow<'a> {
     pub(super) fn pick(&self, desired: VisualCol) -> BufferOffset {
         let at = self
             .segment
-            .columns()
+            .columns(self.buf.content())
             .first_boundary_of_widest_column_within(
                 self.buf.content(),
                 &self.segment.spans,

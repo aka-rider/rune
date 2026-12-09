@@ -53,6 +53,10 @@ impl ViewSnapshots {
     fn new(inner: ViewSnapshotsInner) -> ViewSnapshots {
         ViewSnapshots(Arc::new(inner))
     }
+
+    pub fn same(&self, other: &ViewSnapshots) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 /// Force every block (and, transitively, every nested block/inline) into

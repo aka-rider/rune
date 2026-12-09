@@ -1,9 +1,9 @@
+use std::collections::HashMap;
 use std::ops::Range;
 
-// The matches the replace preview splices into one row, in byte order, each
-// with the running change in the row's width once it and every splice before
-// it are in place.
-#[derive(Debug, Default)]
+use rune_md::element::doc::ViewSnapshots;
+
+#[derive(Clone, Debug, Default)]
 pub(super) struct Splices {
     ranges: Vec<Range<usize>>,
     shifts: Vec<isize>,
@@ -30,6 +30,46 @@ impl Splices {
     }
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct PreviewSplices {
+    key: Option<(ViewSnapshots, String)>,
+    rows: HashMap<usize, Option<Splices>>,
+}
+
+impl PreviewSplices {
+    pub(super) fn new(view: ViewSnapshots, typed: String) -> PreviewSplices {
+        PreviewSplices {
+            key: Some((view, typed)),
+            rows: HashMap::new(),
+        }
+    }
+
+    pub(super) fn is_for(&self, view: &ViewSnapshots, typed: &str) -> bool {
+        self.key
+            .as_ref()
+            .is_some_and(|(memo_view, memo_typed)| memo_view.same(view) && memo_typed == typed)
+    }
+
+    pub(super) fn holds(&self, wrap_row: usize) -> bool {
+        self.rows.contains_key(&wrap_row)
+    }
+
+    pub(super) fn row(
+        &self,
+        view: &ViewSnapshots,
+        typed: &str,
+        wrap_row: usize,
+    ) -> Option<Option<&Splices>> {
+        if !self.is_for(view, typed) {
+            return None;
+        }
+        self.rows.get(&wrap_row).map(Option::as_ref)
+    }
+
+    pub(super) fn extend(&mut self, rows: Vec<(usize, Option<Splices>)>) {
+        self.rows.extend(rows);
+    }
+}
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod tests {

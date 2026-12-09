@@ -84,7 +84,7 @@ pub(super) fn wrap_table_line(
             indent: info.indent,
         }),
         decor: attach(line.decor.as_ref(), SegmentPosition::First, width),
-        columns: ColumnIndex::default(),
+        columns: std::sync::OnceLock::from(ColumnIndex::default()),
     });
     for (k, extra) in info.extra_rows.iter().enumerate() {
         segments.push(WrapSegment {
@@ -99,7 +99,7 @@ pub(super) fn wrap_table_line(
                 indent: info.indent,
             }),
             decor: attach(line.decor.as_ref(), SegmentPosition::Continuation, width),
-            columns: ColumnIndex::default(),
+            columns: std::sync::OnceLock::from(ColumnIndex::default()),
         });
     }
 }

@@ -132,11 +132,21 @@ pub(crate) struct FindState {
     pub history_generation: crate::generation::SearchHistoryGen,
     pub history_key: crate::find::scope::HistoryKey,
     pub replace_history_generation: crate::generation::ReplaceHistoryGen,
+    pub preview_splices: crate::render::PreviewSplices,
 }
 
 impl FindState {
     pub(crate) fn focused(&self) -> bool {
         self.panel.0
+    }
+
+    pub(crate) fn matches_within(
+        &self,
+        window: Range<usize>,
+    ) -> impl Iterator<Item = &Range<usize>> {
+        let first = self.matches.partition_point(|m| m.end <= window.start);
+        let from_window = self.matches.get(first..).unwrap_or_default();
+        from_window.iter().take_while(move |m| m.start < window.end)
     }
 
     pub(crate) fn filter_kind(&self) -> FilterKind {

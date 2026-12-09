@@ -13,8 +13,8 @@ use crate::document::Document;
 use crate::find::matcher::Matcher;
 use crate::find::state::{FieldState, FindState};
 
-use super::hscroll::RowWindow;
-use super::splices::Splices;
+use super::hscroll::{RowWindow, windowed_segment};
+use super::splices::{PreviewSplices, Splices};
 use super::{Cell, push_grapheme_cells};
 
 pub(super) struct Preview<'a> {
@@ -36,10 +36,24 @@ pub(super) fn preview<'a>(app: &'a App, doc: &Document) -> Option<Preview<'a>> {
 }
 
 impl Preview<'_> {
+    pub(super) fn splices_for(
+        &self,
+        view: &ViewSnapshots,
+        content: &str,
+        wrap_row: usize,
+        segment: &WrapSegment,
+    ) -> Option<Cow<'_, Splices>> {
+        let typed = self.replace.editor.text();
+        match self.state.preview_splices.row(view, typed, wrap_row) {
+            Some(memo) => memo.map(Cow::Borrowed),
+            None => self.row_splices(content, segment).map(Cow::Owned),
+        }
+    }
+
     // The splices `apply` makes into `segment`'s row, or None when a match
     // there crosses spans or touches substituted text: only the whole row
     // tells whether that one splices.
-    pub(super) fn row_splices(&self, content: &str, segment: &WrapSegment) -> Option<Splices> {
+    fn row_splices(&self, content: &str, segment: &WrapSegment) -> Option<Splices> {
         let spans = &segment.spans;
         let mut splices = Splices::default();
         let (Some(first), Some(last)) = (spans.first(), spans.last()) else {
@@ -78,7 +92,7 @@ impl Preview<'_> {
             } else {
                 let mut text_col = 0;
                 if replacement.contains('\t') {
-                    walked = segment.columns().boundary_at_or_past_offset(
+                    walked = segment.columns(content).boundary_at_or_past_offset(
                         content,
                         spans,
                         walked,
@@ -93,6 +107,37 @@ impl Preview<'_> {
         }
         Some(splices)
     }
+}
+
+pub(crate) fn sync_splices(app: &mut App) {
+    let Some(view) = app.active_doc().view.clone() else {
+        return;
+    };
+    let doc = app.active_doc();
+    let Some(preview) = preview(app, doc) else {
+        if let Some(state) = app.find_mut() {
+            state.preview_splices = PreviewSplices::default();
+        }
+        return;
+    };
+    let typed = preview.replace.editor.text();
+    let memo = &preview.state.preview_splices;
+    let fresh = memo.is_for(&view, typed);
+    let content = doc.buffer().content();
+    let missing: Vec<(usize, Option<Splices>)> =
+        crate::viewport::visible_rows(view.display.rows(), &doc.viewport)
+            .filter_map(|row| windowed_segment(&view, row).map(|segment| (row.wrap_row, segment)))
+            .filter(|&(wrap_row, _)| !fresh || !memo.holds(wrap_row))
+            .map(|(wrap_row, segment)| (wrap_row, preview.row_splices(content, segment)))
+            .collect();
+    let typed = typed.to_owned();
+    let Some(state) = app.find_mut() else {
+        return;
+    };
+    if !fresh {
+        state.preview_splices = PreviewSplices::new(view, typed);
+    }
+    state.preview_splices.extend(missing);
 }
 
 fn enclosing_identical_span<'a>(
@@ -181,11 +226,7 @@ pub(super) fn apply(
         .collect();
     let bounds = row_offset_bounds(rows);
     let current = state.current.and_then(|idx| state.matches.get(idx));
-    for range in state
-        .matches
-        .iter()
-        .filter(|m| m.start < window.end && m.end > window.start)
-    {
+    for range in state.matches_within(window) {
         let Some(source) = content.get(range.clone()) else {
             continue;
         };

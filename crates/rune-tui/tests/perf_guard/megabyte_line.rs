@@ -9,8 +9,13 @@ use rune_syntax::wrap::WrapMode;
 use rune_tui::keymap::{KeyCode, Mods};
 use rune_tui::render;
 
+use rune_tui::app::FrameSize;
+use rune_tui::layout;
+use rune_tui::pointer::{MouseButton, MouseKind};
+
 use crate::support::{
-    RENDER_FRAMES, app_for, average_frame_cost, build_megabyte_line_fixture, press, press_with,
+    RENDER_FRAMES, VIEWPORT, app_for, average_frame_cost, build_megabyte_line_fixture, mouse,
+    press, press_with,
 };
 
 /// Measured on a Linux VM (release profile): 0.02 ms per frame at the end of
@@ -21,12 +26,7 @@ use crate::support::{
 /// whole document by design.
 const MEGABYTE_LINE_FRAME_BUDGET: Duration = Duration::from_micros(250);
 const MEGABYTE_LINE_KEY_BUDGET: Duration = Duration::from_millis(30);
-
-/// Measured at 0.49 ms per frame with the replace field previewing `XY` for
-/// each of the line's 38,837 `dolor` matches, against well over a second
-/// while the preview built the whole row. The frame still reads every match
-/// on the row once, to learn how far the splices before the window shift it.
-const MEGABYTE_LINE_PREVIEW_FRAME_BUDGET: Duration = Duration::from_millis(2);
+const MEGABYTE_LINE_DRAG_BUDGET: Duration = Duration::from_millis(1);
 
 fn megabyte_line_app() -> rune_tui::app::App {
     let mut app = app_for(&build_megabyte_line_fixture(), "/x/long.md");
@@ -172,10 +172,55 @@ fn render_frame_cost_under_budget_previewing_a_replacement_along_a_megabyte_unwr
     let per_frame = average_frame_cost(&app);
 
     assert!(
-        per_frame < MEGABYTE_LINE_PREVIEW_FRAME_BUDGET,
+        per_frame < MEGABYTE_LINE_FRAME_BUDGET,
         "average render::build_rows cost previewing a replacement along a 1 MiB unwrapped line \
          was {:.3} ms over {RENDER_FRAMES} frames (budget: {:.3} ms)",
         per_frame.as_secs_f64() * 1_000.0,
-        MEGABYTE_LINE_PREVIEW_FRAME_BUDGET.as_secs_f64() * 1_000.0
+        MEGABYTE_LINE_FRAME_BUDGET.as_secs_f64() * 1_000.0
+    );
+}
+
+#[ignore = "This is a wall-clock bound that must ONLY run via the explicit \
+            release invocation in Make (rust-perf-guard). It is inherently \
+            flaky inside ordinary parallel debug `cargo nextest run` and is marked \
+            #[ignore] for that reason."]
+#[test]
+fn dragging_a_selection_along_the_end_of_a_megabyte_unwrapped_line_stays_under_budget() {
+    let mut app = megabyte_line_app();
+    app.frame = Some(FrameSize::new(VIEWPORT.0, VIEWPORT.1));
+    app.sync_view();
+    let editor = layout::geometry(app.frame_area(), &app).editor;
+    mouse(
+        &mut app,
+        MouseKind::Down(MouseButton::Left),
+        editor.x + 10,
+        editor.y,
+    );
+    let anchor = app.active_doc().cursors().primary().position.get();
+
+    let columns = 11..editor.width / 2;
+    let start = Instant::now();
+    for column in columns.clone() {
+        mouse(
+            &mut app,
+            MouseKind::Drag(MouseButton::Left),
+            editor.x + column,
+            editor.y,
+        );
+    }
+    let per_event = start.elapsed() / u32::from(columns.end - columns.start);
+
+    let head = app.active_doc().cursors().primary().position.get();
+    assert!(
+        anchor > 1_000_000 && head > anchor,
+        "the drag must select far along the line, or this gate measures nothing: \
+         {anchor}..{head}"
+    );
+    assert!(
+        per_event < MEGABYTE_LINE_DRAG_BUDGET,
+        "average drag event cost at the end of a 1 MiB unwrapped line was {:.3} ms \
+         (budget: {:.3} ms)",
+        per_event.as_secs_f64() * 1_000.0,
+        MEGABYTE_LINE_DRAG_BUDGET.as_secs_f64() * 1_000.0
     );
 }
