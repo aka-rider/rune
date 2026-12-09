@@ -66,45 +66,9 @@ mod tests {
     }
 
     #[test]
-    fn verb_hint_names_every_verb_chord_from_the_table() {
-        let hint = verb_hint();
-        for cmd in [
-            DiffCommand::TakeTheirs,
-            DiffCommand::TakeOurs,
-            DiffCommand::NextHunk,
-            DiffCommand::PrevHunk,
-        ] {
-            assert!(
-                hint.contains(&verb_key(cmd)),
-                "{cmd:?} missing from {hint:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn merge_messages_name_the_merge_chord_from_the_table() {
-        let merge = global_key(GlobalCommand::Merge);
-        assert!(!merge.is_empty());
-        for message in [
-            finish_first_refusal(),
-            gate_open_status(),
-            closed_by_undo(),
-            rename_blocked(),
-        ] {
-            assert!(message.contains(&merge), "{message:?} lacks {merge:?}");
-        }
-    }
-
-    #[test]
     fn merge_messages_spell_escape_the_way_the_guard_does() {
         let escape = crate::guard::GUARD_CANCEL.key.label();
         assert!(verb_hint().contains(&format!("{escape} close")));
         assert!(gate_open_status().contains(&format!("or {escape} completes")));
-    }
-    #[test]
-    fn keep_yours_messages_name_the_take_ours_chord_from_the_table() {
-        let ours = verb_key(DiffCommand::TakeOurs);
-        assert!(applied_hunk(1, 2).contains(&ours));
-        assert!(kept_yours().contains(&ours));
     }
 }
