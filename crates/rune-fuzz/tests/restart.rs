@@ -55,6 +55,51 @@ fn a_typed_draft_survives_a_restart_whether_or_not_its_row_was_acknowledged() {
 }
 
 #[test]
+fn a_draft_a_degraded_reopen_cannot_bring_back_is_excused_by_the_banner_the_user_saw() {
+    let mut session = rune_fuzz::Session::open_restartable(DOC_PATH, "seed\n").unwrap();
+    for action in new_draft_with("draft words") {
+        assert_eq!(session.act(action), None);
+    }
+    assert_eq!(session.act(Action::DeliverDbAll), None);
+    session.block_store_reopen();
+
+    assert_eq!(session.act(Action::Restart), None);
+
+    let app = session.app();
+    assert!(
+        app.db_banner.is_some(),
+        "the relaunch must show the degraded banner"
+    );
+    assert!(
+        app.documents
+            .values()
+            .all(|doc| doc.buffer().content() != "draft words"),
+        "the degraded store has no drafts to bring back"
+    );
+}
+
+#[test]
+fn a_draft_is_not_excused_when_the_reopen_was_healthy_and_no_banner_was_shown() {
+    let mut session = rune_fuzz::Session::open_restartable(DOC_PATH, "seed\n").unwrap();
+    for action in new_draft_with("draft words") {
+        assert_eq!(session.act(action), None);
+    }
+    assert_eq!(session.act(Action::DeliverDbAll), None);
+
+    assert_eq!(session.act(Action::Restart), None);
+
+    assert_eq!(session.app().db_banner, None);
+    assert!(
+        session
+            .app()
+            .documents
+            .values()
+            .any(|doc| doc.buffer().content() == "draft words"),
+        "a healthy reopen brings the draft back"
+    );
+}
+
+#[test]
 fn a_discarded_draft_stays_gone_across_a_restart() {
     let mut actions = new_draft_with("doomed words");
     actions.push(Action::DeliverDbAll);

@@ -23,6 +23,12 @@ impl StoreHome {
         self.dir
             .join(rune_db::db_file_name(rune_db::SCHEMA_VERSION))
     }
+
+    pub(super) fn unopenable_db_path(&self) -> io::Result<PathBuf> {
+        let blocker = self.dir.join("blocker");
+        std::fs::write(&blocker, b"not a directory")?;
+        Ok(blocker.join(rune_db::db_file_name(rune_db::SCHEMA_VERSION)))
+    }
 }
 
 impl Drop for StoreHome {

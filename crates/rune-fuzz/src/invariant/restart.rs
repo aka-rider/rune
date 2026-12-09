@@ -22,13 +22,14 @@ pub struct DocFacts {
 
 impl DocFacts {
     pub fn history_excused(&self, disclosed: Disclosed) -> bool {
-        self.history_loss_disclosed || disclosed.exit_failed
+        self.history_loss_disclosed || disclosed.exit_failed || disclosed.recovery_degraded
     }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Disclosed {
     pub exit_failed: bool,
+    pub recovery_degraded: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,11 +80,19 @@ fn surplus(more: &BTreeMap<&str, usize>, fewer: &BTreeMap<&str, usize>) -> Vec<S
         .collect()
 }
 
-pub fn restart_drafts(before: &[DocFacts], after: &[DocFacts]) -> Option<Violation> {
+pub fn restart_drafts(
+    before: &[DocFacts],
+    after: &[DocFacts],
+    disclosed: Disclosed,
+) -> Option<Violation> {
     let open = draft_texts(before);
     let recovered = draft_texts(after);
     let resurrected = surplus(&recovered, &open);
-    let lost = surplus(&open, &recovered);
+    let lost = if disclosed.recovery_degraded {
+        Vec::new()
+    } else {
+        surplus(&open, &recovered)
+    };
     if resurrected.is_empty() && lost.is_empty() {
         return None;
     }
@@ -119,9 +128,10 @@ fn holds_unsaved_text(facts: &DocFacts) -> bool {
 fn mismatch(before: &DocFacts, after: Option<&DocFacts>, disclosed: Disclosed) -> Option<String> {
     let name = describe(&before.key);
     let Some(after) = after else {
-        return Some(format!(
-            "{name} was open before the restart and is gone after it"
-        ));
+        let draft_lost_to_disclosed_degrade =
+            disclosed.recovery_degraded && matches!(before.key, DocKey::Draft { .. });
+        return (!draft_lost_to_disclosed_degrade)
+            .then(|| format!("{name} was open before the restart and is gone after it"));
     };
     if holds_unsaved_text(before) {
         if after.content != before.content {

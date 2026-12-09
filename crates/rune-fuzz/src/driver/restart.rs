@@ -30,7 +30,7 @@ struct Relaunched {
 }
 
 pub(super) fn restart(state: &mut State, prev: &mut Snapshot, outcome: &mut Outcome) {
-    let Some(db_path) = state.store_home.as_ref().map(|home| home.db_path()) else {
+    let Some(home) = state.store_home.as_ref() else {
         fail(
             prev,
             outcome,
@@ -43,6 +43,22 @@ pub(super) fn restart(state: &mut State, prev: &mut Snapshot, outcome: &mut Outc
         );
         return;
     };
+    let db_path = home.db_path();
+    let reopen_path = if state.reopen_blocked {
+        match home.unopenable_db_path() {
+            Ok(path) => path,
+            Err(e) => {
+                fail(
+                    prev,
+                    outcome,
+                    Violation::panicked(format!("restart harness: block the reopen: {e}"), None),
+                );
+                return;
+            }
+        }
+    } else {
+        db_path.clone()
+    };
 
     discharge_in_flight(state, prev, outcome);
     if outcome.violation.is_some() || state.app.should_quit {
@@ -52,7 +68,9 @@ pub(super) fn restart(state: &mut State, prev: &mut Snapshot, outcome: &mut Outc
     let before: Vec<DocFacts> = open_docs(state).into_iter().map(|doc| doc.facts).collect();
     let files = reopenable_files(&before);
 
-    let relaunched = match guard::catching_panic(|| relaunch(state, &db_path, &files)) {
+    let banner_before = state.app.db_banner.is_some();
+    let relaunched = match guard::catching_panic(|| relaunch(state, &db_path, &reopen_path, &files))
+    {
         Ok(Ok(relaunched)) => relaunched,
         Ok(Err(why)) => {
             fail(
@@ -73,9 +91,10 @@ pub(super) fn restart(state: &mut State, prev: &mut Snapshot, outcome: &mut Outc
     let after: Vec<DocFacts> = recovered.iter().map(|doc| doc.facts.clone()).collect();
     let disclosed = Disclosed {
         exit_failed: !relaunched.exit_errors.is_empty(),
+        recovery_degraded: banner_before || state.app.db_banner.is_some(),
     };
 
-    let violation = invariant::restart_drafts(&before, &after)
+    let violation = invariant::restart_drafts(&before, &after, disclosed)
         .or_else(|| invariant::restart_undo(&before, &after, disclosed));
     if let Some(violation) = violation {
         fail(prev, outcome, violation);
@@ -156,12 +175,17 @@ fn reopenable_files(docs: &[DocFacts]) -> Vec<PathBuf> {
         .collect()
 }
 
-fn relaunch(state: &mut State, db_path: &Path, files: &[PathBuf]) -> Result<Relaunched, String> {
+fn relaunch(
+    state: &mut State,
+    db_path: &Path,
+    reopen_path: &Path,
+    files: &[PathBuf],
+) -> Result<Relaunched, String> {
     let exit_errors = quit_like_the_run_loop(&mut state.app, &state.bridge);
     mark_every_session_dead(db_path)?;
 
     let vfs: Arc<dyn Vfs + Send + Sync> = Arc::clone(&state.mem) as Arc<dyn Vfs + Send + Sync>;
-    let (mut app, bridge) = launch_bare(&vfs, db_path)?;
+    let (mut app, bridge) = launch_bare(&vfs, reopen_path)?;
     app.clock = Arc::clone(&state.manual_clock) as Arc<dyn rune_tui::pointer::Clock + Send + Sync>;
     let draft_doc = app.active;
     for path in files {
@@ -223,11 +247,11 @@ fn launch_bare(
     db_path: &Path,
 ) -> Result<(App, Arc<DbBridge>), String> {
     let bridge = DbBridge::bootstrap();
-    let (store, _warning) = Store::open(db_path, Arc::clone(vfs), bridge.on_event())
+    let (store, warning) = Store::open(db_path, Arc::clone(vfs), bridge.on_event())
         .map_err(|e| format!("reopen the store: {e}"))?;
     let degraded = store.degraded();
     let db = Db::new(store, Arc::clone(&bridge), degraded);
-    let app = boot_app(vfs, Some(db))?;
+    let app = boot_app(vfs, Some(db), warning)?;
     Ok((app, bridge))
 }
 

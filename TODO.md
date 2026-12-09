@@ -290,13 +290,17 @@ persistence channel for a duplicate that harms no data, so it is not done.
 A draft whose row was still being created when the store failed is detached without its row id. It gets no
 warning, though its row may still reappear.
 
-## Fuzz: restart invariants excuse a loss that the user was never told about
+## Fuzz: no generated session reopens the recovery store degraded
 
-Seed 2 once failed under a full disk with "store opened degraded". `RESTART-DRAFTS` and `RESTART-UNDO` must
-excuse a lost draft or undo history only when the degraded warning was actually shown to the user in that
-session. That excuse is not implemented, so the invariants either fail on a legitimate degraded run or, if
-loosened, would hide a loss nobody was told about. Fix: have the driver record the warnings it saw
-(`DocFacts`, `Disclosed`) and excuse the loss only when the matching warning is among them.
+`RESTART-DRAFTS` and `RESTART-UNDO` now excuse a lost draft or a shorter undo history only when the
+app showed its recovery-degraded banner (`Disclosed.recovery_degraded`, read from `App::db_banner`
+before or after the relaunch). Only `Session::block_store_reopen` reaches that path, and only tests
+call it; no `Action` does, so `make test-fuzz` never reopens degraded. Two things stand in the way
+of an `Action`. First, after a degraded relaunch the old store file still holds the drafts, so a later
+healthy `Restart` brings them back and `RESTART-DRAFTS` reports them as resurrected: the driver must
+remember which drafts that file still owns. Second, `open_file_store` still refuses a session whose
+first open is degraded (a full disk): it now names the warning in the error, but the session does not
+start.
 
 ## A link-open failure that lands during quit is dropped
 

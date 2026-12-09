@@ -47,12 +47,15 @@ pub(super) fn open_file_store(
     home: &StoreHome,
 ) -> Result<(Arc<DbBridge>, Db), String> {
     let bridge = DbBridge::bootstrap();
-    let (store, _warning) = Store::open(&home.db_path(), Arc::clone(vfs), bridge.on_event())
+    let (store, warning) = Store::open(&home.db_path(), Arc::clone(vfs), bridge.on_event())
         .map_err(|e| format!("restart store open: {e}"))?;
     let degraded = store.degraded();
     if degraded {
         store.shutdown();
-        return Err("restart store open: the file store opened degraded".to_string());
+        return Err(format!(
+            "restart store open: the file store opened degraded: {}",
+            warning.unwrap_or_else(|| rune_db::DEGRADED_WARNING.to_string())
+        ));
     }
     Ok((Arc::clone(&bridge), Db::new(store, bridge, degraded)))
 }

@@ -58,6 +58,7 @@ pub(super) struct State {
     pub(super) manual_clock: Arc<rune_tui::pointer::ManualClock>,
     pub(super) store_home: Option<StoreHome>,
     pub(super) seed_history_lost: bool,
+    pub(super) reopen_blocked: bool,
 }
 
 pub(super) struct Outcome {
@@ -140,6 +141,7 @@ fn new_state(app: App, seed: Seed, seed_doc: DocumentId, draft_doc: DocumentId) 
         manual_clock: seed.manual_clock,
         store_home: seed.store_home,
         seed_history_lost: false,
+        reopen_blocked: false,
     };
     (state, seed.content)
 }
@@ -205,7 +207,7 @@ impl Session {
         vfs: &Arc<dyn Vfs + Send + Sync>,
         db: Option<rune_tui::db::Db>,
     ) -> Result<(App, Arc<rune_tui::pointer::ManualClock>), String> {
-        let mut app = boot_app(vfs, db)?;
+        let mut app = boot_app(vfs, db, None)?;
         app.splits.left.hide();
         let manual_clock = Arc::new(rune_tui::pointer::ManualClock::new());
         app.clock = Arc::clone(&manual_clock) as Arc<dyn rune_tui::pointer::Clock + Send + Sync>;
@@ -428,6 +430,10 @@ impl Session {
 
     pub fn app_mut(&mut self) -> &mut App {
         &mut self.state.app
+    }
+
+    pub fn block_store_reopen(&mut self) {
+        self.state.reopen_blocked = true;
     }
 
     pub fn saves_delivered_ok(&self) -> usize {
