@@ -138,6 +138,7 @@ pub(crate) fn apply_cursor_overlays(
             .get(display_row.0)
             .is_some_and(|r| r.image.is_some());
         if on_image_row {
+            mark_image_row(row);
             continue;
         }
         let boxed = view
@@ -147,6 +148,18 @@ pub(crate) fn apply_cursor_overlays(
             .and_then(|seg| seg.table.as_ref())
             .is_some_and(|t| t.boxed);
         place_caret(row, col.0, cursor.position.get(), boxed);
+    }
+}
+
+// A placeholder cell carries the image id in its foreground colour, so
+// reversing it would corrupt the id; the blank margin cell before the image
+// is the one safe place to show a caret that sits on the image's line.
+fn mark_image_row(row: &mut [Cell]) {
+    if let Some(first) = row
+        .first_mut()
+        .filter(|cell| !cell.text.starts_with(rune_image::PLACEHOLDER))
+    {
+        first.style = first.style.add_modifier(RtModifier::REVERSED);
     }
 }
 

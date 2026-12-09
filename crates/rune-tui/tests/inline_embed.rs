@@ -444,3 +444,31 @@ fn pick_reload_via_palette(app: &mut App) -> Effects {
     );
     picked
 }
+
+#[test]
+fn a_caret_on_a_rendered_image_line_shows_on_the_margin_cell_before_the_image() {
+    let (mut app, id) = app_with_embed("![caption](x.png) \n");
+    discover_and_decode(&mut app);
+    let end_of_line = app.doc(id).expect("doc").buffer().content().find('\n');
+    let end_of_line = end_of_line.expect("newline");
+    app.doc_mut(id)
+        .expect("doc")
+        .move_cursors_closing_undo_group(CursorSet::new(end_of_line));
+    app.sync_view();
+
+    let buf = testgrid::draw(&app, 60, 20);
+    let placeholder = rune_image::PLACEHOLDER;
+    let (x, y) = (0..20)
+        .flat_map(|y| (0..60).map(move |x| (x, y)))
+        .find(|&(x, y)| {
+            buf.cell((x, y))
+                .is_some_and(|c| c.symbol().starts_with(placeholder))
+        })
+        .expect("test setup: no placeholder cell rendered");
+    let margin = buf.cell((x - 1, y)).expect("margin cell");
+
+    assert!(
+        margin.modifier.contains(ratatui::style::Modifier::REVERSED),
+        "the caret on the image line is nowhere on screen"
+    );
+}
