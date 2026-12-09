@@ -140,6 +140,9 @@ fn parse_action_line(raw: &str, line: usize) -> Result<Action, ScriptError> {
     if is_token(raw, Keyword::SearchDebounce.as_str()) {
         return Ok(Action::SearchDebounce);
     }
+    if is_token(raw, Keyword::DeliverHistoryFailure.as_str()) {
+        return Ok(Action::DeliverHistoryFailure);
+    }
     if let Some(rest) = strip_token(raw, Keyword::StaleConfirmTimeout.as_str()) {
         let generation: u32 = rest
             .trim()

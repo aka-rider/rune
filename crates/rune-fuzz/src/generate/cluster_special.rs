@@ -31,6 +31,7 @@ pub(super) fn cluster_chrome() -> impl Strategy<Value = Vec<Action>> {
         Just(vec![Action::Key(FILESEARCH_KEY_SUP)]),
         Just(vec![Action::OpenFileSearch]),
         Just(vec![Action::ConfirmTimeout]),
+        Just(vec![Action::DeliverHistoryFailure]),
         select(TITLE_MOTION_KEYS).prop_map(|k| vec![Action::Key(F2_KEY), Action::Key(k)]),
         proptest::collection::vec(select(EXPLORER_SEARCH_KEYS), 1..=3).prop_map(|keys| {
             let mut actions = vec![Action::Key(CTRL_B_KEY)];

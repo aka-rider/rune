@@ -325,7 +325,7 @@ impl App {
     }
 
     pub fn history_writes_in_flight(&self) -> Vec<u64> {
-        [
+        let mut ops: Vec<u64> = [
             &self.search_history.ops,
             &self.replace_history.ops,
             &self.command_history.ops,
@@ -335,7 +335,9 @@ impl App {
         .chain(&self.doc_search_history.ops)
         .chain(&self.scope_persistence.ops)
         .copied()
-        .collect()
+        .collect();
+        ops.sort_unstable();
+        ops
     }
 
     pub fn set_root(&mut self, root: PathBuf) {

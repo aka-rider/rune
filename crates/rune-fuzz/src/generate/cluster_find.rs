@@ -60,6 +60,14 @@ fn results_visit() -> impl Strategy<Value = Vec<Action>> {
     })
 }
 
+fn history_ack() -> impl Strategy<Value = Option<Action>> {
+    prop_oneof![
+        Just(None),
+        Just(Some(Action::Deliver)),
+        Just(Some(Action::DeliverHistoryFailure)),
+    ]
+}
+
 pub(super) fn cluster_find() -> impl Strategy<Value = Vec<Action>> {
     (
         panel_open(),
@@ -68,8 +76,9 @@ pub(super) fn cluster_find() -> impl Strategy<Value = Vec<Action>> {
         results_visit(),
         proptest::option::of((typed(), panel_keys(3))),
         proptest::bool::weighted(0.4),
+        history_ack(),
     )
-        .prop_map(|(open, query, keys, results, replace, click)| {
+        .prop_map(|(open, query, keys, results, replace, click, ack)| {
             let mut actions = vec![Action::Key(open), Action::Type(query)];
             if open == PROJECT_FIND_KEY_CTRL {
                 actions.extend(std::iter::repeat_n(Action::Deliver, INDEX_BUILD_REPLIES));
@@ -98,6 +107,7 @@ pub(super) fn cluster_find() -> impl Strategy<Value = Vec<Action>> {
                 actions.extend(click_into_editor());
             }
             actions.push(Action::Key(ESCAPE_KEY));
+            actions.extend(ack);
             actions
         })
 }

@@ -47,6 +47,11 @@ impl<K> HistoryPersistence<K> {
         }
     }
 
+    pub fn abandon_all(&mut self) {
+        self.ops.clear();
+        self.last_persisted = None;
+    }
+
     pub fn ack(&mut self, op_id: u64) -> bool {
         self.ops.remove(&op_id)
     }

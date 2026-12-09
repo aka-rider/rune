@@ -162,6 +162,7 @@ fn base_snapshot(content: &str) -> Snapshot {
         buffer_len_by_doc: std::collections::BTreeMap::new(),
         version_by_doc: std::collections::BTreeMap::new(),
         rename_awaits_bind: None,
+        history_writes_in_flight: Vec::new(),
     }
 }
 

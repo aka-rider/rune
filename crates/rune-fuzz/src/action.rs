@@ -43,6 +43,7 @@ pub enum Action {
     ConfirmTimeout,
     StaleConfirmTimeout(u32),
     SearchDebounce,
+    DeliverHistoryFailure,
     Deliver,
     FailNextSave,
     DirLoaded {

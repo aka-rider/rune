@@ -128,6 +128,7 @@ fn action_variant_name(action: &Action) -> &'static str {
         Action::ConfirmTimeout => "ConfirmTimeout",
         Action::StaleConfirmTimeout(_) => "StaleConfirmTimeout",
         Action::SearchDebounce => "SearchDebounce",
+        Action::DeliverHistoryFailure => "DeliverHistoryFailure",
         Action::Deliver => "Deliver",
         Action::FailNextSave => "FailNextSave",
         Action::DirLoaded { .. } => "DirLoaded",
@@ -144,7 +145,7 @@ fn action_variant_name(action: &Action) -> &'static str {
     }
 }
 
-fn every_action_variant_witness() -> [Action; 23] {
+fn every_action_variant_witness() -> [Action; 24] {
     [
         Action::Key(KeyInput {
             code: KeyCode::Char('a'),
@@ -166,6 +167,7 @@ fn every_action_variant_witness() -> [Action; 23] {
         Action::ConfirmTimeout,
         Action::StaleConfirmTimeout(0),
         Action::SearchDebounce,
+        Action::DeliverHistoryFailure,
         Action::Deliver,
         Action::FailNextSave,
         Action::DirLoaded {

@@ -27,6 +27,7 @@
 //! - `palette` — `PALETTE-FOCUS-STABLE`, `PALETTE-GUARD`
 //! - `find` — `FIND-PREVIEW-PURE`, `FIND-REPLACE-NO-DISK`, `FIND-WALK-DRAINS`,
 //!   `FIND-ESC-CLOSES`
+//! - `history` — `HISTORY-ACK-SETTLES`
 //! - `buffer` — `BUF-LINE-INDEX`, `VERSION-MONOTONE`
 //! - `pane` — `PANE-NO-BLEED`, `OVERLAY-TITLE-EXCLUSIVE`, `LAYOUT-FITS`,
 //!   `LAYOUT-TILES`
@@ -57,6 +58,7 @@ mod clipboard;
 mod cursor;
 mod find;
 mod highlight;
+mod history;
 mod merge;
 mod nav;
 mod palette;
@@ -75,6 +77,7 @@ pub use cursor::{
 };
 pub use find::{find_esc_closes, find_preview_pure, find_replace_no_disk, find_walk_drains};
 pub use highlight::{hl_clamped, hl_no_reflow, hl_stale_drop};
+pub use history::history_ack_settles;
 pub use merge::{
     DivergentSaveTracker, RedivergenceTracker, merge_doc_active, merge_key_feedback,
     merge_save_blocked, merge_title_cleared, merge_undo_never_completes,
@@ -204,4 +207,5 @@ pub fn check_all(prev: &Snapshot, next: &Snapshot, ctx: &StepCtx) -> Option<Viol
         .or_else(|| find_replace_no_disk(prev, ctx))
         .or_else(|| find_walk_drains(prev, next, ctx))
         .or_else(|| find_esc_closes(prev, next, ctx))
+        .or_else(|| history_ack_settles(prev, next, ctx))
 }

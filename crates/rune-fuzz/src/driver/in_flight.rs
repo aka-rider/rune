@@ -1,8 +1,9 @@
 use crate::snapshot::Snapshot;
 
 use super::discharge::{
-    discharge_pending_highlight, discharge_pending_read, discharge_pending_rename,
-    discharge_pending_save, discharge_pending_trash,
+    discharge_history_ack, discharge_pending_highlight, discharge_pending_read,
+    discharge_pending_rename, discharge_pending_reply, discharge_pending_save,
+    discharge_pending_trash,
 };
 use super::session::{Outcome, State};
 use super::step_exec::step_and_check;
@@ -48,7 +49,10 @@ pub(super) fn discharge_in_flight(state: &mut State, prev: &mut Snapshot, outcom
     }
 
     while !settled(state, outcome) {
-        let Some((msg, tag)) = discharge_pending_read(state) else {
+        let Some((msg, tag)) = discharge_pending_read(state)
+            .or_else(|| discharge_pending_reply(state))
+            .or_else(|| discharge_history_ack(state))
+        else {
             break;
         };
         step_and_check(state, prev, msg, tag, None, outcome);

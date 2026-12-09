@@ -190,6 +190,7 @@ pub struct Snapshot {
     pub buffer_len_by_doc: BTreeMap<DocumentId, usize>,
     pub version_by_doc: BTreeMap<DocumentId, u64>,
     pub rename_awaits_bind: Option<DocumentId>,
+    pub history_writes_in_flight: Vec<u64>,
 }
 
 /// `Snapshot.status`'s builder: the footer's own text, plus the message
@@ -374,6 +375,7 @@ impl Snapshot {
                 rune_tui::rename::RenameState::AwaitingBind { doc, .. } => Some(*doc),
                 _ => None,
             },
+            history_writes_in_flight: app.history_writes_in_flight(),
         }
     }
 }

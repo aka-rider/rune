@@ -188,6 +188,11 @@ pub(crate) fn handle_db_event(app: &mut App, evt: DbEvent, effects: &mut Effects
             // clearing the map here drops no ack that could still land.
             app.db_ops.clear();
             app.wrap_ops.clear();
+            app.search_history.abandon_all();
+            app.doc_search_history.abandon_all();
+            app.scope_persistence.abandon_all();
+            app.replace_history.abandon_all();
+            app.command_history.abandon_all();
         }
     }
 }
@@ -422,5 +427,27 @@ mod tests {
 
         assert!(crate::messages::log_text(&app).contains("word wrap not saved: disk full"));
         assert!(app.wrap_ops.is_empty());
+    }
+
+    #[test]
+    fn a_dead_writer_drops_every_history_write_and_lets_each_value_be_written_again() {
+        let mut app = App::new(Buffer::new("body"), None, Arc::new(Mem::new()), None);
+        app.search_history.last_persisted = Some("hi".to_string());
+        app.search_history.ops.insert(7);
+        app.command_history.last_persisted = Some("save".to_string());
+        app.command_history.ops.insert(8);
+
+        let mut effects = crate::runtime::Effects::default();
+        crate::app::update(
+            &mut app,
+            crate::runtime::Msg::Db(rune_db::DbEvent::Fatal {
+                error: "writer gone".to_string(),
+            }),
+            &mut effects,
+        );
+
+        assert_eq!(app.history_writes_in_flight(), Vec::<u64>::new());
+        assert!(app.search_history.last_persisted.is_none());
+        assert!(app.command_history.last_persisted.is_none());
     }
 }

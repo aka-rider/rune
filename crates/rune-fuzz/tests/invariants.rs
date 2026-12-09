@@ -41,6 +41,8 @@ mod divergent_save;
 mod find;
 #[path = "invariants/highlight.rs"]
 mod highlight;
+#[path = "invariants/history.rs"]
+mod history;
 #[path = "invariants/journal.rs"]
 mod journal;
 #[path = "invariants/merge.rs"]

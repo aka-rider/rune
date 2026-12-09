@@ -54,6 +54,10 @@ pub enum MsgTag {
         generation: u32,
     },
     SearchDebounce,
+    HistoryAck {
+        op_id: u64,
+        ok: bool,
+    },
     /// `Msg::DirLoaded` (plan WP4.S6) — no checker keys off this yet; the
     /// point of driving it is simply that `update` never panics and never
     /// touches the active document (proved structurally: `explorer::

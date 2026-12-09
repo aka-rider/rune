@@ -150,3 +150,33 @@ fn await_history_writes(state: &State) {
             .wait_until_bootstrap_event_arrived(|evt| acks_op(evt, op_id));
     }
 }
+
+pub(super) fn discharge_history_ack(state: &mut State) -> Option<(Msg, MsgTag)> {
+    let (op_id, evt) = take_oldest_history_ack(state)?;
+    Some(history_ack(op_id, evt))
+}
+
+pub(super) fn discharge_history_failure(state: &mut State) -> Option<(Msg, MsgTag)> {
+    let (op_id, evt) = take_oldest_history_ack(state)?;
+    let failed = match evt {
+        rune_db::DbEvent::Ok { id, .. } => rune_db::DbEvent::Err {
+            id,
+            error: rune_db::DbFailure::new(
+                rune_db::FailureKind::Busy,
+                "fuzz: injected history write failure",
+            ),
+        },
+        other => other,
+    };
+    Some(history_ack(op_id, failed))
+}
+
+fn take_oldest_history_ack(state: &State) -> Option<(u64, rune_db::DbEvent)> {
+    let op_id = *state.app.history_writes_in_flight().first()?;
+    Some((op_id, wait_for_db_op(&state.bridge, op_id)))
+}
+
+fn history_ack(op_id: u64, evt: rune_db::DbEvent) -> (Msg, MsgTag) {
+    let ok = matches!(evt, rune_db::DbEvent::Ok { .. });
+    (Msg::Db(evt), MsgTag::HistoryAck { op_id, ok })
+}

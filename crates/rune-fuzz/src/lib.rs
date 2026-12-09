@@ -151,6 +151,8 @@
 //!   on disk.
 //! - `FIND-ESC-CLOSES` — a plain Esc pressed while the find panel owns the
 //!   keystroke closes the panel instead of leaving it open.
+//! - `HISTORY-ACK-SETTLES` — an acknowledged history write leaves the in-flight
+//!   set, and a failed one posts a message.
 //! - `MERGE-UNDO-NEVER-COMPLETES` — an undo that retires an `Active` merge
 //!   never re-classifies the document reconciled on the same step.
 //! - `SEED-PATH-SILENT-REBIND` — the seed document's file path changes only
