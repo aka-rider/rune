@@ -162,37 +162,19 @@ impl Buffer {
             end,
             insert: text.to_string(),
         };
-        let (new_buf, _) = self.apply_edits(&SortedEdits::single(edit))?;
-        Ok(new_buf)
+        let mut next = self.clone();
+        next.apply_edits_in_place(&SortedEdits::single(edit))?;
+        Ok(next)
     }
 
     pub fn apply_edits(
         &self,
         edits: &SortedEdits,
     ) -> Result<(Buffer, Vec<AppliedEdit>), BufferError> {
-        let edits = edits.as_slice();
-        if edits.is_empty() {
-            return Ok((self.clone(), Vec::new()));
-        }
-
-        validate_edit_batch(&self.content, edits)?;
-
-        let (new_content, applied) = self.build_edited_content(edits)?;
-
-        if let Some(start) = duplicate_applied_start(&applied) {
-            return Err(BufferError::DuplicateEditStart { start });
-        }
-
-        let new_line_starts = self.update_line_starts(edits);
-
-        Ok((
-            Buffer {
-                content: new_content,
-                line_starts: new_line_starts,
-                version: self.version + 1,
-            },
-            applied,
-        ))
+        let mut next = self.clone();
+        next.apply_edits_in_place(edits)?;
+        let applied = applied_edits(&self.content, edits.as_slice())?;
+        Ok((next, applied))
     }
 
     pub fn apply_edits_in_place(&mut self, edits: &SortedEdits) -> Result<(), BufferError> {
@@ -200,94 +182,16 @@ impl Buffer {
         if edits.is_empty() {
             return Ok(());
         }
-        validate_edit_batch(&self.content, edits)?;
-        if let Some(start) = duplicate_start(post_edit_starts(edits)) {
-            return Err(BufferError::DuplicateEditStart { start });
-        }
-        self.line_starts = self.update_line_starts(edits);
-        for e in edits {
-            self.content.replace_range(e.start..e.end, &e.insert);
-        }
+        check_batch(&self.content, edits)?;
+        let line_starts = self.update_line_starts(edits);
+        splice(&mut self.content, edits)?;
+        self.line_starts = line_starts;
         self.version += 1;
         Ok(())
     }
-
-    fn build_edited_content(
-        &self,
-        edits: &[Edit],
-    ) -> Result<(String, Vec<AppliedEdit>), BufferError> {
-        let len = self.content.len();
-
-        let net_change: isize = edits
-            .iter()
-            .map(|e| edit_delta(e.end - e.start, e.insert.len()))
-            .sum();
-        let cap = len.saturating_add_signed(net_change);
-        let mut new_content = String::with_capacity(cap);
-
-        // Precompute each edit's cumulative shift, scanning right-to-left
-        // (descending `start` order matches array order here).
-        let mut shifts = vec![0isize; edits.len()];
-        let mut current_shift: isize = 0;
-        for (e, slot) in edits.iter().zip(shifts.iter_mut()).rev() {
-            *slot = current_shift;
-            current_shift += edit_delta(e.end - e.start, e.insert.len());
-        }
-
-        let mut applied: Vec<AppliedEdit> = Vec::with_capacity(edits.len());
-        applied.resize_with(edits.len(), AppliedEdit::default);
-
-        // Walk left-to-right (ascending `start`) to build the new content,
-        // which is why this loop also runs in reverse over the
-        // descending-sorted `edits` array.
-        let mut last_end = 0usize;
-        for (i, (e, shift)) in edits.iter().zip(&shifts).enumerate().rev() {
-            let prefix = self
-                .content
-                .get(last_end..e.start)
-                .ok_or(BufferError::OutOfBounds {
-                    start: last_end,
-                    end: e.start,
-                    len,
-                })?;
-            new_content.push_str(prefix);
-            new_content.push_str(&e.insert);
-            last_end = e.end;
-
-            let start = e.start.saturating_add_signed(*shift);
-            let deleted = self
-                .content
-                .get(e.start..e.end)
-                .ok_or(BufferError::OutOfBounds {
-                    start: e.start,
-                    end: e.end,
-                    len,
-                })?
-                .to_string();
-            if let Some(slot) = applied.get_mut(i) {
-                *slot = AppliedEdit {
-                    start,
-                    end: start + e.insert.len(),
-                    deleted,
-                    insert: e.insert.clone(),
-                };
-            }
-        }
-        let tail = self
-            .content
-            .get(last_end..)
-            .ok_or(BufferError::OutOfBounds {
-                start: last_end,
-                end: len,
-                len,
-            })?;
-        new_content.push_str(tail);
-
-        Ok((new_content, applied))
-    }
 }
 
-fn validate_edit_batch(content: &str, edits: &[Edit]) -> Result<(), BufferError> {
+fn check_batch(content: &str, edits: &[Edit]) -> Result<(), BufferError> {
     let len = content.len();
     for e in edits {
         if e.end > len || e.start > e.end {
@@ -300,7 +204,72 @@ fn validate_edit_batch(content: &str, edits: &[Edit]) -> Result<(), BufferError>
         check_char_boundary(content, e.start)?;
         check_char_boundary(content, e.end)?;
     }
+    if !is_sorted_descending_non_overlapping(edits) {
+        return Err(BufferError::EditsNotSortedOrOverlapping);
+    }
+    match duplicate_start(post_edit_starts(edits)) {
+        Some(start) => Err(BufferError::DuplicateEditStart { start }),
+        None => Ok(()),
+    }
+}
+
+fn splice(content: &mut String, edits: &[Edit]) -> Result<(), BufferError> {
+    if let [e] = edits {
+        content.replace_range(e.start..e.end, &e.insert);
+        return Ok(());
+    }
+    let len = content.len();
+    let net_change: isize = edits
+        .iter()
+        .map(|e| edit_delta(e.end - e.start, e.insert.len()))
+        .sum();
+    let mut spliced = String::with_capacity(len.saturating_add_signed(net_change));
+    let mut last_end = 0usize;
+    for e in edits.iter().rev() {
+        let kept = content
+            .get(last_end..e.start)
+            .ok_or(BufferError::OutOfBounds {
+                start: last_end,
+                end: e.start,
+                len,
+            })?;
+        spliced.push_str(kept);
+        spliced.push_str(&e.insert);
+        last_end = e.end;
+    }
+    let tail = content.get(last_end..).ok_or(BufferError::OutOfBounds {
+        start: last_end,
+        end: len,
+        len,
+    })?;
+    spliced.push_str(tail);
+    *content = spliced;
     Ok(())
+}
+
+fn applied_edits(content: &str, edits: &[Edit]) -> Result<Vec<AppliedEdit>, BufferError> {
+    let mut applied = edits
+        .iter()
+        .rev()
+        .zip(post_edit_starts(edits))
+        .map(|(e, start)| {
+            let deleted = content
+                .get(e.start..e.end)
+                .ok_or(BufferError::OutOfBounds {
+                    start: e.start,
+                    end: e.end,
+                    len: content.len(),
+                })?;
+            Ok(AppliedEdit {
+                start,
+                end: start + e.insert.len(),
+                deleted: deleted.to_string(),
+                insert: e.insert.clone(),
+            })
+        })
+        .collect::<Result<Vec<_>, BufferError>>()?;
+    applied.reverse();
+    Ok(applied)
 }
 
 pub fn edit_delta(deleted_len: usize, insert_len: usize) -> isize {

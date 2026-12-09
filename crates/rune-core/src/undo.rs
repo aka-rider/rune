@@ -108,104 +108,26 @@ pub fn inverse_edits(edits: &[AppliedEdit]) -> Result<SortedEdits, BufferError> 
     Ok(SortedEdits::sort(&plain))
 }
 
-/// Apply the inverse of `edits` to `buf` (undo). All-or-nothing: on error
-/// `buf` is untouched by the caller — the journal position must stay put
-/// too.
 pub fn apply_inverse(buf: &Buffer, edits: &[AppliedEdit]) -> Result<Buffer, BufferError> {
-    let inverse = inverse_edits(edits)?;
-    let (new_buf, _) = buf.apply_edits(&inverse)?;
-    Ok(new_buf)
+    let mut work = buf.clone();
+    apply_inverse_in_place(&mut work, edits)?;
+    Ok(work)
 }
 
 pub fn apply_inverse_in_place(buf: &mut Buffer, edits: &[AppliedEdit]) -> Result<(), BufferError> {
     buf.apply_edits_in_place(&inverse_edits(edits)?)
 }
 
-pub fn reapply_in_place(buf: &mut Buffer, edits: &[AppliedEdit]) -> Result<(), BufferError> {
-    buf.apply_edits_in_place(&forward_edits(edits)?)
-}
-
-fn forward_edits(edits: &[AppliedEdit]) -> Result<SortedEdits, BufferError> {
-    if let Some(start) = duplicate_applied_start(edits) {
-        return Err(BufferError::DuplicateEditStart { start });
-    }
-    let mut ascending: Vec<&AppliedEdit> = edits.iter().collect();
-    ascending.sort_by_key(|e| e.start);
-    let mut shift: isize = 0;
-    let mut forward = Vec::with_capacity(ascending.len());
-    for e in ascending {
-        let out_of_bounds = BufferError::OutOfBounds {
-            start: e.start,
-            end: usize::MAX,
-            len: usize::MAX,
-        };
-        let start = shift
-            .checked_neg()
-            .and_then(|back| e.start.checked_add_signed(back))
-            .ok_or(out_of_bounds.clone())?;
-        let end = start
-            .checked_add(e.deleted.len())
-            .ok_or(out_of_bounds.clone())?;
-        shift = shift
-            .checked_add(edit_delta(e.deleted.len(), e.insert.len()))
-            .ok_or(out_of_bounds)?;
-        forward.push(Edit {
-            start,
-            end,
-            insert: e.insert.clone(),
-        });
-    }
-    forward.reverse();
-    SortedEdits::validate(forward)
-}
-
-/// `reapply`'s own single-edit application boundary — [`SortedEdits::validate`]
-/// rather than [`SortedEdits::sort`], since a persisted journal row replayed
-/// through this function (`rune-db`'s recovery-store snapshot rebuild) is
-/// adversarial, decoded input: a single edit is always trivially ordered,
-/// but proving that rather than assuming it keeps this call site honest if
-/// `reapply` is ever changed to batch more than one edit at a time.
-fn apply_one_validated(buf: &Buffer, edit: Edit) -> Result<Buffer, BufferError> {
-    let sorted = SortedEdits::validate(vec![edit])?;
-    let (new_buf, _) = buf.apply_edits(&sorted)?;
-    Ok(new_buf)
-}
-
-/// Reapply `edits` forward against `buf` (redo), one edit at a time,
-/// ascending by `start`, against a running copy. `AppliedEdit::start`
-/// carries a baked-in cumulative shift that is only valid one edit at a
-/// time against the running buffer. All-or-nothing: any edit's failure
-/// returns the error and the original `buf` is never touched.
-///
-/// Real invariant: no two edits in `edits` may share the same `start` (in
-/// the post-edit coordinate space `AppliedEdit::start` lives in) — a tie
-/// makes the ascending sort's replay order depend on which edit the sort
-/// happened to place first, silently reordering an insert against an
-/// adjacent delete. This invariant is NOT guaranteed by `CursorSet::merge`
-/// alone: `merge` only coalesces cursors whose SELECTIONS touch, but two
-/// cursors can still produce two EDITS whose ranges touch without their
-/// selections doing so (two adjacent single-byte deletes), and
-/// `Buffer::apply_edits` is deliberately permissive of a touching,
-/// non-overlapping batch — see `apply_edits_descending_order_and_overlap`
-/// in `buffer.rs`. The one real enforcement point is `apply_edits` itself:
-/// `BufferError::DuplicateEditStart` refuses any batch whose computed
-/// `AppliedEdit`s would collide, so any `edits` that came from a live
-/// `apply_edits` call can never violate this precondition. What `reapply`
-/// guards here is edits it did NOT produce itself — a persisted journal row
-/// replayed from the recovery store, which predates that guard or was
-/// written by a build that didn't enforce it — by refusing to replay them
-/// rather than silently picking an order.
 pub fn reapply(buf: &Buffer, edits: &[AppliedEdit]) -> Result<Buffer, BufferError> {
     replay(buf, edits, DeletedText::Trusted)
 }
 
-/// [`reapply`] that additionally refuses an edit whose recorded `deleted`
-/// text is not what the buffer holds at that range — the proof that a
-/// persisted step really belongs to the buffer it is replayed onto, which
-/// seeding an undo journal from the recovery store requires and plain
-/// crash recovery deliberately does not.
 pub fn reapply_verified(buf: &Buffer, edits: &[AppliedEdit]) -> Result<Buffer, BufferError> {
     replay(buf, edits, DeletedText::Verified)
+}
+
+pub fn reapply_in_place(buf: &mut Buffer, edits: &[AppliedEdit]) -> Result<(), BufferError> {
+    replay_in_place(buf, edits, DeletedText::Trusted)
 }
 
 #[derive(Clone, Copy)]
@@ -219,48 +141,75 @@ fn replay(
     edits: &[AppliedEdit],
     deleted: DeletedText,
 ) -> Result<Buffer, BufferError> {
-    if edits.is_empty() {
-        return Ok(buf.clone());
-    }
-    let mut sorted: Vec<&AppliedEdit> = edits.iter().collect();
-    sorted.sort_by_key(|e| e.start);
+    let mut work = buf.clone();
+    replay_in_place(&mut work, edits, deleted)?;
+    Ok(work)
+}
+
+fn replay_in_place(
+    buf: &mut Buffer,
+    edits: &[AppliedEdit],
+    deleted: DeletedText,
+) -> Result<(), BufferError> {
+    let forward = forward_edits(buf.content(), edits, deleted)?;
+    buf.apply_edits_in_place(&forward)
+}
+
+fn forward_edits(
+    content: &str,
+    edits: &[AppliedEdit],
+    deleted: DeletedText,
+) -> Result<SortedEdits, BufferError> {
     if let Some(start) = duplicate_applied_start(edits) {
         return Err(BufferError::DuplicateEditStart { start });
     }
-
-    let mut work = buf.clone();
-    for e in sorted {
-        let start = e.start;
-        let end = match start.checked_add(e.deleted.len()) {
-            Some(end) => end,
-            None => {
-                return Err(BufferError::OutOfBounds {
-                    start,
-                    end: usize::MAX,
-                    len: work.len(),
-                });
-            }
+    let mut ascending: Vec<&AppliedEdit> = edits.iter().collect();
+    ascending.sort_by_key(|e| e.start);
+    let mut shift: isize = 0;
+    let mut forward = Vec::with_capacity(ascending.len());
+    for e in ascending {
+        let out_of_bounds = BufferError::OutOfBounds {
+            start: e.start,
+            end: usize::MAX,
+            len: content.len(),
         };
-        if start > work.len() || end > work.len() || start > end {
-            return Err(BufferError::OutOfBounds {
-                start,
-                end,
-                len: work.len(),
-            });
+        let start = shift
+            .checked_neg()
+            .and_then(|back| e.start.checked_add_signed(back))
+            .ok_or(out_of_bounds.clone())?;
+        let end = start
+            .checked_add(e.deleted.len())
+            .ok_or(out_of_bounds.clone())?;
+        if let DeletedText::Verified = deleted {
+            check_deleted_text(content, start..end, e)?;
         }
-        if matches!(deleted, DeletedText::Verified)
-            && work.content().get(start..end) != Some(e.deleted.as_str())
-        {
-            return Err(BufferError::DeletedTextMismatch { start });
-        }
-        let edit = Edit {
+        shift = shift
+            .checked_add(edit_delta(e.deleted.len(), e.insert.len()))
+            .ok_or(out_of_bounds)?;
+        forward.push(Edit {
             start,
             end,
             insert: e.insert.clone(),
-        };
-        work = apply_one_validated(&work, edit)?;
+        });
     }
-    Ok(work)
+    forward.reverse();
+    SortedEdits::validate(forward)
+}
+
+fn check_deleted_text(
+    content: &str,
+    range: Range<usize>,
+    edit: &AppliedEdit,
+) -> Result<(), BufferError> {
+    match content.get(range.clone()) {
+        Some(held) if held == edit.deleted => Ok(()),
+        Some(_) => Err(BufferError::DeletedTextMismatch { start: edit.start }),
+        None => Err(BufferError::OutOfBounds {
+            start: range.start,
+            end: range.end,
+            len: content.len(),
+        }),
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -48,34 +48,32 @@ fn batches() -> Vec<(Buffer, Vec<Edit>)> {
 }
 
 #[test]
-fn in_place_undo_lands_exactly_where_the_copying_undo_does() {
+fn undo_restores_the_original_document_and_its_line_index() {
     for (original, edits) in batches() {
         let (edited, applied) = original
             .apply_edits(&SortedEdits::sort(&edits))
             .expect("the batch applies");
         let mut work = edited.clone();
         apply_inverse_in_place(&mut work, &applied).expect("in-place undo");
-        assert_eq!(
-            work,
-            apply_inverse(&edited, &applied).expect("copying undo")
-        );
         assert_eq!(work.content(), original.content());
         assert_lines_match_content(&work);
+        let copied = apply_inverse(&edited, &applied).expect("copying undo");
+        assert_eq!(copied.content(), original.content());
     }
 }
 
 #[test]
-fn in_place_redo_lands_exactly_where_the_copying_redo_does() {
+fn redo_lands_on_the_edited_document_and_its_line_index() {
     for (original, edits) in batches() {
         let (edited, applied) = original
             .apply_edits(&SortedEdits::sort(&edits))
             .expect("the batch applies");
         let mut work = original.clone();
         reapply_in_place(&mut work, &applied).expect("in-place redo");
-        let copied = reapply(&original, &applied).expect("copying redo");
-        assert_eq!(work.content(), copied.content());
         assert_eq!(work.content(), edited.content());
         assert_lines_match_content(&work);
+        let copied = reapply(&original, &applied).expect("copying redo");
+        assert_eq!(copied.content(), edited.content());
     }
 }
 
@@ -110,14 +108,11 @@ fn a_refused_undo_that_splits_a_raw_byte_leaves_the_buffer_untouched() {
 }
 
 #[test]
-fn in_place_redo_refuses_colliding_starts_like_the_copying_redo() {
+fn redo_refuses_colliding_starts() {
     let before = Buffer::new("abc");
-    let colliding = [applied(1, "b", ""), applied(1, "c", "")];
     let mut work = before.clone();
-    assert_eq!(
-        reapply_in_place(&mut work, &colliding),
-        reapply(&before, &colliding).map(|_| ())
-    );
+    let err = reapply_in_place(&mut work, &[applied(1, "b", ""), applied(1, "c", "")]);
+    assert_eq!(err, Err(BufferError::DuplicateEditStart { start: 1 }));
     assert_eq!(work, before);
 }
 
@@ -128,4 +123,75 @@ fn in_place_redo_refuses_an_edit_starting_before_the_buffer() {
     let err = reapply_in_place(&mut work, &[applied(0, "", "xyz"), applied(1, "abc", "")]);
     assert!(err.is_err(), "{err:?}");
     assert_eq!(work, before);
+}
+
+#[test]
+fn undo_refuses_an_inverse_whose_edits_overlap() {
+    let before = Buffer::new("abcdef");
+    let corrupt_lineage = [applied(0, "Q", "abcd"), applied(2, "", "x")];
+    let mut work = before.clone();
+    let err = apply_inverse_in_place(&mut work, &corrupt_lineage);
+    assert_eq!(err, Err(BufferError::EditsNotSortedOrOverlapping));
+    assert_eq!(work, before);
+    assert_eq!(
+        apply_inverse(&before, &corrupt_lineage),
+        Err(BufferError::EditsNotSortedOrOverlapping)
+    );
+}
+
+fn apply_both_ways(content: &str, edits: &[Edit]) -> Result<String, BufferError> {
+    let before = Buffer::new(content);
+    let sorted = SortedEdits::sort(edits);
+    let copied = before.apply_edits(&sorted).map(|(buf, _)| buf);
+    let mut work = before.clone();
+    let in_place = work.apply_edits_in_place(&sorted).map(|()| work.clone());
+    assert_eq!(copied, in_place, "{edits:?}");
+    if in_place.is_err() {
+        assert_eq!(work, before, "a refused batch left the buffer edited");
+    }
+    in_place.map(|buf| buf.content().to_string())
+}
+
+#[test]
+fn a_batch_whose_edits_overlap_by_one_byte_is_refused() {
+    assert_eq!(
+        apply_both_ways("abc", &[edit(0, 2, "X"), edit(1, 3, "Y")]),
+        Err(BufferError::EditsNotSortedOrOverlapping)
+    );
+}
+
+#[test]
+fn a_batch_inserting_inside_a_deleted_range_is_refused() {
+    assert_eq!(
+        apply_both_ways("abc", &[edit(0, 3, ""), edit(1, 1, "x")]),
+        Err(BufferError::EditsNotSortedOrOverlapping)
+    );
+}
+
+#[test]
+fn a_batch_whose_edits_touch_applies_both_edits() {
+    assert_eq!(
+        apply_both_ways("ab", &[edit(0, 1, "X"), edit(1, 2, "Y")]),
+        Ok("XY".to_string())
+    );
+}
+
+#[test]
+fn a_batch_whose_touching_edits_land_on_one_start_is_refused() {
+    assert_eq!(
+        apply_both_ways("ab", &[edit(0, 2, ""), edit(2, 2, "x")]),
+        Err(BufferError::DuplicateEditStart { start: 0 })
+    );
+}
+
+#[test]
+fn a_batch_reaching_past_the_end_is_refused() {
+    assert_eq!(
+        apply_both_ways("ab", &[edit(0, 1, "X"), edit(2, 3, "Y")]),
+        Err(BufferError::OutOfBounds {
+            start: 2,
+            end: 3,
+            len: 2
+        })
+    );
 }
