@@ -22,8 +22,6 @@ fn offsets(buf: &Buffer) -> impl Iterator<Item = usize> + '_ {
     (0..=buf.len()).filter(|&o| buf.content().is_char_boundary(o))
 }
 
-const ONE: NonZeroUsize = NonZeroUsize::MIN;
-
 // A table that pivots into wrapped "Label: Value" records at narrow widths, and
 // one inside a list item, whose extra rows own no source and carry an indent.
 const PIVOT_AND_INDENT: &str = "| Name | Description | Notes |\n| --- | --- | --- |\n\
@@ -39,7 +37,7 @@ fn assert_steps_land_on_caret_rows(content: &str) {
         for from in offsets(&buf) {
             let here = rows.place(from);
             for direction in [Direction::Up, Direction::Down] {
-                let Step::To(landing) = rows.step(BufferOffset(from), VisualCol(3), direction, ONE)
+                let Step::To(landing) = rows.step(BufferOffset(from), VisualCol(3), direction)
                 else {
                     let at_the_edge = match direction {
                         Direction::Down => here.display_row == *last_row,
@@ -80,14 +78,14 @@ fn only_the_first_and_last_caret_rows_are_edges() {
     let (buf, view) = view(MIXED, 0, 10);
     let rows = CaretRows::new(&view, &buf);
     assert_eq!(
-        rows.step(BufferOffset(0), VisualCol(0), Direction::Up, ONE),
+        rows.step(BufferOffset(0), VisualCol(0), Direction::Up),
         Step::Edge
     );
     assert_eq!(
-        rows.step(BufferOffset(buf.len()), VisualCol(0), Direction::Down, ONE),
+        rows.step(BufferOffset(buf.len()), VisualCol(0), Direction::Down),
         Step::Edge
     );
-    let second_row = rows.step(BufferOffset(0), VisualCol(0), Direction::Down, ONE);
+    let second_row = rows.step(BufferOffset(0), VisualCol(0), Direction::Down);
     assert!(matches!(second_row, Step::To(_)));
 }
 
@@ -116,29 +114,13 @@ fn a_rendered_wrapped_table_line_is_one_caret_row() {
 }
 
 #[test]
-fn a_page_step_stops_at_the_last_caret_row() {
-    let content = "a\nb\nc\n";
-    let (buf, view) = view(content, 0, 80);
-    let rows = CaretRows::new(&view, &buf);
-    let Step::To(landing) = rows.step(
-        BufferOffset(0),
-        VisualCol(0),
-        Direction::Down,
-        NonZeroUsize::new(50).unwrap(),
-    ) else {
-        panic!("rows exist below");
-    };
-    assert_eq!(landing.offset, BufferOffset(content.len()));
-}
-
-#[test]
 fn landing_again_in_a_reflowed_view_keeps_the_entry_side() {
     let table = "| h | i |\n| --- | --- |\n| b | a long cell that wraps |\n";
     let content = format!("{table}after\n");
     let after = content.find("after").unwrap();
     let (buf, before) = view(&content, after, 12);
     let Step::To(landing) =
-        CaretRows::new(&before, &buf).step(BufferOffset(after), VisualCol(0), Direction::Up, ONE)
+        CaretRows::new(&before, &buf).step(BufferOffset(after), VisualCol(0), Direction::Up)
     else {
         panic!("the table is above");
     };

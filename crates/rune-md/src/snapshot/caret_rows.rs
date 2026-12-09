@@ -1,5 +1,3 @@
-use std::num::NonZeroUsize;
-
 use rune_core::assert_invariant;
 use rune_core::buffer::Buffer;
 use rune_core::coords::{BufferOffset, BufferPoint, DisplayRow, VisualCol, WrapPoint, WrapRow};
@@ -30,13 +28,8 @@ pub struct Landing {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Anchor {
-    Within {
-        origin: BufferOffset,
-        rows: NonZeroUsize,
-    },
-    Entered {
-        rows: usize,
-    },
+    Within { origin: BufferOffset },
+    Entered,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,52 +94,30 @@ impl<'a> CaretRows<'a> {
         }
     }
 
-    pub fn step(
-        &self,
-        from: BufferOffset,
-        desired: VisualCol,
-        direction: Direction,
-        rows: NonZeroUsize,
-    ) -> Step {
+    pub fn step(&self, from: BufferOffset, desired: VisualCol, direction: Direction) -> Step {
         let origin_line = self.buf.offset_to_line_col(from.get()).line;
-        let mut line = origin_line;
-        let mut line_rows = self.line_rows(line);
-        let mut index = self.row_index(&line_rows, from);
-        let mut moved = 0usize;
-        let mut landed = (origin_line, index);
-        while moved < rows.get() {
-            let next = match direction {
-                Direction::Down if index + 1 < line_rows.len() => Some((line, index + 1)),
-                Direction::Down => (line + 1 < self.buf.line_count()).then_some((line + 1, 0)),
-                Direction::Up if index > 0 => Some((line, index - 1)),
-                Direction::Up => line.checked_sub(1).map(|above| (above, usize::MAX)),
-            };
-            let Some((next_line, next_index)) = next else {
-                break;
-            };
-            if next_line != line {
-                line = next_line;
-                line_rows = self.line_rows(line);
-            }
-            if line_rows.is_empty() {
-                // A line that draws no caret row is not a stop; walk past it.
-                index = 0;
-                continue;
-            }
-            index = next_index.min(line_rows.len() - 1);
-            moved += 1;
-            landed = (line, index);
-        }
-        let Some(moved) = NonZeroUsize::new(moved) else {
-            return Step::Edge;
+        let origin_rows = self.line_rows(origin_line);
+        let index = self.row_index(&origin_rows, from);
+        let within = match direction {
+            Direction::Down => index.checked_add(1).filter(|&i| i < origin_rows.len()),
+            Direction::Up => index.checked_sub(1),
         };
-        let (landed_line, index) = landed;
-        let line_rows = if landed_line == line {
-            line_rows
-        } else {
-            self.line_rows(landed_line)
+        let (line, line_rows, index, anchor) = match within {
+            Some(index) => (
+                origin_line,
+                origin_rows,
+                index,
+                Anchor::Within { origin: from },
+            ),
+            None => {
+                let Some((line, line_rows)) = self.adjacent_line_rows(origin_line, direction)
+                else {
+                    return Step::Edge;
+                };
+                let index = Self::entry_index(direction, line_rows.len());
+                (line, line_rows, index, Anchor::Entered)
+            }
         };
-        let line = landed_line;
         let Some(row) = line_rows.get(index) else {
             assert_invariant!(false, || format!(
                 "a step landed on row {index} of line {line}, which has {} caret rows",
@@ -158,19 +129,6 @@ impl<'a> CaretRows<'a> {
         assert_invariant!(offset != from, || format!(
             "a step {direction:?} from {from:?} landed on its own offset"
         ));
-        let anchor = if line == origin_line {
-            Anchor::Within {
-                origin: from,
-                rows: moved,
-            }
-        } else {
-            Anchor::Entered {
-                rows: match direction {
-                    Direction::Down => index,
-                    Direction::Up => line_rows.len() - 1 - index,
-                },
-            }
-        };
         Step::To(Landing {
             offset,
             line,
@@ -179,26 +137,41 @@ impl<'a> CaretRows<'a> {
         })
     }
 
-    pub fn land(&self, landing: Landing, desired: VisualCol) -> BufferOffset {
-        let rows_past_entry = match landing.anchor {
-            // The origin's line now lays out around the caret, so retake the step.
-            Anchor::Within { origin, rows } => {
-                return match self.step(origin, desired, landing.direction, rows) {
-                    Step::To(again) => again.offset,
-                    Step::Edge => landing.offset,
-                };
+    fn adjacent_line_rows(&self, from: usize, direction: Direction) -> Option<(usize, Vec<Row>)> {
+        let mut line = from;
+        loop {
+            line = match direction {
+                Direction::Down => Some(line + 1).filter(|&l| l < self.buf.line_count())?,
+                Direction::Up => line.checked_sub(1)?,
+            };
+            let rows = self.line_rows(line);
+            if !rows.is_empty() {
+                return Some((line, rows));
             }
-            Anchor::Entered { rows } => rows,
-        };
-        let line_rows = self.line_rows(landing.line);
-        let last = line_rows.len().saturating_sub(1);
-        let index = match landing.direction {
-            Direction::Down => rows_past_entry.min(last),
-            Direction::Up => last - rows_past_entry.min(last),
-        };
-        line_rows
-            .get(index)
-            .map_or(landing.offset, |row| row.pick(desired))
+        }
+    }
+
+    fn entry_index(direction: Direction, rows: usize) -> usize {
+        match direction {
+            Direction::Down => 0,
+            Direction::Up => rows.saturating_sub(1),
+        }
+    }
+
+    pub fn land(&self, landing: Landing, desired: VisualCol) -> BufferOffset {
+        match landing.anchor {
+            // The origin's line now lays out around the caret, so retake the step.
+            Anchor::Within { origin } => match self.step(origin, desired, landing.direction) {
+                Step::To(again) => again.offset,
+                Step::Edge => landing.offset,
+            },
+            Anchor::Entered => {
+                let line_rows = self.line_rows(landing.line);
+                line_rows
+                    .get(Self::entry_index(landing.direction, line_rows.len()))
+                    .map_or(landing.offset, |row| row.pick(desired))
+            }
+        }
     }
 
     fn row_index(&self, line_rows: &[Row], offset: BufferOffset) -> usize {

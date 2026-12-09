@@ -1,7 +1,7 @@
 use std::num::NonZeroUsize;
 
 use rune_core::buffer::Buffer;
-use rune_core::coords::{BufferOffset, DisplayRow};
+use rune_core::coords::{BufferOffset, DisplayRow, VisualCol};
 use rune_core::cursor::{Cursor, CursorSet};
 use rune_md::element::doc::ViewSnapshots;
 use rune_md::snapshot::{CaretRows, Direction, Step};
@@ -10,13 +10,17 @@ use crate::document::Document;
 use crate::keymap::Extend;
 use crate::viewport::ScrollMode;
 
-/// What a vertical motion did: some cursor moved, or every cursor already
-/// sat on the last caret row that way and nothing changed.
 #[must_use]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Vertical {
     Moved,
     Edge,
+}
+
+#[derive(Clone, Copy)]
+enum AtEdge {
+    Stay,
+    DocumentEdge,
 }
 
 fn moved_to(c: Cursor, offset: BufferOffset, extend: Extend) -> Cursor {
@@ -39,43 +43,42 @@ fn document_edge(buf: &Buffer, direction: Direction) -> BufferOffset {
     }
 }
 
-/// A full viewport minus one row of overlap for context.
 pub(crate) fn page_step(doc: &Document) -> NonZeroUsize {
     NonZeroUsize::new(usize::from(doc.viewport.height).saturating_sub(1))
         .unwrap_or(NonZeroUsize::MIN)
 }
 
-/// Moves every cursor `rows` caret rows. Reveal follows the caret, so the
-/// line a cursor lands on can reflow the moment it arrives (a table shows
-/// its raw rows, a heading its `# `). The step is therefore taken in the
-/// view the user sees, and the landing is then re-resolved on the same
-/// line in the settled view (`CaretRows::land`). A cursor with no
-/// caret row that way goes to the document's edge in that direction.
 fn move_rows(
     doc: &mut Document,
     extend: Extend,
     direction: Direction,
-    rows: NonZeroUsize,
+    at_edge: AtEdge,
 ) -> Vertical {
+    // Reveal follows the caret, so a landing line can reflow on arrival: step in
+    // the view the user sees, then re-land on the same line in the settled view.
     let original: Vec<Cursor> = doc.cursors().all().to_vec();
     let view = doc.view();
     let steps: Vec<Step> = {
         let caret_rows = CaretRows::new(&view, doc.buffer());
         original
             .iter()
-            .map(|c| caret_rows.step(c.position, c.desired_col, direction, rows))
+            .map(|c| caret_rows.step(c.position, c.desired_col, direction))
             .collect()
     };
     if steps.iter().all(|step| *step == Step::Edge) {
         return Vertical::Edge;
     }
     let edge = document_edge(doc.buffer(), direction);
+    let stranded = |c: Cursor| match at_edge {
+        AtEdge::Stay => c,
+        AtEdge::DocumentEdge => moved_to(c, edge, extend),
+    };
     let measured: Vec<Cursor> = original
         .iter()
         .zip(&steps)
         .map(|(&c, step)| match step {
             Step::To(landing) => moved_to(c, landing.offset, extend),
-            Step::Edge => moved_to(c, edge, extend),
+            Step::Edge => stranded(c),
         })
         .collect();
     doc.move_cursors_closing_undo_group(CursorSet::new_from(&measured));
@@ -87,15 +90,13 @@ fn move_rows(
         .zip(&steps)
         .map(|(&c, step)| match step {
             Step::To(landing) => moved_to(c, caret_rows.land(*landing, c.desired_col), extend),
-            Step::Edge => moved_to(c, edge, extend),
+            Step::Edge => stranded(c),
         })
         .collect();
     doc.move_cursors_closing_undo_group(CursorSet::new_from(&landed));
     Vertical::Moved
 }
 
-/// Moves every cursor to the document's start or end, the fallback a
-/// vertical motion takes once no caret row is left that way.
 pub fn to_document_edge(doc: &mut Document, extend: Extend, direction: Direction) -> Vertical {
     let edge = document_edge(doc.buffer(), direction);
     let before: Vec<Cursor> = doc.cursors().all().to_vec();
@@ -108,21 +109,73 @@ pub fn to_document_edge(doc: &mut Document, extend: Extend, direction: Direction
 }
 
 pub fn line_up(doc: &mut Document, extend: Extend) -> Vertical {
-    move_rows(doc, extend, Direction::Up, NonZeroUsize::MIN)
+    let at_edge = match extend {
+        Extend::No => AtEdge::Stay,
+        Extend::Yes => AtEdge::DocumentEdge,
+    };
+    move_rows(doc, extend, Direction::Up, at_edge)
 }
 
 pub fn line_down(doc: &mut Document, extend: Extend) -> Vertical {
-    move_rows(doc, extend, Direction::Down, NonZeroUsize::MIN)
+    move_rows(doc, extend, Direction::Down, AtEdge::DocumentEdge)
 }
 
 pub fn page_up(doc: &mut Document, extend: Extend) -> Vertical {
-    let rows = page_step(doc);
-    move_rows(doc, extend, Direction::Up, rows)
+    page(doc, extend, Direction::Up)
 }
 
 pub fn page_down(doc: &mut Document, extend: Extend) -> Vertical {
-    let rows = page_step(doc);
-    move_rows(doc, extend, Direction::Down, rows)
+    page(doc, extend, Direction::Down)
+}
+
+fn page(doc: &mut Document, extend: Extend, direction: Direction) -> Vertical {
+    let rows = page_step(doc).get();
+    let original: Vec<Cursor> = doc.cursors().all().to_vec();
+    let view = doc.view();
+    let targets: Vec<Option<BufferOffset>> = {
+        let caret_rows = CaretRows::new(&view, doc.buffer());
+        original
+            .iter()
+            .map(|c| page_target(&caret_rows, c, direction, rows))
+            .collect()
+    };
+    if targets.iter().all(Option::is_none) {
+        return Vertical::Edge;
+    }
+    let edge = document_edge(doc.buffer(), direction);
+    let paged: Vec<Cursor> = original
+        .iter()
+        .zip(&targets)
+        .map(|(&c, target)| moved_to(c, target.unwrap_or(edge), extend))
+        .collect();
+    doc.move_cursors_closing_undo_group(CursorSet::new_from(&paged));
+    Vertical::Moved
+}
+
+type Resolve<'a> = fn(&CaretRows<'a>, DisplayRow, VisualCol) -> BufferOffset;
+
+fn page_target<'a>(
+    caret_rows: &CaretRows<'a>,
+    c: &Cursor,
+    direction: Direction,
+    rows: usize,
+) -> Option<BufferOffset> {
+    let from = caret_rows.place(c.position.get()).display_row;
+    let progressed = |offset: &BufferOffset| {
+        let row = caret_rows.place(offset.get()).display_row;
+        match direction {
+            Direction::Down => row > from,
+            Direction::Up => row < from,
+        }
+    };
+    let desired = c.desired_col;
+    let (target, within, beyond): (DisplayRow, Resolve<'a>, Resolve<'a>) = match direction {
+        Direction::Down => (from + rows, CaretRows::at_or_above, CaretRows::at_or_below),
+        Direction::Up => (from - rows, CaretRows::at_or_below, CaretRows::at_or_above),
+    };
+    Some(within(caret_rows, target, desired))
+        .filter(progressed)
+        .or_else(|| Some(beyond(caret_rows, target, desired)).filter(progressed))
 }
 
 fn display_row_of(view: &ViewSnapshots, buf: &Buffer, offset: usize) -> DisplayRow {
@@ -135,11 +188,6 @@ fn cursor_display_row(doc: &Document, view: &ViewSnapshots) -> DisplayRow {
     display_row_of(view, doc.buffer(), doc.cursors().primary().position.get())
 }
 
-/// Moves `scroll_row` by `delta` DISPLAY rows (`scroll_row` indexes
-/// `DisplaySnapshot::rows`, table borders included — not the wrap rows
-/// directly), clamped to `[0, total_rows - 1]`, and arms
-/// `ScrollMode::Independent` so the per-batch settle snaps the cursor onto
-/// screen instead of scrolling the viewport back to it.
 pub fn scroll_lines(doc: &mut Document, delta: isize) {
     let total = doc.view().display.total_rows();
     let max_row = DisplayRow(total.saturating_sub(1));
@@ -175,8 +223,6 @@ pub fn scroll_half_page_down(doc: &mut Document) {
     scroll_lines(doc, step);
 }
 
-/// Sets `scroll_row` directly to `target_row` — an absolute DISPLAY row,
-/// not a delta — and arms `Independent` mode.
 fn scroll_to(doc: &mut Document, target_row: DisplayRow) {
     let total = doc.view().display.total_rows();
     let max_row = DisplayRow(total.saturating_sub(1));
@@ -189,12 +235,9 @@ fn display_row_of_byte(doc: &mut Document, target: usize) -> DisplayRow {
     display_row_of(&view, doc.buffer(), target)
 }
 
-/// Scrolls the viewport so the DISPLAY row containing byte offset `target`
-/// is visible — merge mode's own "jump to a hunk" primitive. Unlike every
-/// other command in this module, never touches a cursor: moving it here
-/// would pollute the next journal step's `cursors_before`, corrupting
-/// undo's reopen-the-hunk-you-just-resolved behavior.
 pub(crate) fn scroll_to_byte_offset(doc: &mut Document, target: usize) {
+    // Never moves a cursor: the next journal step's cursors_before must still
+    // reopen the hunk an undo restores.
     let row = display_row_of_byte(doc, target);
     scroll_to(doc, row);
 }

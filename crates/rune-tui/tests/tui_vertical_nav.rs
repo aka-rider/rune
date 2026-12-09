@@ -164,6 +164,53 @@ fn up_from_below_a_wrapped_table_lands_on_the_last_row_of_its_last_line() {
     );
 }
 
+#[test]
+fn up_leaves_a_cursor_on_the_first_row_in_place_while_another_moves() {
+    let content = "one\ntwo\nthree\n";
+    let three = content.find("three").unwrap();
+    let mut app = app_at(content, 0, 80);
+    app.active_doc_mut()
+        .move_cursors_closing_undo_group(CursorSet::new_from_positions(&[1, three]));
+    app.sync_view();
+
+    press(&mut app, KeyCode::Up, Mods::NONE);
+
+    assert_eq!(positions(&app), vec![1, content.find("two").unwrap()]);
+    assert_eq!(focus::target(&app), FocusTarget::Editor);
+
+    press(&mut app, KeyCode::Up, Mods::NONE);
+    press(&mut app, KeyCode::Up, Mods::NONE);
+
+    assert_eq!(positions(&app), vec![0, 1]);
+    assert_eq!(focus::target(&app), FocusTarget::Title);
+}
+
+#[test]
+fn page_down_over_a_tall_pivoted_table_moves_at_most_one_screen() {
+    let url = format!("https://{}", "a".repeat(40));
+    let records: String = (0..60)
+        .map(|i| format!("| r{i} | quick brown fox | {url} |\n"))
+        .collect();
+    let content = format!("intro\n\n| Name | Notes | URL |\n| --- | --- | --- |\n{records}");
+    let mut app = app_at(&content, 0, 20);
+    let page = usize::from(app.active_doc().viewport.height) - 1;
+
+    press(&mut app, KeyCode::PageDown, Mods::NONE);
+
+    let line = app
+        .active_doc()
+        .buffer()
+        .offset_to_line_col(caret(&app))
+        .line;
+    let first_record = 4;
+    let records_per_page = page / 4 + 1;
+    assert!(
+        (first_record..=first_record + records_per_page).contains(&line),
+        "PageDown over {page} display rows of 4-row pivoted records must land within \
+         {records_per_page} records of the table's first, landed on line {line}"
+    );
+}
+
 fn type_str(app: &mut App, text: &str) {
     for c in text.chars() {
         press(app, KeyCode::Char(c), Mods::NONE);
