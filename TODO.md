@@ -77,35 +77,21 @@ the blockquote arm of the emitter pushes the bar onto each of its lines. `table_
 a quoted table fits the pane today; when the bar is drawn, the layout width must shrink by the decor's cells
 in the same change (one "content width available to a line" in `emit_table`).
 
-## Persistent undo: a long session's journal is never trimmed while it runs
+## Persistent undo: shared-row support outlives the last route that shares a row
 
-`history::replay` keeps a window of the lineage: the 1000 nearest done steps counted back from the undo
-pointer and the 1000 nearest redo steps after it. Rows outside the window are deleted only by
-`history::trim_to_cap`, which every dead-session takeover (a file, a draft, or `scratch` recovery) reaches
-through `succession::take_over_lineage`, once per restart. A running session is never trimmed, so its
-`events` table grows with the length of the session. Every reopen reads and verifies every row after the
-snapshot nearest the window floor, so the cost of a reopen and the size of the store grow with it.
+An external rename that leaves an unsettled tab at the old path now moves that tab to a draft row of
+its own (`reunite::give_own_row`) once the fresh tab at the new path has bound the file's row. The
+new tab cannot be the one that moves: `documents` keeps `path` and `(inode, device)` unique, and the
+row has already moved to the new path. Two gaps remain:
 
-The writer cannot trim as it appends today. The in-memory `rune_core::undo::Journal` has no cap, so a live
-tab can still undo to a step the writer would have deleted, and each `BindingToken` resolves its local undo
-positions to durable seqs through `DocUndoState`. A fix needs both: cap `Journal` at the same 1000 steps and
-shift `DocUndoState` when the oldest steps fall off, then trim in the writer's append transaction.
-
-## Persistent undo: two tabs bound to one recovery row share one undo position
-
-Opening a hard link of an open file now switches to the open tab, so hard links no longer put two tabs on
-one recovery-store row. One route remains: an external rename leaves a dirty tab at the old path, the user
-opens the new name, and `reunite_external_rename` keeps both tabs ("it is open in another tab with
-unsettled changes, so both tabs were kept"). Both tabs then bind to one row, and the writer keeps a single
-`current_seq` per (session, row), so an undo or redo in either tab moves the other's durable position.
-`undo_shared_row_drift.rs` pins that A's undo keeps B's earlier edit.
-
-"Key the undo position by binding token" does not fix it: recovery reads one content per row, so a
-per-token position still has to pick which tab's stream the row recovers to. Two policies were checked
-and neither landed: re-bridge on every undo or redo while `App::documents_bound_to(db_id)` has 2+ tabs (the
-row then holds exactly what the acting tab shows, but B's unsaved text drops out of recovery), or keep
-position moves and accept the union. Decide whether the kept-both-tabs case should instead give the new
-tab its own row.
+- When the old-path tab has a save in flight or an active merge, it is not moved, so both tabs still
+  bind one row and share one undo position. Moving it then needs the save or merge to finish first.
+- No chokepoint refuses a second binding of a bound row, so the shared-row machinery is still live
+  code: `resolve_drift`'s `documents_bound_to(db_id).len() > 1` branch, the joining half of
+  `install_or_join_file_binding`, the probe fan-out in `finish_ack`, and the tests that fabricate a
+  shared row through `set_doc_db_for_test` (`g7_shared_file_baseline.rs`, `db_wiring_cas_baseline.rs`).
+  Once the first gap is closed, bind through one function that refuses a bound row, and delete the
+  rest.
 
 ## The Tabs pane can still hide the preview row in two layouts
 
@@ -191,18 +177,6 @@ Today a human merges to `main` on the forge and `cut-release.yml` runs on GitHub
 (`homepage` and `repository` are both `https://github.com/aka-rider/rune`). It is a warning, not an error, so
 `make lint` passes. Fix: drop `homepage` from that manifest, or keep it and drop `repository`, after checking
 that the release tooling (`cargo-dist`, the Homebrew formula) does not read the one that goes.
-
-## A failed undo-history replay turns into "no history" without a reason
-
-`crates/rune-db/src/history.rs` calls `reapply_verified(...).ok()?` at two places, near lines 241 and 255. A
-replay that fails therefore returns `None`, the same value as a document that has no undo history. The
-error says why the replay failed: a mismatched deleted text, or an edit out of bounds. It is dropped, so
-nothing reports it to the user or to a log, and nothing can tell a corrupt history apart from an empty one.
-Since the in-place apply change, edits that overlap after earlier edits shifted them are refused, so a
-corrupt row now takes this path too.
-
-Fix: return the error to the caller, which reports it with the history-loss warning it already posts for the
-user (`HistoryLoss`), at its severity.
 
 ## `make test` and `make test-fuzz` do not run in the devbox
 

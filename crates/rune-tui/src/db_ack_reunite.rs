@@ -10,26 +10,27 @@ use rune_db::LoadResult;
 /// finds the same file by inode and reports `renamed_from = O`. The tab at
 /// O carries the user's undo history, so it follows its file to N and the
 /// just-minted duplicate retires — unless either side holds anything
-/// unsettled, in which case nothing is touched and both tabs stay.
+/// unsettled, in which case both tabs stay and the tab at O moves to a
+/// recovery row of its own once the fresh tab has bound the file's row.
 pub(super) fn reunite_external_rename(
     app: &mut App,
     id: DocumentId,
     load_result: &LoadResult,
     purpose: LoadPurpose,
     effects: &mut crate::runtime::Effects,
-) -> bool {
+) -> Reunion {
     let Some(renamed_from) = load_result.renamed_from.as_deref() else {
-        return false;
+        return Reunion::Apart;
     };
     if !matches!(purpose, LoadPurpose::Recover) {
-        return false;
+        return Reunion::Apart;
     }
     let old_path = std::path::Path::new(renamed_from);
     let Some(new_path) = app.doc(id).and_then(Document::resolved_path).cloned() else {
-        return false;
+        return Reunion::Apart;
     };
     if new_path.as_path() == old_path {
-        return false;
+        return Reunion::Apart;
     }
     let Some(prior) = app
         .documents
@@ -37,7 +38,7 @@ pub(super) fn reunite_external_rename(
         .find(|(other, doc)| **other != id && doc.path() == Some(old_path))
         .map(|(other, _)| *other)
     else {
-        return false;
+        return Reunion::Apart;
     };
     let (old_label, new_label) = rename_labels(old_path, new_path.as_path());
     let fresh_untouched = app
@@ -55,7 +56,7 @@ pub(super) fn reunite_external_rename(
                 "{old_label} was renamed to {new_label} on disk \u{2014} it is open in another tab with unsettled changes, so both tabs were kept"
             ),
         );
-        return false;
+        return Reunion::KeptBoth { prior };
     }
     app.rebind_document_path(prior, new_path.clone());
     let _ = crate::workspace::close_now(app, id, effects);
@@ -67,7 +68,22 @@ pub(super) fn reunite_external_rename(
         app,
         format!("{old_label} was renamed to {new_label} on disk \u{2014} its open tab followed"),
     );
-    true
+    Reunion::Followed
+}
+
+pub(super) enum Reunion {
+    Apart,
+    Followed,
+    KeptBoth { prior: DocumentId },
+}
+
+pub(super) fn give_own_row(app: &mut App, prior: DocumentId, shared_row: i64) {
+    let busy = app.doc(prior).is_none_or(Document::save_in_flight) || app.merge.doc() == Some(prior);
+    if busy || app.doc_db_id(prior) != Some(shared_row) {
+        return;
+    }
+    detach_file_binding(app, prior);
+    crate::db_enqueue::create_scratch(app, prior);
 }
 
 fn rename_labels(old: &std::path::Path, new: &std::path::Path) -> (String, String) {

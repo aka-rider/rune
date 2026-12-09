@@ -30,8 +30,16 @@ pub fn handle_load_ack(
         );
         return;
     }
-    if reunite::reunite_external_rename(app, id, &load_result, issue.purpose, effects) {
-        return;
+    let reunion = reunite::reunite_external_rename(app, id, &load_result, issue.purpose, effects);
+    let shared_row = load_result.doc_id.0;
+    match reunion {
+        reunite::Reunion::Followed => return,
+        reunite::Reunion::KeptBoth { prior } => {
+            adopt_load(app, id, load_result, Some(issue.issued_version));
+            reunite::give_own_row(app, prior, shared_row);
+            return;
+        }
+        reunite::Reunion::Apart => {}
     }
     match issue.purpose {
         LoadPurpose::Rebaseline { expect_row } => {

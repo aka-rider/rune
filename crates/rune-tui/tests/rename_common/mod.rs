@@ -17,7 +17,7 @@
 //! consumers named below pull it in too, and so do three
 //! `set_doc_db_for_test` consumers entirely outside the Rename suite:
 //! `db_wiring_rebind_replica.rs`, `db_wiring_undo_rebase.rs`,
-//! `undo_shared_row_drift.rs`.
+//! `undo_clean_reload_drift.rs`.
 //!
 //! Two layers live here, each its own submodule (this module's own 500-line
 //! budget forced the split): [`session`] is the primary one — real stores,

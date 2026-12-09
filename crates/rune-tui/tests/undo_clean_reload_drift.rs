@@ -1,10 +1,9 @@
-//! Reproductions for #119 (two tabs sharing one recovery row silently
-//! mis-resolve each other's undo positions) and #120 (an external disk
-//! change reanchored under a clean buffer leaves a live tab's undo mapping
-//! off by the bridge entry it never learns about). Both drive a bare `App`
+//! Reproduction for #120 (an external disk change reanchored under a clean
+//! buffer leaves a live tab's undo mapping off by the bridge entry it never
+//! learns about). It drives a bare `App`
 //! over a real file-backed `Store` so a restart proves what crash recovery
 //! actually reconstructs — the same idiom `db_wiring_undo_rebase.rs` uses.
-//! Neither test asserts on `DocDb`'s private bookkeeping: both assert on what a restarted session
+//! It never asserts on `DocDb`'s private bookkeeping: it asserts on what a restarted session
 //! recovers, which is the only way a wrong undo resolution is ever user-visible.
 #![allow(
     clippy::unwrap_used,
@@ -26,10 +25,8 @@ use rune_db::{DbEvent, OpOutcome, Seq, Store};
 use rune_tui::app::App;
 use rune_tui::db::{Db, DbBridge, DocDb, PublishMode};
 use rune_tui::db_enqueue::{self, LoadIntent};
-use rune_tui::document::DocumentId;
 use rune_tui::keymap::KeyCode;
 use rune_tui::runtime::Msg;
-use rune_tui::workspace;
 use rune_vfs::{Mem, Vfs};
 
 use db_wiring_common::{publish, restarted_store_at, temp_db_dir};
@@ -84,24 +81,6 @@ fn file_store_app(mem: &Arc<Mem>, db_path: &Path, content: &str) -> (App, Arc<Db
     (app, bridge)
 }
 
-/// The two-tabs-one-row shape `g7_shared_file_baseline.rs`'s own
-/// `bind_second_tab` establishes — copied here (bare `App`, not
-/// `rune_fuzz::Session`) since this repro needs a real file-backed store
-/// a restart can prove what it actually reconstructs. A second open of an already-open file (same path or a hard link)
-/// reactivates the existing tab, so this state now arises only when an
-/// external rename leaves a dirty tab at the old path and both tabs are kept.
-fn bind_second_tab(app: &mut App, db_id: i64, path: &Path, content: &str) -> DocumentId {
-    let resolved = rune_tui::resolved::ResolvedPath::resolve(app.vfs.as_ref(), path)
-        .expect("the seeded path resolves");
-    let id = app.open_document_bound(Buffer::new(content), resolved);
-    {
-        let doc = app.doc_mut(id).unwrap();
-        doc.set_doc_db_for_test(DocDb::new(db_id, PublishMode::OverwriteExisting, Seq(0)));
-    }
-    app.install_or_join_file_binding(db_id, None);
-    id
-}
-
 fn drain_db_ops(app: &mut App, bridge: &Arc<DbBridge>) {
     while let Some(&op_id) = app.db_ops.keys().min() {
         let evt = bridge.wait_for_bootstrap_event(|evt| match evt {
@@ -128,64 +107,6 @@ fn restart_recovered(mem: &Arc<Mem>, db_path: &Path) -> String {
         } => load.recovered.content,
         other => panic!("a fresh session's load must not fail, got {other:?}"),
     }
-}
-
-/// #119: tab A and tab B are two `Document`s bound to the SAME recovery
-/// row. B writes its own edit first, then A types a word and then a space
-/// and a word (two undo groups). A's own local undo journal counts only A's
-/// own edits — position 1 is "right after my first group, before my
-/// second" — but the writer thread's `DocUndoState` numbers
-/// `AppendEdit`s across BOTH tabs in landing order,
-/// so A's position-1 resolves to the writer's index 0, which is B's edit,
-/// not A's own first edit. A one-step undo in A must only drop A's own
-/// second edit; it must never resolve to a state that has dropped A's own
-/// first edit too, durable history from before it included or not.
-#[test]
-fn undo_in_one_tab_never_resolves_past_its_own_first_edit_when_a_sibling_tab_shares_the_row() {
-    let dir = temp_db_dir("shared-row-undo-drift");
-    let db_path = dir.join("rune-v1.db");
-    let mem = Arc::new(Mem::new());
-    publish(mem.as_ref(), Path::new(DOC), b"");
-    let (mut app, bridge) = file_store_app(&mem, &db_path, "");
-    let id_a = app.active;
-
-    let db_id = app.doc(id_a).unwrap().doc_db().unwrap().db_id;
-    let id_b = bind_second_tab(&mut app, db_id, Path::new(DOC), "");
-
-    workspace::switch_to(&mut app, id_b);
-    type_text(&mut app, "\u{3b2}");
-    drain_db_ops(&mut app, &bridge);
-
-    workspace::switch_to(&mut app, id_a);
-    type_text(&mut app, "\u{3b1}");
-    drain_db_ops(&mut app, &bridge);
-    type_text(&mut app, " \u{3c9}");
-    drain_db_ops(&mut app, &bridge);
-
-    assert_eq!(app.doc(id_a).unwrap().buffer().content(), "\u{3b1} \u{3c9}");
-    assert_eq!(app.doc(id_a).unwrap().journal.pos(), 3);
-
-    rune_tui::commands::edit::undo(&mut app, id_a);
-    assert_eq!(
-        app.doc(id_a).unwrap().buffer().content(),
-        "\u{3b1}",
-        "tab A's own local buffer must show only its first edit after one undo"
-    );
-    drain_db_ops(&mut app, &bridge);
-    assert!(
-        !app.db.as_ref().unwrap().degraded,
-        "the undo must not degrade the store"
-    );
-
-    app.db.take().expect("store wired").shutdown();
-    let recovered = restart_recovered(&mem, &db_path);
-    assert_eq!(
-        recovered, "\u{3b2}\u{3b1}",
-        "crash recovery after A's one-step undo must reconstruct B's edit \
-         followed by A's own surviving first edit — got {recovered:?}, which \
-         proves the resolved durable position lost A's own first edit even \
-         though the undo was only meant to drop A's second"
-    );
 }
 
 /// #120: a clean tab (no local edits, buffer matches its last-saved

@@ -262,6 +262,29 @@ fn a_dirty_tab_at_the_old_name_keeps_both_tabs_and_warns() {
             "old.md was renamed to new.md on disk \u{2014} it is open in another tab with unsettled changes, so both tabs were kept"
         )
     );
+    drain_db_ops(&mut app);
+    let (row_a, row_b) = (app.doc_db_id(a), app.doc_db_id(b));
+    assert!(row_a.is_some() && row_b.is_some(), "both tabs stay recoverable");
+    assert_ne!(row_a, row_b, "no two tabs ever share one recovery row");
+}
+
+fn drain_db_ops(app: &mut App) {
+    while let Some(&op_id) = app.db_ops.keys().min() {
+        let evt = app
+            .db
+            .as_ref()
+            .expect("store present")
+            .bridge
+            .wait_for_bootstrap_event(|evt| match evt {
+                DbEvent::Ok { id, .. } | DbEvent::Err { id, .. } => *id == op_id,
+                DbEvent::Fatal { .. } => true,
+            });
+        crate::app::update(
+            app,
+            crate::runtime::Msg::Db(evt),
+            &mut crate::runtime::Effects::default(),
+        );
+    }
 }
 
 #[test]
