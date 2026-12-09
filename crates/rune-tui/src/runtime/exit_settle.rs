@@ -3,7 +3,7 @@ use std::io::{self, Write};
 use crate::app::App;
 use crate::document::DocumentId;
 
-use super::{Effects, LoopRx, LoopTx, Msg, PublishThreads};
+use super::{Effects, LoopRx, LoopTx, Msg, PublishThreads, QuitSignal};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Waiting {
@@ -67,6 +67,7 @@ enum Wake {
     Idle,
     Redraw,
     Input,
+    ForcedBySignal,
 }
 
 pub fn settle_exit(
@@ -80,9 +81,12 @@ pub fn settle_exit(
     let mut healed = false;
     let mut announced = None;
     let mut wake = Wake::Idle;
-    loop {
+    'wait: loop {
         while let Ok(msg) = rx.try_recv() {
             wake = wake.max(react(app, msg, tx, publishers));
+            if wake == Wake::ForcedBySignal {
+                break 'wait;
+            }
         }
         let waiting = Waiting::of(app, publishers);
         let can_progress = !app.db_ops.is_empty() || publishers.running() > 0;
@@ -109,12 +113,27 @@ pub fn settle_exit(
         }
         announced = Some(waiting);
         let Ok(msg) = rx.recv() else {
-            unreachable!("settle_exit holds a sender of its own channel")
+            break;
         };
         wake = react(app, msg, tx, publishers);
+        if wake == Wake::ForcedBySignal {
+            break;
+        }
+    }
+    if wake == Wake::ForcedBySignal {
+        let unfinished = Waiting::of(app, publishers).describe();
+        let text = if unfinished.is_empty() {
+            "forced exit".to_string()
+        } else {
+            format!("forced exit: stopped waiting for {unfinished}")
+        };
+        crate::messages::warn(app, text);
     }
     for msg in rx.close() {
         react(app, msg, tx, publishers);
+    }
+    if wake == Wake::ForcedBySignal {
+        crate::db_enqueue::heal_journals_for_exit(app);
     }
     report_unfinished(app);
     report_lagging_journals(app);
@@ -200,6 +219,15 @@ fn react(app: &mut App, msg: Msg, tx: &LoopTx, publishers: &PublishThreads) -> W
     publishers.observe(&msg);
     let mut effects = Effects::default();
     let wake = match msg {
+        Msg::Signal(signal) => {
+            let repeated_terminate = signal == QuitSignal::Terminate && app.terminate_requested;
+            crate::app::update(app, Msg::Signal(signal), &mut effects);
+            if repeated_terminate {
+                Wake::ForcedBySignal
+            } else {
+                Wake::Input
+            }
+        }
         Msg::Key(_) | Msg::UnsupportedKey | Msg::Paste(_) | Msg::Mouse(_) | Msg::Quit => {
             Wake::Input
         }

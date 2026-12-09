@@ -208,6 +208,13 @@ pub enum Msg {
         kind: CmdKind,
     },
     Quit,
+    Signal(QuitSignal),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuitSignal {
+    Hangup,
+    Terminate,
 }
 
 #[derive(Debug)]

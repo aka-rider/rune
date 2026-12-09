@@ -206,6 +206,12 @@ pub(crate) fn update_inner(app: &mut App, msg: Msg, effects: &mut Effects) {
         Msg::Quit => {
             app.should_quit = true;
         }
+        Msg::Signal(signal) => {
+            app.should_quit = true;
+            if signal == crate::runtime::QuitSignal::Terminate {
+                app.terminate_requested = true;
+            }
+        }
     }
 }
 
