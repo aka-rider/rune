@@ -12,6 +12,9 @@ use super::palette::{
     RESULTS_KEYS,
 };
 
+const INDEX_BUILD_REPLIES: usize = 3;
+const REPLACE_WALK_FILES: usize = 3;
+
 fn panel_open() -> impl Strategy<Value = KeyInput> {
     prop_oneof![
         Just(FIND_KEY_CTRL),
@@ -68,15 +71,22 @@ pub(super) fn cluster_find() -> impl Strategy<Value = Vec<Action>> {
     )
         .prop_map(|(open, query, keys, results, replace, click)| {
             let mut actions = vec![Action::Key(open), Action::Type(query)];
+            if open == PROJECT_FIND_KEY_CTRL {
+                actions.extend(std::iter::repeat_n(Action::Deliver, INDEX_BUILD_REPLIES));
+            }
             actions.extend(keys);
             if open == PROJECT_FIND_KEY_CTRL {
                 actions.extend(results);
+                actions.push(Action::Deliver);
             }
             if let Some((replacement, keys)) = replace {
                 if open == PROJECT_FIND_KEY_CTRL {
                     actions.push(Action::Key(PROJECT_REPLACE_KEY_CTRL));
                     actions.push(Action::Type(replacement));
                     actions.push(Action::Key(REPLACE_ALL_KEY));
+                    for _ in 0..REPLACE_WALK_FILES {
+                        actions.extend([Action::Deliver, Action::DeliverDbAll]);
+                    }
                 } else {
                     actions.push(Action::Key(REPLACE_KEY_CTRL));
                     actions.push(Action::Type(replacement));

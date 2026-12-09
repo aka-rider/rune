@@ -47,15 +47,16 @@ the panel without the title-blur check. Fix: make that flag writable only throug
 functions (a private-field type like `PaneFocus`), then extend the OVERLAY-TITLE-EXCLUSIVE fuzz
 invariant to cover a navigation that lands while the panel is focused.
 
-## The fuzzer never sees project search results
+## The fuzzer still drops four effect kinds and never fires the search debounce
 
-`driver/step_exec.rs` drops every `CmdKind::ProjectIndex` and `CmdKind::ProjectQuery` the update
-loop spawns, and the session fixture seeds one file with no project root. So `cluster_find`'s
-Workspace-filter steps (open the top hit, `⇧⏎` replace-all across files) always run against an empty
-result list, and `FIND-REPLACE-NO-DISK` / `FIND-WALK-DRAINS` hold trivially. Fix candidates: seed a
-small multi-file `Mem` project under a root in `Session::open` and run the index/query cmds inline
-the way `ReadFile` replies are already driven, so a real walk (tab limit, queued loads, evicted
-origin) is reachable from generated sessions.
+The session driver now parks `ReadDir`, `ReadFile`, `ProjectIndex` and `ProjectQuery` cmds and answers
+them on `Action::Deliver`. Four kinds are still dropped without a reply: `ImageDecode`, `ImageEncode`,
+`SearchHistory` and `BootstrapView`. Each needs its own reply path (the history ones read through the
+store's reader thread, so a replay must wait for that thread first). Also, the app's timers have no
+channel in the fuzz session, so `ProjectSearchDebounce` never fires: a query typed after the index has
+finished never reaches `ProjectQuery`. Fix candidate: an `Action` that delivers a `Msg::Timer` for it,
+like `ConfirmTimeout`. The invariants `FIND-REPLACE-NO-DISK` and `FIND-WALK-DRAINS` only look at the
+seed document's file, not at the seeded sibling files.
 
 ## `syntax_to_wrap` mixes column units on rendered table lines
 
@@ -102,9 +103,13 @@ root-caused.
 
 One 1500-case `make test-fuzz` run reported `SAVE-CLEAN-MATCHES-DISK` with `disk=None
 content="h {feff}hello"`: the buffer held a U+FEFF byte-order mark mid-text and the invariant found
-no disk content to compare it against. The run's artifact was not kept and the failure has not
-reproduced since (the default 512-case run passes), so there is no script. Next step: rerun with a
-large `RC=` and a few `RS=` seeds until it recurs, then keep the artifact and root-cause it.
+no disk content to compare it against. `disk=None` means the seed path no longer existed on the
+fake disk (for example after a trash or rename) while the document stayed clean after a save. The run's artifact was not
+kept and the failure has not reproduced since: 1,300 more cases (one unpinned 400-case run, and `RS=11`,
+`RS=22`, `RS=33` at 300 cases each, all after the fuzzer began answering project search effects) all
+passed. There is no script. Next step: rerun with a large `RC=` and more `RS=` seeds until it recurs,
+then keep the artifact and root-cause it. Check first whether the invariant should skip a seed path
+that a trash or rename removed.
 
 ## Word wrap off: a very long line costs O(line) per frame
 

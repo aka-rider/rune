@@ -114,3 +114,13 @@ pub(super) fn discharge_pending_highlight(state: &mut State) -> Option<(Msg, Msg
     };
     Some((msg, tag))
 }
+
+pub(super) fn discharge_pending_read(state: &mut State) -> Option<(Msg, MsgTag)> {
+    while let Some(cmd) = state.pending_reads.pop_front() {
+        let kind = cmd.kind();
+        if let Some(msg) = cmd.run() {
+            return Some((msg, MsgTag::ReadReply { kind }));
+        }
+    }
+    None
+}

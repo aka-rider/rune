@@ -12,7 +12,7 @@ use rune_tui::keymap::{KeyCode, KeyInput, Mods};
 use rune_tui::pointer::{MouseButton, MouseInput, MouseKind};
 use rune_tui::runtime::Cmd;
 use rune_tui::workspace;
-use rune_vfs::{Mem, Vfs, VfsTestExt};
+use rune_vfs::{Mem, Vfs};
 
 use crate::action::Action;
 use crate::guard;
@@ -24,6 +24,7 @@ use super::RunResult;
 use super::boot_app::boot_app;
 use super::checks;
 use super::in_flight::discharge_in_flight;
+use super::sibling_seed::seed_project;
 use super::store_home::StoreHome;
 use super::store_ops::{drain_all_db_ops, drain_all_pending_setup, open_file_store, open_store};
 
@@ -44,6 +45,7 @@ pub(super) struct State {
     pub(super) pending_rename: Option<Cmd>,
     pub(super) pending_trash: Option<Cmd>,
     pub(super) pending_highlights: std::collections::VecDeque<Cmd>,
+    pub(super) pending_reads: std::collections::VecDeque<Cmd>,
     pub(super) saves_delivered_ok: usize,
     pub(super) steps: usize,
     pub(super) seed_doc: DocumentId,
@@ -125,6 +127,7 @@ fn new_state(app: App, seed: Seed, seed_doc: DocumentId, draft_doc: DocumentId) 
         pending_rename: None,
         pending_trash: None,
         pending_highlights: std::collections::VecDeque::new(),
+        pending_reads: std::collections::VecDeque::new(),
         saves_delivered_ok: 0,
         steps: 0,
         seed_doc,
@@ -145,17 +148,17 @@ impl Session {
     pub fn open(path: &str, content: &str) -> Session {
         let path = PathBuf::from(path);
         let mem = Arc::new(Mem::new());
-        let _ = mem.save_atomic(&path, &rune_core::codec::encode(content));
+        let seeded = seed_project(&mem, &path, content);
         let vfs: Arc<dyn Vfs + Send + Sync> = Arc::clone(&mem) as Arc<dyn Vfs + Send + Sync>;
 
         let (bridge, db) = open_store(&vfs);
-        Session::boot(mem, path, content.to_string(), bridge, db, None)
+        Session::boot(mem, path, content.to_string(), bridge, db, None, seeded)
     }
 
     pub fn open_restartable(path: &str, content: &str) -> Result<Session, String> {
         let path = PathBuf::from(path);
         let mem = Arc::new(Mem::new());
-        let _ = mem.save_atomic(&path, &rune_core::codec::encode(content));
+        seed_project(&mem, &path, content)?;
         let vfs: Arc<dyn Vfs + Send + Sync> = Arc::clone(&mem) as Arc<dyn Vfs + Send + Sync>;
 
         let home = StoreHome::create().map_err(|e| format!("restart store home: {e}"))?;
@@ -167,6 +170,7 @@ impl Session {
             bridge,
             Some(db),
             Some(home),
+            Ok(()),
         ))
     }
 
@@ -177,7 +181,7 @@ impl Session {
             .ok()
             .map_or_default(rune_core::codec::decode);
         let bridge = Arc::clone(&db.bridge);
-        Session::boot(mem, path, content, bridge, Some(db), None)
+        Session::boot(mem, path, content, bridge, Some(db), None, Ok(()))
     }
 
     pub fn open_without_store(path: &str, mem: Arc<Mem>) -> Session {
@@ -186,7 +190,15 @@ impl Session {
             .read(&path)
             .ok()
             .map_or_default(rune_core::codec::decode);
-        Session::boot(mem, path, content, DbBridge::bootstrap(), None, None)
+        Session::boot(
+            mem,
+            path,
+            content,
+            DbBridge::bootstrap(),
+            None,
+            None,
+            Ok(()),
+        )
     }
 
     fn new_app(
@@ -264,9 +276,11 @@ impl Session {
         bridge: Arc<DbBridge>,
         db: Option<rune_tui::db::Db>,
         store_home: Option<StoreHome>,
+        seeded: Result<(), String>,
     ) -> Session {
         let vfs: Arc<dyn Vfs + Send + Sync> = Arc::clone(&mem) as Arc<dyn Vfs + Send + Sync>;
-        let (mut app, manual_clock) = match Session::new_app(&vfs, db) {
+        let booted = seeded.and_then(|()| Session::new_app(&vfs, db));
+        let (mut app, manual_clock) = match booted {
             Ok(booted) => booted,
             Err(why) => {
                 let seed = Seed {

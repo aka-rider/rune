@@ -188,6 +188,7 @@ fn relaunch(state: &mut State, db_path: &Path, files: &[PathBuf]) -> Result<Rela
     state.pending_rename = None;
     state.pending_trash = None;
     state.pending_highlights.clear();
+    state.pending_reads.clear();
     state.rediverge = invariant::RedivergenceTracker::default();
     state.divergent_save = invariant::DivergentSaveTracker::default();
     Ok(Relaunched { exit_errors })

@@ -9,7 +9,7 @@
 use rune_tui::document::DocumentId;
 use rune_tui::keymap::{Command, KeyInput};
 use rune_tui::pointer::MouseInput;
-use rune_tui::runtime::PasteTarget;
+use rune_tui::runtime::{CmdKind, PasteTarget};
 
 /// Which message the driver just settled, tagged with everything a checker
 /// needs but `Msg` itself can't carry.
@@ -123,6 +123,9 @@ pub enum MsgTag {
     /// trash actually resolves within a session.
     TrashDone,
     PaletteRecentsLoaded,
+    ReadReply {
+        kind: CmdKind,
+    },
 }
 
 /// One completed save, with the file it wrote. The bytes the save was handed

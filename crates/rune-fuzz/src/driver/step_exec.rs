@@ -201,16 +201,17 @@ pub(super) fn step_and_check(
             CmdKind::Highlight => {
                 state.pending_highlights.push_back(cmd);
             }
-            CmdKind::ClipboardRead
-            | CmdKind::OpenExternal
-            | CmdKind::ReadDir
+            CmdKind::ReadDir
             | CmdKind::ReadFile
-            | CmdKind::ImageDecode
+            | CmdKind::ProjectIndex
+            | CmdKind::ProjectQuery => {
+                state.pending_reads.push_back(cmd);
+            }
+            CmdKind::ClipboardRead | CmdKind::OpenExternal => {}
+            CmdKind::ImageDecode
             | CmdKind::ImageEncode
             | CmdKind::SearchHistory
-            | CmdKind::BootstrapView
-            | CmdKind::ProjectIndex
-            | CmdKind::ProjectQuery => {}
+            | CmdKind::BootstrapView => {}
         }
     }
 

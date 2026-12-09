@@ -5,6 +5,7 @@ mod in_flight;
 mod restart;
 mod seed_scope;
 mod session;
+mod sibling_seed;
 mod step_exec;
 mod store_home;
 mod store_ops;

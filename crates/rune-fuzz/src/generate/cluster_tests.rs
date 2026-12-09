@@ -171,6 +171,36 @@ fn cluster_find_sessions_settle_and_reach_the_replace_field() {
 }
 
 #[test]
+fn a_workspace_find_cluster_answers_the_index_build_right_after_the_query_is_typed() {
+    let mut runner = TestRunner::default();
+    let mut workspace_clusters = 0;
+
+    for _ in 0..48 {
+        let tree = cluster_find()
+            .new_tree(&mut runner)
+            .expect("cluster_find strategy generation failed");
+        let actions = tree.current();
+        if actions.first() != Some(&Action::Key(super::super::palette::PROJECT_FIND_KEY_CTRL)) {
+            continue;
+        }
+        workspace_clusters += 1;
+        assert!(
+            matches!(actions.get(1), Some(Action::Type(_))),
+            "the query comes right after the panel opens: {actions:?}"
+        );
+        assert_eq!(
+            actions.get(2..5),
+            Some(&[Action::Deliver, Action::Deliver, Action::Deliver][..]),
+            "the scan, the read batch and the query must each get their reply: {actions:?}"
+        );
+    }
+    assert!(
+        workspace_clusters > 0,
+        "48 samples never opened the workspace filter"
+    );
+}
+
+#[test]
 fn clicking_into_the_editor_leaves_the_find_panel_open_and_unfocused() {
     let mut session = driver::Session::open(driver::DOC_PATH, "dog cat dog");
     session.act(Action::Key(super::super::palette::FIND_KEY_CTRL));
