@@ -1,6 +1,6 @@
 use rune_core::buffer::{AppliedEdit, Buffer, BufferError};
 use rune_core::cursor::{Cursor, CursorSet};
-use rune_core::undo::{self, Journal, JournalCommit, Step};
+use rune_core::undo::{self, Journal, JournalCommit, Step, UNDO_WINDOW};
 
 use crate::app::App;
 use crate::db_enqueue as db;
@@ -18,6 +18,7 @@ pub fn redo(app: &mut App, id: DocumentId) {
 
 struct Way {
     verb: &'static str,
+    exhausted: fn(&Journal) -> String,
     group_len: fn(&Journal) -> usize,
     steps: fn(&Journal, usize) -> Vec<(&Step, JournalCommit)>,
     apply: fn(&mut Buffer, &[AppliedEdit]) -> Result<(), BufferError>,
@@ -28,6 +29,10 @@ struct Way {
 
 const UNDO: Way = Way {
     verb: "undo",
+    exhausted: |journal| match journal.floor() {
+        0 => "nothing to undo".to_string(),
+        _ => format!("nothing more to undo \u{2014} only the latest {UNDO_WINDOW} steps are kept"),
+    },
     group_len: Journal::undo_group_len,
     steps: |journal, count| journal.undo_steps(count).collect(),
     apply: undo::apply_inverse_in_place,
@@ -47,6 +52,7 @@ const UNDO: Way = Way {
 
 const REDO: Way = Way {
     verb: "redo",
+    exhausted: |_| "nothing to redo".to_string(),
     group_len: Journal::redo_group_len,
     steps: |journal, count| journal.redo_steps(count).collect(),
     apply: undo::reapply_in_place,
@@ -91,7 +97,8 @@ fn walk(app: &mut App, id: DocumentId, way: &Way) {
     };
     let steps = (way.steps)(&doc.journal, count);
     if steps.is_empty() {
-        messages::warn(app, format!("nothing to {}", way.verb));
+        let text = (way.exhausted)(&doc.journal);
+        messages::warn(app, text);
         return;
     }
     let Walked {

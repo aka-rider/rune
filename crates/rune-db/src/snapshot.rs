@@ -88,6 +88,15 @@ pub(crate) struct Anchor {
     pub(crate) content: String,
 }
 
+impl Anchor {
+    pub(crate) fn empty() -> Anchor {
+        Anchor {
+            seq: Seq(0),
+            content: String::new(),
+        }
+    }
+}
+
 fn anchor_row(
     conn: &Connection,
     query: &str,
@@ -168,6 +177,23 @@ pub(crate) fn oldest_anchor(
     )
 }
 
+// `None` only when snapshots exist but all of them lie above `target`: the rows
+// below the oldest snapshot are then anchored by nothing, and recovery never
+// reads them.
+pub(crate) fn anchor_at(
+    conn: &Connection,
+    session_id: SessionId,
+    doc_id: DocId,
+    target: Seq,
+) -> Result<Option<Anchor>, Error> {
+    if let Some(anchor) = newest_anchor_at(conn, session_id, doc_id, target)? {
+        return Ok(Some(anchor));
+    }
+    Ok(oldest_anchor(conn, session_id, doc_id)?
+        .is_none()
+        .then(Anchor::empty))
+}
+
 struct ReplayStart {
     target: Seq,
     anchor: Anchor,
@@ -211,10 +237,7 @@ fn replay_start(
         },
         None => ReplayStart {
             target,
-            anchor: Anchor {
-                seq: Seq(0),
-                content: String::new(),
-            },
+            anchor: Anchor::empty(),
             stranded: false,
         },
     })
@@ -270,6 +293,16 @@ pub fn recover_document(
     doc_id: DocId,
 ) -> Result<Recovered, Error> {
     let ReplayStart { target, anchor, .. } = replay_start(conn, session_id, doc_id)?;
+    replay_onto(conn, session_id, doc_id, anchor, target)
+}
+
+pub(crate) fn replay_onto(
+    conn: &Connection,
+    session_id: SessionId,
+    doc_id: DocId,
+    anchor: Anchor,
+    target: Seq,
+) -> Result<Recovered, Error> {
     let rows = edits_in_range(conn, session_id, doc_id, anchor.seq, target)?;
 
     let mut buf = Buffer::new(anchor.content);

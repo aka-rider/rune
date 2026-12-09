@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use rune_core::assert_invariant;
+use rune_core::undo::UNDO_WINDOW;
 
 use crate::Error;
 use crate::history::Lineage;
@@ -39,18 +40,20 @@ impl TokenOrigin {
 /// [`TokenOrigin`] — two tokens sharing one [`DocId`] (unreachable via any
 /// real open path, but not structurally prevented) each get their own
 /// independent entry rather than racing to fill one shared sequence.
-/// `base_seq` is the durable seq local position `0` resolves to;
-/// `local_seq[i]` is the durable seq local position `i + 1` resolves to —
+/// `base_seq` is the durable seq local position `forgotten` resolves to;
+/// `local_seq[i]` is the durable seq local position `forgotten + i + 1` resolves to —
 /// first the origin's stored history, then each `AppendEdit` THIS writer
 /// thread has run for this token, in the order they ran. Rebuilding this
 /// table from ops this thread has ALREADY executed — rather than trusting a
 /// value carried in from the app, which can only know an op's outcome once
 /// its ack has round-tripped — is what makes `OpKind::MoveUndoPos`'s
 /// resolution exact instead of a guess at an in-flight ack.
+#[derive(Clone)]
 pub(crate) struct DocUndoState {
     pub(crate) base_seq: Seq,
     pub(crate) local_seq: Vec<Seq>,
     pub(crate) pos: usize,
+    forgotten: usize,
     poisoned: bool,
 }
 
@@ -60,6 +63,7 @@ impl DocUndoState {
             base_seq: origin.base,
             local_seq: origin.history.to_vec(),
             pos: origin.pos,
+            forgotten: 0,
             poisoned: false,
         }
     }
@@ -106,7 +110,8 @@ impl DocUndoState {
 
     fn position(&self, local_pos: i64) -> Option<usize> {
         usize::try_from(local_pos)
-            .ok()
+            .ok()?
+            .checked_sub(self.forgotten)
             .filter(|&pos| pos <= self.local_seq.len())
     }
 
@@ -120,6 +125,23 @@ impl DocUndoState {
         });
         self.local_seq.push(seq);
         self.pos = self.local_seq.len();
+        self.forget_past_window();
+    }
+
+    pub(crate) fn pushed(&self, doc_id: DocId, seq: Seq) -> DocUndoState {
+        let mut next = self.clone();
+        next.push_seq(doc_id, seq);
+        next
+    }
+
+    fn forget_past_window(&mut self) {
+        let excess = self.pos.saturating_sub(usize::from(UNDO_WINDOW));
+        if let Some(&floor) = excess.checked_sub(1).and_then(|newest| self.local_seq.get(newest)) {
+            self.base_seq = floor;
+        }
+        self.local_seq.drain(..excess);
+        self.pos -= excess;
+        self.forgotten += excess;
     }
 }
 

@@ -4,10 +4,10 @@ use std::time::SystemTime;
 
 use rusqlite::params;
 
-use rune_core::buffer::AppliedEdit;
+use rune_core::buffer::{AppliedEdit, BufferError};
 use rune_core::undo::{EditKind, Step};
 
-use crate::history::HistoryLoss;
+use crate::history::{HistoryLoss, ReplayFault};
 use crate::ids::Seq;
 use crate::journal::append_edit;
 use crate::sync::SyncKind;
@@ -112,7 +112,13 @@ fn an_unreplayable_dead_lineage_falls_back_to_inheriting_the_draft_and_says_its_
         result.recovered.content, "ello",
         "the draft is still inherited"
     );
-    assert_eq!(result.history_losses, vec![HistoryLoss::Unreplayable]);
+    assert!(matches!(
+        result.history_losses.as_slice(),
+        [HistoryLoss::Unreplayable(ReplayFault::Step {
+            error: BufferError::DeletedTextMismatch { start: 0 },
+            ..
+        })]
+    ));
     assert_eq!(result.history.done.len(), 1, "as one bridge step");
     assert_eq!((w.events_of(a), w.events_of(b)), (1, 1));
 }

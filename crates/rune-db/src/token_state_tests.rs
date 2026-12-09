@@ -53,3 +53,17 @@ fn an_append_after_a_lineage_origin_replaces_the_redo_tail() {
     assert_eq!(state.resolve(3), Some(Seq(20)));
     assert_eq!(state.resolve(4), None);
 }
+
+#[test]
+fn a_push_past_the_window_forgets_the_oldest_position_without_renumbering_the_rest() {
+    let window = i64::from(rune_core::undo::UNDO_WINDOW);
+    let done: Vec<i64> = (1..=window).collect();
+    let mut state = state_for(&TokenOrigin::from_lineage(&lineage(0, &done, &[])));
+
+    state.push_seq(DocId(1), Seq(window + 1));
+
+    assert_eq!(state.resolve(0), None, "forgotten");
+    assert_eq!(state.resolve(1), Some(Seq(1)), "the new floor");
+    assert_eq!(state.resolve(window + 1), Some(Seq(window + 1)));
+    assert_eq!(state.resolve(window + 2), None);
+}

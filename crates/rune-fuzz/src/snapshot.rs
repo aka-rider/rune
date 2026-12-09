@@ -64,6 +64,7 @@ pub struct Snapshot {
     pub line_starts: Vec<usize>,
     /// `Buffer::line_end(0..line_count)`.
     pub line_ends: Vec<usize>,
+    pub journal_floor: usize,
     pub journal_pos: usize,
     pub journal_len: usize,
     pub journal_tip_strip_run: usize,
@@ -316,12 +317,13 @@ impl Snapshot {
             line_count,
             line_starts,
             line_ends,
+            journal_floor: doc.journal.floor(),
             journal_pos: doc.journal.pos(),
-            journal_len: doc.journal.len(),
+            journal_len: doc.journal.floor() + doc.journal.len(),
             journal_tip_strip_run: doc
                 .journal
                 .steps()
-                .take(doc.journal.pos())
+                .take(doc.journal.pos() - doc.journal.floor())
                 .rev()
                 .take_while(|step| step.kind == EditKind::StripTrailingWhitespace)
                 .count(),

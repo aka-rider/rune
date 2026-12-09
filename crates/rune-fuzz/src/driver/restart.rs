@@ -310,8 +310,9 @@ fn round_trip_fails(
             one_undo_back: prev.content.clone(),
         }
     });
-    press_until_journal_pos(state, prev, outcome, UNDO_KEY, 0, bound);
-    let reached_undo_floor = prev.journal_pos == 0;
+    let floor = prev.journal_floor;
+    press_until_journal_pos(state, prev, outcome, UNDO_KEY, floor, bound);
+    let reached_undo_floor = prev.journal_pos == prev.journal_floor;
     press_until_journal_pos(state, prev, outcome, REDO_KEY, start_pos, bound);
     if outcome.violation.is_some() {
         return true;

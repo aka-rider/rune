@@ -95,11 +95,11 @@ pub(super) fn restore(
 fn report_losses(app: &mut App, id: DocumentId, losses: &[HistoryLoss]) {
     for loss in losses {
         match loss {
-            HistoryLoss::Unreplayable => messages::history_loss(
+            HistoryLoss::Unreplayable(fault) => messages::history_loss(
                 app,
                 messages::Severity::Warn,
                 id,
-                "earlier undo history could not be replayed \u{2014} undo starts here",
+                format!("earlier undo history could not be replayed ({fault}) \u{2014} undo starts here"),
             ),
             HistoryLoss::Unreadable => messages::history_loss(
                 app,

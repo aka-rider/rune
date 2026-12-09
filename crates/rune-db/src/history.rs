@@ -1,18 +1,17 @@
+use std::fmt;
 use std::time::SystemTime;
 
 use rusqlite::{OptionalExtension, Transaction, params};
 
-use rune_core::buffer::{Buffer, clamp_to_char_boundary};
+use rune_core::buffer::{Buffer, BufferError, clamp_to_char_boundary};
 use rune_core::coords::BufferOffset;
 use rune_core::cursor::Cursor;
-use rune_core::undo::{Step, reapply_verified};
+use rune_core::undo::{Step, UNDO_WINDOW, reapply_verified};
 
 use crate::Error;
 use crate::ids::{DocId, Seq, SessionId};
 use crate::journal::{self, EditRow};
 use crate::snapshot::{self, Anchor};
-
-const MAX_STEPS: i64 = 1000;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LineageStep {
@@ -27,15 +26,30 @@ pub struct Lineage {
     pub undone: Vec<LineageStep>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HistoryLoss {
-    Unreplayable,
+    Unreplayable(ReplayFault),
     Unreadable,
     BaselineMissing,
     PositionRepaired,
     RedoTailDropped,
     Truncated,
     MergeNotResumed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReplayFault {
+    Step { seq: Seq, error: BufferError },
+    Diverged,
+}
+
+impl fmt::Display for ReplayFault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ReplayFault::Step { seq, error } => write!(f, "step {seq}: {error}"),
+            ReplayFault::Diverged => write!(f, "it replays to other text than the document shows"),
+        }
+    }
 }
 
 impl Lineage {
@@ -162,7 +176,7 @@ pub(crate) fn replay(
         Err(e) => return Err(e),
     };
     Ok(fold(window, position, shown)
-        .unwrap_or_else(|| Replay::lost(position, HistoryLoss::Unreplayable)))
+        .unwrap_or_else(|fault| Replay::lost(position, HistoryLoss::Unreplayable(fault))))
 }
 
 /// Deletes the steps `replay` kept out of the lineage because of the cap: the
@@ -179,14 +193,7 @@ pub(crate) fn trim_to_cap(
 ) -> Result<bool, Error> {
     let Excess { floor, redo_cut } = &replay.excess;
     if let Some(floor) = floor {
-        tx.execute(
-            "DELETE FROM events WHERE doc_id=?1 AND session_id=?2 AND seq <= ?3",
-            params![doc_id, session_id, floor.seq],
-        )?;
-        tx.execute(
-            "DELETE FROM snapshots WHERE doc_id=?1 AND session_id=?2 AND seq <= ?3",
-            params![doc_id, session_id, floor.seq],
-        )?;
+        cut_below(tx, session_id, doc_id, floor.seq)?;
         snapshot::create_snapshot(tx, session_id, now, doc_id, &floor.content, floor.seq)?;
     }
     if let Some(cut) = redo_cut {
@@ -202,6 +209,51 @@ pub(crate) fn trim_to_cap(
     Ok(!replay.excess.is_empty())
 }
 
+fn cut_below(
+    tx: &Transaction<'_>,
+    session_id: SessionId,
+    doc_id: DocId,
+    floor: Seq,
+) -> Result<(), Error> {
+    tx.execute(
+        "DELETE FROM events WHERE doc_id=?1 AND session_id=?2 AND seq <= ?3",
+        params![doc_id, session_id, floor],
+    )?;
+    tx.execute(
+        "DELETE FROM snapshots WHERE doc_id=?1 AND session_id=?2 AND seq <= ?3",
+        params![doc_id, session_id, floor],
+    )?;
+    Ok(())
+}
+
+// A live binding has forgotten every step at or below `floor`, so those rows
+// can go. They go in batches of a whole window, so the snapshot that anchors
+// the new floor is written once per window of steps instead of once per edit.
+pub(crate) fn forget_below(
+    tx: &Transaction<'_>,
+    session_id: SessionId,
+    doc_id: DocId,
+    floor: Seq,
+    now: SystemTime,
+) -> Result<(), Error> {
+    let batch_full: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM events WHERE doc_id=?1 AND session_id=?2 AND seq <= ?3 \
+         ORDER BY seq DESC LIMIT 1 OFFSET ?4)",
+        params![doc_id, session_id, floor, UNDO_WINDOW - 1],
+        |r| r.get(0),
+    )?;
+    if !batch_full {
+        return Ok(());
+    }
+    let Some(anchor) = snapshot::anchor_at(tx, session_id, doc_id, floor)? else {
+        return cut_below(tx, session_id, doc_id, floor);
+    };
+    let at_floor = snapshot::replay_onto(tx, session_id, doc_id, anchor, floor)?;
+    cut_below(tx, session_id, doc_id, floor)?;
+    snapshot::create_snapshot(tx, session_id, now, doc_id, &at_floor.content, floor)?;
+    Ok(())
+}
+
 fn capped_floor(
     tx: &Transaction<'_>,
     session_id: SessionId,
@@ -213,7 +265,7 @@ fn capped_floor(
         "SELECT seq FROM events WHERE doc_id=?1 AND session_id=?2 \
          AND seq > ?4 AND seq <= ?5 \
          ORDER BY seq DESC LIMIT 1 OFFSET ?3",
-        params![doc_id, session_id, MAX_STEPS, base, position],
+        params![doc_id, session_id, UNDO_WINDOW, base, position],
         |r| r.get(0),
     )
     .optional()
@@ -229,7 +281,7 @@ fn first_redo_step_past_cap(
     tx.query_row(
         "SELECT seq FROM events WHERE doc_id=?1 AND session_id=?2 AND seq > ?4 \
          ORDER BY seq ASC LIMIT 1 OFFSET ?3",
-        params![doc_id, session_id, MAX_STEPS, position],
+        params![doc_id, session_id, UNDO_WINDOW, position],
         |r| r.get(0),
     )
     .optional()
@@ -255,10 +307,7 @@ fn read_window(
     )?;
     let anchor = match floor_seq {
         Some(floor) => snapshot::newest_anchor_at(tx, session_id, doc_id, floor)?,
-        None => Some(base.unwrap_or(Anchor {
-            seq: Seq(0),
-            content: String::new(),
-        })),
+        None => Some(base.unwrap_or_else(Anchor::empty)),
     };
     let Some(anchor) = anchor else {
         return Ok(None);
@@ -274,7 +323,7 @@ fn read_window(
     }))
 }
 
-fn fold(window: Window, position: Seq, shown: &str) -> Option<Replay> {
+fn fold(window: Window, position: Seq, shown: &str) -> Result<Replay, ReplayFault> {
     let Window {
         anchor,
         floor_seq,
@@ -286,7 +335,7 @@ fn fold(window: Window, position: Seq, shown: &str) -> Option<Replay> {
     let older = kept.drain(..dropped);
     let mut buf = Buffer::new(anchor.content);
     for row in older {
-        buf = reapply_verified(&buf, &row.step.edits).ok()?;
+        buf = replay_row(&buf, row.seq, &row.step)?;
     }
     let base_seq = floor_seq.unwrap_or(anchor.seq);
     let floor = floor_seq.map(|seq| Floor {
@@ -300,7 +349,7 @@ fn fold(window: Window, position: Seq, shown: &str) -> Option<Replay> {
     for (i, row) in kept.into_iter().enumerate() {
         let EditRow { seq, mut step } = row;
         step.cursors_before = clamp_cursors(buf.content(), step.cursors_before);
-        buf = reapply_verified(&buf, &step.edits).ok()?;
+        buf = replay_row(&buf, seq, &step)?;
         step.cursors_after = clamp_cursors(buf.content(), step.cursors_after);
         steps.push(LineageStep { seq, step });
         if i + 1 == done_count {
@@ -308,10 +357,10 @@ fn fold(window: Window, position: Seq, shown: &str) -> Option<Replay> {
         }
     }
     if at_position.as_deref() != Some(shown) {
-        return None;
+        return Err(ReplayFault::Diverged);
     }
     let undone = steps.split_off(done_count);
-    Some(Replay {
+    Ok(Replay {
         lineage: Lineage {
             base_seq,
             done: steps,
@@ -320,6 +369,10 @@ fn fold(window: Window, position: Seq, shown: &str) -> Option<Replay> {
         loss: None,
         excess: Excess { floor, redo_cut },
     })
+}
+
+fn replay_row(buf: &Buffer, seq: Seq, step: &Step) -> Result<Buffer, ReplayFault> {
+    reapply_verified(buf, &step.edits).map_err(|error| ReplayFault::Step { seq, error })
 }
 
 fn clamp_cursors(content: &str, cursors: Vec<Cursor>) -> Vec<Cursor> {

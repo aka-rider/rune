@@ -218,7 +218,7 @@ fn redo_overshoot_check(
     let journal = &state.app.active_doc().journal;
     let redone = journal
         .steps()
-        .skip(pre_undo.journal_pos)
+        .skip(pre_undo.journal_pos.saturating_sub(journal.floor()))
         .take(prev.journal_pos.saturating_sub(pre_undo.journal_pos));
     let replayed = replay(&pre_undo.content, redone);
     let verdict = invariant::redo_overshoot(&RedoOvershoot {
@@ -270,6 +270,7 @@ pub(super) fn drive_end_of_session_checks(
     if outcome.violation.is_none()
         && !state.app.should_quit
         && !state.seed_history_lost
+        && prev.journal_floor == 0
         && state.app.documents.contains_key(&state.seed_doc)
         && !restore_editor_focus(state, prev, outcome)
         && state.app.active == state.seed_doc
@@ -356,7 +357,7 @@ pub(super) fn undo_press_check(
     let history: Vec<&Step> = app.active_doc().journal.steps().collect();
     invariant::undo_group(&UndoPress {
         history: &history,
-        pos_before: prev.journal_pos,
-        pos_after: next.journal_pos,
+        pos_before: prev.journal_pos - prev.journal_floor,
+        pos_after: next.journal_pos - prev.journal_floor,
     })
 }

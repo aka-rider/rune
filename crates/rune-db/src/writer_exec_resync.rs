@@ -8,8 +8,8 @@ use rune_core::undo::{EditKind, Step};
 
 use crate::Error;
 use crate::ids::{BindingToken, DocId, SessionId};
-use crate::retry;
 use crate::token_state::{DocUndoState, TokenOrigin, ensure_token_state};
+use crate::writer_exec::record_append;
 use crate::writer_ops::OpOutcome;
 
 pub(crate) struct ResyncArgs {
@@ -27,8 +27,7 @@ pub(crate) fn resync(
     args: ResyncArgs,
 ) -> Result<OpOutcome, Error> {
     let state = ensure_token_state(undo_state, args.token, &args.token_origin);
-    state.ensure_sound()?;
-    let seq = state.settle(retry::with_retry(conn, |tx| {
+    let seq = record_append(conn, state, args.session_id, args.doc_id, args.now, |tx| {
         let durable = crate::snapshot::recover_document(tx, args.session_id, args.doc_id)?.content;
         crate::journal::append_edit(
             tx,
@@ -46,8 +45,7 @@ pub(crate) fn resync(
                 ..Step::default()
             },
         )
-    }))?;
-    state.push_seq(args.doc_id, seq);
+    })?;
     Ok(OpOutcome::Seq(seq))
 }
 

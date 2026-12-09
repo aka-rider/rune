@@ -109,7 +109,7 @@ pub use conn::{
 pub use error::Error;
 pub use exit_reports::ExitReport;
 pub use failure::{DbFailure, FailureKind};
-pub use history::{HistoryLoss, Lineage, LineageStep};
+pub use history::{HistoryLoss, Lineage, LineageStep, ReplayFault};
 pub use ids::{BindingToken, BlobHash, DocId, ObsId, Seq, SessionId};
 #[cfg(feature = "test-support")]
 pub use journal::{append_edit, current_seq, move_undo_pos, redo_peek, undo_peek};

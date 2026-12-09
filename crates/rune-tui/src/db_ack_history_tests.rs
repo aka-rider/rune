@@ -176,8 +176,16 @@ fn every_kind_of_history_loss_is_reported_to_the_user_at_its_severity() {
         BaselineMissing, MergeNotResumed, PositionRepaired, RedoTailDropped, Truncated, Unreadable,
         Unreplayable,
     };
+    use rune_db::{ReplayFault, Seq};
     for (loss, expected, severity) in [
-        (Unreplayable, "could not be replayed", Warn),
+        (
+            Unreplayable(ReplayFault::Step {
+                seq: Seq(7),
+                error: rune_core::buffer::BufferError::DeletedTextMismatch { start: 3 },
+            }),
+            "could not be replayed (step 7: recorded deleted text differs from the buffer at 3)",
+            Warn,
+        ),
         (Unreadable, "could not be read", Warn),
         (
             BaselineMissing,
@@ -205,7 +213,7 @@ fn every_kind_of_history_loss_is_reported_to_the_user_at_its_severity() {
         let id = app.active;
         let mut load_result = load_with_one_step(5, "hello", "hello");
         load_result.history = rune_db::Lineage::default();
-        load_result.history_losses = vec![loss];
+        load_result.history_losses = vec![loss.clone()];
 
         load_ack(&mut app, id, load_result);
 

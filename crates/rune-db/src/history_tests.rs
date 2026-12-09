@@ -4,7 +4,7 @@ use std::time::SystemTime;
 
 use rusqlite::{Connection, params};
 
-use rune_core::buffer::AppliedEdit;
+use rune_core::buffer::{AppliedEdit, BufferError};
 use rune_core::coords::{BufferOffset, VisualCol};
 use rune_core::cursor::{Cursor, CursorId};
 use rune_core::undo::EditKind;
@@ -213,7 +213,14 @@ fn a_step_that_deletes_text_the_buffer_does_not_hold_makes_the_history_unreplaya
 
     let (lineage, loss) = f.read("ello!");
 
-    assert_eq!(loss, Some(HistoryLoss::Unreplayable));
+    assert_eq!(
+        loss,
+        Some(HistoryLoss::Unreplayable(ReplayFault::Step {
+            seq: head,
+            error: BufferError::DeletedTextMismatch { start: 0 },
+        })),
+        "the loss names the step that failed and why"
+    );
     assert_eq!(
         lineage,
         Lineage {
@@ -240,7 +247,7 @@ fn a_history_that_replays_to_other_content_than_shown_is_unreplayable() {
 
     let (_, loss) = f.read("hello?");
 
-    assert_eq!(loss, Some(HistoryLoss::Unreplayable));
+    assert_eq!(loss, Some(HistoryLoss::Unreplayable(ReplayFault::Diverged)));
 }
 
 #[test]
@@ -252,7 +259,10 @@ fn an_unreplayable_history_keeps_its_redo_tail_on_disk() {
 
     let (lineage, loss) = f.read("b");
 
-    assert_eq!(loss, Some(HistoryLoss::Unreplayable));
+    assert!(matches!(
+        loss,
+        Some(HistoryLoss::Unreplayable(ReplayFault::Step { seq, .. })) if seq == bad
+    ));
     assert_eq!(lineage.base_seq, bad);
     assert_eq!(f.current_seq(), bad);
     assert_eq!(f.event_count(), 2, "the redo tail is the user's words");
@@ -270,7 +280,7 @@ fn an_unreplayable_history_is_lost_once_and_the_steps_typed_after_it_are_kept() 
     let typed = f.append(insert(0, "x"), &[], &[]);
     let (lineage, second) = f.read("xb");
 
-    assert_eq!(first, Some(HistoryLoss::Unreplayable));
+    assert!(matches!(first, Some(HistoryLoss::Unreplayable(_))));
     assert_eq!(f.snapshot_count(), snapshots + 1, "one rebase snapshot");
     assert_eq!(second, None, "the loss is reported once");
     assert_eq!(lineage.base_seq, bad);
@@ -313,7 +323,7 @@ fn a_loss_never_writes_a_snapshot_that_disagrees_with_the_journal() {
 
     let (_, loss) = f.read("hello?");
 
-    assert_eq!(loss, Some(HistoryLoss::Unreplayable));
+    assert_eq!(loss, Some(HistoryLoss::Unreplayable(ReplayFault::Diverged)));
     assert_eq!(f.snapshot_count(), snapshots);
 }
 

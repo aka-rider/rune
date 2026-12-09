@@ -93,7 +93,8 @@
 //!   52 raw chunk whose decoded payload byte-equals the selected text.
 //! - `UNDO-TOTAL` — pressing undo down to `journal_pos == 0` restores the
 //!   seed content byte-for-byte; content-only, since undo does not restore
-//!   `version` (G5; end-of-session, once).
+//!   `version` (G5; end-of-session, once; skipped once the journal has
+//!   forgotten steps past the undo window, since the seed is then out of reach).
 //! - `REDO-TOTAL` — pressing redo back up to `journal_pos == journal_len`
 //!   restores the pre-undo-drive content byte-for-byte (end-of-session,
 //!   once, immediately after `UNDO-TOTAL`).

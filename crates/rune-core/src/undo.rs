@@ -4,6 +4,7 @@
 use crate::buffer::{
     AppliedEdit, Buffer, BufferError, Edit, SortedEdits, duplicate_applied_start, edit_delta,
 };
+use crate::assert_invariant;
 use crate::cursor::Cursor;
 use std::ops::Range;
 
@@ -237,6 +238,8 @@ pub struct Step {
     pub seals_before: bool,
 }
 
+pub const UNDO_WINDOW: u16 = 1000;
+
 #[derive(Debug, Clone, Copy)]
 pub struct JournalCommit(usize);
 
@@ -254,6 +257,7 @@ pub struct Journal {
     entries: Vec<Entry>,
     pos: usize,
     sealed: bool,
+    forgotten: usize,
 }
 
 impl Journal {
@@ -276,8 +280,16 @@ impl Journal {
     pub fn push(&mut self, mut step: Step) -> &Step {
         self.entries.truncate(self.pos);
         step.seals_before |= std::mem::take(&mut self.sealed);
+        self.make_room();
         self.pos += 1;
         self.append(step).step()
+    }
+
+    fn make_room(&mut self) {
+        let excess = (self.pos + 1).saturating_sub(usize::from(UNDO_WINDOW));
+        self.entries.drain(..excess);
+        self.pos -= excess;
+        self.forgotten += excess;
     }
 
     pub fn seal(&mut self) {
@@ -305,7 +317,11 @@ impl Journal {
     }
 
     pub fn group_of(&self, step: usize) -> Option<Range<usize>> {
-        (step < self.entries.len()).then(|| self.group_around(step))
+        let kept = step.checked_sub(self.forgotten)?;
+        (kept < self.entries.len()).then(|| {
+            let group = self.group_around(kept);
+            group.start + self.forgotten..group.end + self.forgotten
+        })
     }
 
     fn group_around(&self, step: usize) -> Range<usize> {
@@ -333,7 +349,7 @@ impl Journal {
             .take(self.pos)
             .skip(self.pos.saturating_sub(count))
             .rev()
-            .map(|(i, e)| (e.step(), JournalCommit(i)))
+            .map(|(i, e)| (e.step(), JournalCommit(self.forgotten + i)))
     }
 
     pub fn redo_steps(&self, count: usize) -> impl Iterator<Item = (&Step, JournalCommit)> {
@@ -342,7 +358,7 @@ impl Journal {
             .enumerate()
             .skip(self.pos)
             .take(count)
-            .map(|(i, e)| (e.step(), JournalCommit(i + 1)))
+            .map(|(i, e)| (e.step(), JournalCommit(self.forgotten + i + 1)))
     }
 
     pub fn undo_peek(&self) -> Option<(&Step, JournalCommit)> {
@@ -354,12 +370,21 @@ impl Journal {
     }
 
     pub fn commit(&mut self, token: JournalCommit) {
-        self.pos = token.0;
+        let kept = token.0.checked_sub(self.forgotten);
+        assert_invariant!(kept.is_some(), || format!(
+            "commit: position {} lies below the undo floor {}",
+            token.0, self.forgotten
+        ));
+        self.pos = kept.unwrap_or(0);
         self.sealed = true;
     }
 
     pub fn pos(&self) -> usize {
-        self.pos
+        self.forgotten + self.pos
+    }
+
+    pub fn floor(&self) -> usize {
+        self.forgotten
     }
 
     pub fn steps(&self) -> impl DoubleEndedIterator<Item = &Step> + ExactSizeIterator {
@@ -382,3 +407,7 @@ mod tests;
 #[cfg(test)]
 #[path = "undo_in_place_tests.rs"]
 mod in_place_tests;
+
+#[cfg(test)]
+#[path = "undo_window_tests.rs"]
+mod window_tests;

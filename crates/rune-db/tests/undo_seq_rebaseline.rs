@@ -257,7 +257,7 @@ fn an_undo_never_resolves_into_another_documents_lineage() {
 /// numbers its positions against: with more steps than the history cap, a
 /// reload that trimmed the oldest rows would leave the token's deep undo
 /// pointing at deleted seqs, and the next append would then truncate away
-/// the recovery floor.
+/// the recovery floor. The deepest undo is the oldest step the window keeps.
 #[test]
 fn a_reload_of_a_bound_document_with_a_long_history_keeps_deep_undo_recoverable() {
     let dir = temp_dir("long-history");
@@ -269,7 +269,8 @@ fn a_reload_of_a_bound_document_with_a_long_history_keeps_deep_undo_recoverable(
     let doc_id = bind(&store, &rx, &doc_path);
     let token = BindingToken::next();
     let mut buf = String::new();
-    for _ in 0..1005 {
+    let past_window = 5;
+    for _ in 0..usize::from(rune_core::undo::UNDO_WINDOW) + past_window {
         type_at_end(&store, &rx, doc_id, token, &mut buf, "x");
     }
 
@@ -277,10 +278,15 @@ fn a_reload_of_a_bound_document_with_a_long_history_keeps_deep_undo_recoverable(
     assert!(matches!(ok(&rx, reload), OpOutcome::Load(_)));
 
     let undo = store
-        .move_undo_pos(doc_id, token, &TokenOrigin::at(Seq(0)), 1)
+        .move_undo_pos(
+            doc_id,
+            token,
+            &TokenOrigin::at(Seq(0)),
+            i64::try_from(past_window).unwrap(),
+        )
         .expect("enqueue move_undo_pos");
     assert!(matches!(ok(&rx, undo), OpOutcome::None));
-    buf.truncate(1);
+    buf.truncate(past_window);
     type_at_end(&store, &rx, doc_id, token, &mut buf, "Z");
     store.shutdown();
 

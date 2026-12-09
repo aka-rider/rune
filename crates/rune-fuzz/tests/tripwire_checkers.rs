@@ -107,6 +107,7 @@ fn base_snapshot(content: &str) -> Snapshot {
         line_count,
         line_starts,
         line_ends,
+        journal_floor: 0,
         journal_pos: 0,
         journal_len: 0,
         journal_tip_strip_run: 0,

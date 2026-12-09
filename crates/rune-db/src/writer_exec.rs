@@ -9,13 +9,13 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
 
 use rune_core::undo::Step;
 use rune_vfs::{Stat, Vfs};
 
 use crate::Error;
-use crate::ids::{BindingToken, BlobHash, DocId, ObsId, SessionId};
+use crate::ids::{BindingToken, BlobHash, DocId, ObsId, Seq, SessionId};
 use crate::materialize::{MaterializeOutcome, MaterializeTarget};
 use crate::retry;
 use crate::store::LivenessCheckFn;
@@ -48,21 +48,30 @@ pub(crate) fn append_edit(
     args: AppendEditArgs,
 ) -> Result<OpOutcome, Error> {
     let state = ensure_token_state(undo_state, args.token, &args.token_origin);
-    state.ensure_sound()?;
-    let seq = state.settle(retry::with_retry(conn, |tx| {
+    let seq = record_append(conn, state, args.session_id, args.doc_id, args.now, |tx| {
         crate::journal::append_edit(tx, args.session_id, args.now, args.doc_id, &args.step)
-    }))?;
-    // A real edit batch (never empty — see `db_enqueue::append_edit`'s
-    // caller) always lands a genuine row, so `seq` is always > 0
-    // here; recording it extends this token's local-position mapping
-    // by exactly one entry, matching the ONE local `Journal::push`
-    // this `AppendEdit` replicates. With coalescing gone, every
-    // `append_edit` call lands a fresh row, so `seq` is now always
-    // strictly greater than the previous entry — a violation would
-    // mean the journal grew a coalescing path again without
-    // updating this mapping.
-    state.push_seq(args.doc_id, seq);
+    })?;
     Ok(OpOutcome::Seq(seq))
+}
+
+pub(crate) fn record_append(
+    conn: &mut Connection,
+    state: &mut DocUndoState,
+    session_id: SessionId,
+    doc_id: DocId,
+    now: SystemTime,
+    mut append: impl FnMut(&Transaction<'_>) -> Result<Seq, Error>,
+) -> Result<Seq, Error> {
+    state.ensure_sound()?;
+    let pushed = retry::with_retry(conn, |tx| {
+        let seq = append(tx)?;
+        let next = state.pushed(doc_id, seq);
+        crate::history::forget_below(tx, session_id, doc_id, next.base_seq, now)?;
+        Ok((seq, next))
+    });
+    let (seq, next) = state.settle(pushed)?;
+    *state = next;
+    Ok(seq)
 }
 
 pub(crate) fn move_undo_pos(
@@ -429,3 +438,7 @@ pub(crate) fn shutdown(
     crate::writer_lifecycle::run_shutdown_maintenance(conn, session_id, liveness_check.as_ref());
     Ok(OpOutcome::None)
 }
+
+#[cfg(test)]
+#[path = "writer_exec_window_tests.rs"]
+mod window_tests;
