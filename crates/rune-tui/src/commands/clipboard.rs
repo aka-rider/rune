@@ -10,9 +10,13 @@ use crate::messages;
 use crate::pane::Pane;
 use crate::runtime::{Effects, PasteTarget};
 
-pub(crate) fn write_to_clipboard_or_report(app: &mut App, text: &str, effects: &mut Effects) {
+pub(crate) fn write_to_clipboard_or_report(
+    app: &mut App,
+    text: &str,
+    effects: &mut Effects,
+) -> bool {
     if text.is_empty() {
-        return;
+        return false;
     }
     if text.len() > OSC52_MAX_PAYLOAD_BYTES {
         messages::warn(
@@ -23,9 +27,10 @@ pub(crate) fn write_to_clipboard_or_report(app: &mut App, text: &str, effects: &
                 text.len()
             ),
         );
-        return;
+        return false;
     }
     effects.write(osc52_copy(text.as_bytes()));
+    true
 }
 
 pub(crate) fn extract_copy_text(buf: &Buffer, cursors: &CursorSet) -> String {
@@ -64,8 +69,13 @@ pub fn copy(app: &mut App, id: DocumentId, effects: &mut Effects) {
 pub fn cut(app: &mut App, id: DocumentId, effects: &mut Effects) {
     let Some(doc) = app.doc(id) else { return };
     let text = extract_copy_text(doc.buffer(), doc.cursors());
-    write_to_clipboard_or_report(app, &text, effects);
-    edit::delete_selection_or_line(app, id);
+    let read_only_reason = doc.read_only.refusal_message();
+    let copied = write_to_clipboard_or_report(app, &text, effects);
+    match (read_only_reason, copied) {
+        (None, _) => edit::delete_selection_or_line(app, id),
+        (Some(reason), true) => messages::warn(app, format!("copied, not cut: {reason}")),
+        (Some(reason), false) => messages::warn(app, reason),
+    }
 }
 
 pub fn paste(effects: &mut Effects, target: PasteTarget) {
@@ -253,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn cut_on_a_read_only_editor_does_not_mutate_the_buffer() {
+    fn cut_on_a_read_only_editor_copies_but_does_not_mutate_the_buffer() {
         let mut app = app_with("hello world", 0);
         let id = app.active;
         selecting(&mut app, id, 0, 5);
@@ -263,9 +273,35 @@ mod tests {
         let mut effects = Effects::default();
         cut(&mut app, id, &mut effects);
 
+        assert_eq!(effects.raw_bytes(), vec![expected_osc52("hello")]);
         assert_eq!(app.doc(id).unwrap().buffer().content(), "hello world");
         assert_eq!(app.doc(id).unwrap().buffer().version(), before_version);
         assert_eq!(app.doc(id).unwrap().journal.len(), 0);
+        assert_eq!(
+            messages::newest_text(&app),
+            Some("copied, not cut: this document is read-only")
+        );
+    }
+
+    #[test]
+    fn cut_on_a_read_only_editor_with_a_selection_too_large_for_the_clipboard_says_both_things() {
+        let big = "x".repeat(OSC52_MAX_PAYLOAD_BYTES + 1);
+        let mut app = app_with(&big, 0);
+        let id = app.active;
+        selecting(&mut app, id, 0, big.len());
+        app.doc_mut(id).unwrap().read_only = crate::document::ReadOnly::Always;
+
+        let mut effects = Effects::default();
+        cut(&mut app, id, &mut effects);
+
+        assert!(effects.raw_bytes().is_empty());
+        let log = messages::log_text(&app);
+        assert!(log.contains("too large to copy"), "log was {log:?}");
+        assert!(
+            log.contains("this document is read-only"),
+            "log was {log:?}"
+        );
+        assert!(!log.contains("copied, not cut"), "log was {log:?}");
     }
 
     #[test]

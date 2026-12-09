@@ -14,36 +14,6 @@ no automatic updates. Follow-up work for usable Linux distribution support:
 Prerelease versions skip package publishing (gated in workflow); future repos should
 inherit that behavior.
 
-## CLIP-OSC52 fails on cut inside reading view (found by `make test-fuzz`)
-
-`make test-fuzz` (the `human_session` fuzzer) deterministically reproduces a `CLIP-OSC52`
-violation, unrelated to the `SCROLL-IN-DOC` invariant work that surfaced it (that work only
-added a new, independent check; this failure trips an existing, older invariant). Minimal
-repro script (see `crates/rune-fuzz/artifacts/proptest-regressions/human_session.txt`):
-
-```
-type hello world
-diverge-disk
-deliver-db-all
-key char:m ctrl        (merge chord)
-deliver-db-all
-key char:y shift+sup    (redo? — see MergeState)
-key char:m ctrl
-deliver
-key right shift          (extend selection)
-key char:P ctrl           (toggle reading view — ReadOnly::Reading)
-key char:x sup             (cmd+x, cut)
-```
-
-Panic: `CLIP-OSC52: no OSC 52 raw chunk decoded to the selected text "f"; raw chunks emitted: 0`
-
-Cutting (cmd+x) a selection while the document is in reading view (read-only) emits no OSC 52
-clipboard chunk at all — not even a copy-only fallback. Needs a real fix: either cut in a
-read-only document should still copy the selection to the clipboard (just skip the delete), or
-the fuzzer's own `CLIP-OSC52` invariant needs a documented read-only carve-out if that refusal
-is intentional product behavior. Not investigated further — out of scope for the viewport-clamp
-fix this TODO was filed alongside.
-
 ## Chord labels hard-coded in user-facing text
 
 Several messages and footer rows spell a chord by hand instead of reading it from the binding
@@ -54,14 +24,6 @@ change, and the find panel's "finish the merge first" refusal now reads its chor
 the rest will rot the same way the day their chord moves. Fix: one chokepoint that formats a
 message's chord from its `GlobalCommand` (or pane command), and tests that assert the label comes
 from the table.
-
-## `^⇧P` is swallowed silently while the find panel has focus
-
-`commands::reading::toggle` returns without a word unless the editor or the palette owns focus,
-and `GlobalCommand::ToggleReadOnly` is `BarPolicy::LeaveOpen`, so pressing the reading-view chord
-with the find panel focused consumes the key and changes nothing. Either the toggle should apply
-to the active document regardless of which overlay holds the keyboard (the panel already works on
-a read-only document), or it should say why it refused.
 
 ## Audit the other overlays' focus paths for the title-focus-exclusivity bug class
 

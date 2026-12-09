@@ -4,28 +4,31 @@ use crate::focus::{self, FocusTarget};
 use crate::messages;
 
 pub fn toggle(app: &mut App) {
-    if !matches!(
-        focus::target(app),
-        FocusTarget::Editor | FocusTarget::Palette
-    ) {
-        return;
-    }
     if matches!(app.merge, crate::merge::MergeState::Active { doc, .. } if doc == app.active) {
         messages::warn(app, "finish or close the merge first");
         return;
     }
+    let editor_has_focus = focus::target(app) == FocusTarget::Editor;
     let doc = app.active_doc_mut();
-    match doc.read_only {
-        ReadOnly::No => doc.read_only = ReadOnly::Reading,
+    let announcement = match doc.read_only {
+        ReadOnly::No => {
+            doc.read_only = ReadOnly::Reading;
+            ReadOnly::Reading.refusal_message().unwrap_or_default()
+        }
         ReadOnly::Reading => {
             doc.read_only = ReadOnly::No;
             doc.reading_link_focus = None;
+            "editing view"
         }
         ReadOnly::Always => {
             if let Some(message) = doc.read_only.refusal_message() {
                 messages::warn(app, message);
             }
+            return;
         }
+    };
+    if !editor_has_focus {
+        messages::info(app, announcement);
     }
 }
 
@@ -105,7 +108,7 @@ mod tests {
     }
 
     #[test]
-    fn toggle_refuses_while_the_file_finder_owns_focus_at_a_narrow_frame() {
+    fn toggle_announces_reading_view_while_the_file_finder_hides_the_editor_at_a_narrow_frame() {
         let mut app = app();
         app.frame = Some(crate::app::FrameSize::new(5, 5));
         let mut effects = crate::runtime::Effects::default();
@@ -118,6 +121,10 @@ mod tests {
 
         toggle(&mut app);
 
-        assert_eq!(app.active_doc().read_only, ReadOnly::No);
+        assert_eq!(app.active_doc().read_only, ReadOnly::Reading);
+        assert_eq!(
+            crate::messages::newest_text(&app),
+            ReadOnly::Reading.refusal_message()
+        );
     }
 }

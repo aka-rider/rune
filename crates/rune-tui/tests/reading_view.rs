@@ -28,7 +28,9 @@ use std::sync::Arc;
 use rune_core::buffer::Buffer;
 use rune_core::cursor::CursorSet;
 use rune_tui::app::{self, App};
+use rune_tui::clipboard::osc52_copy;
 use rune_tui::document::ReadOnly;
+use rune_tui::focus::{self, FocusTarget};
 use rune_tui::keymap::{KeyCode, KeyInput, Mods};
 use rune_tui::pane::Pane;
 use rune_tui::runtime::{Effects, Msg};
@@ -359,33 +361,92 @@ fn ctrl_shift_p_while_the_title_holds_focus_does_not_derail_an_in_progress_renam
     );
 }
 
-/// `⌃⇧P` fired from the Explorer must not touch a document the user isn't
-/// looking at: no visible change would result (an unfocused document is
-/// already `RevealMode::Never`), so a document silently flipped to
-/// `ReadOnly::Reading` would surface no explanation on returning to the
-/// editor — no caret, no obvious cause. `commands::reading::toggle` gates
-/// on `app.focus() == Pane::Editor` before reading or writing any state,
-/// silently, matching `app.rs::refocus_title`'s precedent for a
-/// non-user-initiated precondition.
+/// Whichever pane or overlay holds the keyboard, ⌃⇧P flips the active
+/// document, and the press says so because the editor is not the surface
+/// the user is looking at.
 #[test]
-fn ctrl_shift_p_from_the_explorer_is_a_silent_no_op() {
+fn ctrl_shift_p_flips_the_active_document_from_every_focus_target_and_says_so() {
+    let focusing_chords = [
+        ("explorer", ctrl('b'), FocusTarget::Explorer),
+        ("tabs", ctrl('t'), FocusTarget::Tabs),
+        ("messages", ctrl('e'), FocusTarget::Messages),
+        ("find panel", ctrl('f'), FocusTarget::Find),
+        ("file finder", ctrl('o'), FocusTarget::FileSearch),
+        ("palette", ctrl('p'), FocusTarget::Palette),
+    ];
+    for (name, focus_chord, target) in focusing_chords {
+        let mut app = app_basic("hello");
+        send(&mut app, focus_chord);
+        assert_eq!(focus::target(&app), target, "{name}: test setup");
+        let posts_before = rune_tui::messages::posts(&app);
+
+        send(&mut app, ctrl('P'));
+        assert_eq!(
+            app.active_doc().read_only,
+            ReadOnly::Reading,
+            "{name}: ⌃⇧P must enter reading view"
+        );
+        assert!(
+            rune_tui::messages::posts(&app) > posts_before,
+            "{name}: entering reading view must post a message"
+        );
+        assert_eq!(
+            rune_tui::messages::newest_text(&app),
+            ReadOnly::Reading.refusal_message(),
+            "{name}: the message names the mode and the way out"
+        );
+
+        send(&mut app, ctrl('P'));
+        assert_eq!(
+            app.active_doc().read_only,
+            ReadOnly::No,
+            "{name}: a second ⌃⇧P must leave reading view"
+        );
+    }
+}
+
+/// Cut is copy plus delete. In reading view the delete is refused, but the
+/// copy still lands and the message says the text stayed put.
+#[test]
+fn cmd_x_in_reading_view_copies_the_selection_keeps_the_text_and_says_so() {
     let mut app = app_basic("hello");
+    let shift_right = key(
+        KeyCode::Right,
+        Mods {
+            shift: true,
+            ..Mods::NONE
+        },
+    );
+    send(&mut app, shift_right);
+    send(&mut app, ctrl('P'));
+    assert_eq!(app.active_doc().read_only, ReadOnly::Reading);
+    let version_before = app.active_doc().buffer().version();
 
-    send(&mut app, ctrl('b')); // GlobalCommand::FocusExplorer
-    assert_eq!(app.focus(), Pane::Explorer);
-    let log_before = rune_tui::messages::log_text(&app);
+    let mut effects = Effects::default();
+    app::update(&mut app, sup('x'), &mut effects);
 
+    assert_eq!(effects.raw_bytes(), vec![osc52_copy(b"h")]);
+    assert_eq!(app.active_doc().buffer().content(), "hello");
+    assert_eq!(app.active_doc().buffer().version(), version_before);
+    assert_eq!(
+        rune_tui::messages::newest_text(&app),
+        Some("copied, not cut: reading view — ⌃⇧P to edit")
+    );
+}
+
+/// With nothing to copy, the refusal still names the mode.
+#[test]
+fn cmd_x_in_reading_view_on_an_empty_document_still_says_why_nothing_happened() {
+    let mut app = app_basic("");
     send(&mut app, ctrl('P'));
 
+    let mut effects = Effects::default();
+    app::update(&mut app, sup('x'), &mut effects);
+
+    assert!(effects.raw_bytes().is_empty());
     assert_eq!(
-        app.active_doc().read_only,
-        ReadOnly::No,
-        "⌃⇧P from the Explorer must not change the active document's ReadOnly state"
-    );
-    assert_eq!(
-        rune_tui::messages::log_text(&app),
-        log_before,
-        "⌃⇧P from the Explorer must post no status message"
+        rune_tui::messages::newest_text(&app),
+        ReadOnly::Reading.refusal_message()
     );
 }
 

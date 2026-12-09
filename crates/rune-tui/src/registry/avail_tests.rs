@@ -52,14 +52,14 @@ fn unavailable_reason(availability: Availability) -> String {
 }
 
 #[test]
-fn read_only_document_greys_cut_and_uppercase_below_available_rows() {
+fn read_only_document_greys_paste_and_uppercase_below_available_rows() {
     let mut app = app_with("hello world");
     app.active_doc_mut().read_only = ReadOnly::Reading;
     let mut effects = Effects::default();
     crate::palette::open(&mut app, &mut effects);
 
     assert!(matches!(
-        row_availability(&app, "cut"),
+        row_availability(&app, "paste"),
         Availability::Unavailable(_)
     ));
     assert!(matches!(
@@ -68,11 +68,11 @@ fn read_only_document_greys_cut_and_uppercase_below_available_rows() {
     ));
     assert_eq!(row_availability(&app, "save"), Availability::Available);
 
-    let cut_idx = row_position(&app, "cut");
+    let paste_idx = row_position(&app, "paste");
     let uppercase_idx = row_position(&app, "uppercase");
     let save_idx = row_position(&app, "save");
     assert!(
-        cut_idx > save_idx,
+        paste_idx > save_idx,
         "an unavailable row must sort below an available one"
     );
     assert!(
@@ -81,7 +81,7 @@ fn read_only_document_greys_cut_and_uppercase_below_available_rows() {
     );
 
     if let Some(state) = app.palette_mut() {
-        state.nav.cursor = cut_idx;
+        state.nav.cursor = paste_idx;
     }
     let version_before = app.active_doc().buffer().version();
     let enter = KeyInput {

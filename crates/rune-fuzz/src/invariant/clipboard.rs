@@ -302,9 +302,6 @@ pub fn clip_osc52(prev: &Snapshot, ctx: &StepCtx) -> Option<Violation> {
     if !matches!(cmd, Command::Copy | Command::Cut) {
         return None;
     }
-    if *cmd == Command::Cut && prev.read_only != rune_tui::document::ReadOnly::No {
-        return None;
-    }
     // `ctx.msg.command` is `keymap::resolve(input)` computed unconditionally
     // against the editor's own binding table — resolving a key never
     // depends on which pane is focused, only on how it's later routed. With

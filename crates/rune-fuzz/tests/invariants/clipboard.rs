@@ -397,7 +397,7 @@ fn clip_osc52_ignores_a_key_swallowed_by_an_open_overlay() {
 }
 
 #[test]
-fn clip_osc52_ignores_a_cut_that_a_read_only_document_refused() {
+fn clip_osc52_still_requires_a_copy_when_a_cut_lands_on_a_read_only_document() {
     let mut prev = base_snapshot("hello world");
     prev.cursors = vec![selection_cursor(1, 0, 5)];
     prev.read_only = rune_tui::document::ReadOnly::Always;
@@ -407,7 +407,9 @@ fn clip_osc52_ignores_a_cut_that_a_read_only_document_refused() {
         command: Some(Command::Cut),
     };
     ctx.raw = Vec::new();
-    assert_eq!(clip_osc52(&prev, &ctx), None);
+    let v = clip_osc52(&prev, &ctx)
+        .expect("a read-only cut still copies, so a missing chunk must trip CLIP-OSC52");
+    assert_eq!(v.id, "CLIP-OSC52");
 }
 
 #[test]

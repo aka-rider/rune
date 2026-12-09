@@ -99,10 +99,10 @@ pub(crate) fn handle_global_command(app: &mut App, cmd: GlobalCommand, effects: 
     }
 }
 
-// Commands that move the keyboard to another overlay or pane, or switch the
-// document. While a refused title keeps the keyboard, running one would retry
-// the blur and post the refusal again, or switch the document under the name
-// being typed.
+// Commands that move the keyboard to another overlay or pane, switch the
+// document, or flip its reading mode. While a refused title keeps the
+// keyboard, running one would retry the blur and post the refusal again,
+// or change the document under the name being typed.
 fn moves_focus(cmd: GlobalCommand) -> bool {
     match cmd {
         GlobalCommand::Help
@@ -118,14 +118,14 @@ fn moves_focus(cmd: GlobalCommand) -> bool {
         | GlobalCommand::ToggleProjectReplace
         | GlobalCommand::TogglePalette
         | GlobalCommand::NavBack
-        | GlobalCommand::NavForward => true,
+        | GlobalCommand::NavForward
+        | GlobalCommand::ToggleReadOnly => true,
         GlobalCommand::ToggleLeft
         | GlobalCommand::FocusTitle
         | GlobalCommand::FocusTabs
         | GlobalCommand::Save
         | GlobalCommand::QuitChord(_)
         | GlobalCommand::CloseFile
-        | GlobalCommand::ToggleReadOnly
         | GlobalCommand::Merge
         | GlobalCommand::Trash
         | GlobalCommand::TogglePin => false,

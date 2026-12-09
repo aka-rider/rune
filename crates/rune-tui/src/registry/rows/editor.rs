@@ -248,7 +248,7 @@ pub(crate) static ROWS: &[CommandSpec] = &[
     ),
     row(Command::SelectAll, "select all", "select all", true),
     row(Command::Copy, "copy", "copy", true),
-    edit_row(Command::Cut, "cut", "cut", true),
+    row(Command::Cut, "cut", "cut", true),
     edit_row(Command::Paste, "paste", "paste", true),
     edit_row(Command::Undo, "undo", "undo", true),
     edit_row(Command::Redo, "redo", "redo", true),
