@@ -130,8 +130,6 @@ pub fn segment_cells(theme: &Theme, content: &str, spans: &[SyntaxSpan]) -> Vec<
     cells
 }
 
-// Appends the cells from `from` on, until `done` says stop at the buffer byte
-// and column a cluster starts at.
 pub(super) fn segment_window(
     cells: &mut Vec<Cell>,
     theme: &Theme,

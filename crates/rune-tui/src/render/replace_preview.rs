@@ -50,9 +50,6 @@ impl Preview<'_> {
         }
     }
 
-    // The splices `apply` makes into `segment`'s row, or None when a match
-    // there crosses spans or touches substituted text: only the whole row
-    // tells whether that one splices.
     fn row_splices(&self, content: &str, segment: &WrapSegment) -> Option<Splices> {
         let spans = &segment.spans;
         let mut splices = Splices::default();
@@ -319,8 +316,6 @@ fn contiguous_span(row: &[Cell], range: &Range<usize>) -> Option<Range<usize>> {
     span
 }
 
-// `first_col` is the column of the row's first cell, which a window that
-// starts past column 0 moves right.
 fn splice(
     row: &mut Vec<Cell>,
     span: Range<usize>,

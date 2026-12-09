@@ -205,8 +205,6 @@ impl PointerState {
         self.held = None;
     }
 
-    // The latest report of a text drag whose pointer rests outside the pane:
-    // terminals send no further motion, so the autoscroll tick replays it.
     pub(crate) fn hold(&mut self, input: MouseInput) -> DragHoldGen {
         let generation = self.hold_generation.mint();
         self.held = Some(Held { input, generation });

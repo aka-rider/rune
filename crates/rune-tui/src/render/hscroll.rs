@@ -57,12 +57,6 @@ pub(super) fn windowed_segment<'v>(
         .filter(|segment| !row.synthetic && segment.table.is_none())
 }
 
-// The cells of the columns `viewport` shows, starting from the column index
-// stop before its left edge: the cells between that stop and the edge
-// stay, so the passes keyed by column see the same cells they would on the
-// whole row, offset by the window's origin. `splices` widen or narrow the
-// row once the replace preview is in place, so the edges are found in
-// spliced columns and never cut a spliced match.
 pub(super) fn window_cells(
     theme: &Theme,
     content: &str,
