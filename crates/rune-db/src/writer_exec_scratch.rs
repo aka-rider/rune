@@ -70,7 +70,7 @@ pub(crate) fn forget_scratch(
     doc_id: DocId,
     liveness_check: &LivenessCheckFn,
 ) -> Result<OpOutcome, Error> {
-    let outcome = crate::scratch::forget_scratch(conn, session_id, doc_id, liveness_check.as_ref())
-        .map_err(|e| Error::Invalid(format!("forget draft {doc_id}: {e}")))?;
+    let outcome =
+        crate::scratch::forget_scratch(conn, session_id, doc_id, liveness_check.as_ref())?;
     Ok(OpOutcome::Forget(outcome))
 }

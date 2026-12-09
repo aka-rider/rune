@@ -191,3 +191,19 @@ fn forget_scratch_ignores_the_caller_s_own_claim() {
         "the caller's own claim on the row must never block forgetting it"
     );
 }
+
+#[test]
+fn the_writers_forget_keeps_the_kind_of_a_store_failure() {
+    let mut conn = open();
+    let session_id = crate::session::establish_session(&conn, SystemTime::now()).expect("session");
+    let doc_id = create_scratch_with_intent(&mut conn, session_id, SystemTime::now(), None)
+        .expect("create scratch");
+    conn.execute_batch("PRAGMA foreign_keys=OFF; DROP TABLE documents;")
+        .expect("break the store");
+    let alive: crate::store::LivenessCheckFn = std::sync::Arc::new(always_alive);
+
+    let error = crate::writer_exec_scratch::forget_scratch(&mut conn, session_id, doc_id, &alive)
+        .expect_err("the store is broken");
+
+    assert!(matches!(error, Error::Sqlite(_)), "got {error:?}");
+}
