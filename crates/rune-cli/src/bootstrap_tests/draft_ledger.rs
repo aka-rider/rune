@@ -232,3 +232,34 @@ fn a_draft_whose_row_was_never_acked_leaves_nothing_behind() {
 
     assert!(!offers_the_words_as_a_draft(&mut run));
 }
+
+#[test]
+fn naming_a_draft_leaves_the_ledger_write_to_a_background_command() {
+    let (_home, _mem, mut run) = bare_draft_after_the_store_died("ledger-off-thread");
+
+    let held = run.name_draft_holding("fresh", Some(rune_tui::runtime::CmdKind::DraftLedger));
+    let written_by_the_update = ledger_path(&run).exists();
+    for cmd in held {
+        if let Some(reply) = cmd.run() {
+            run.send(reply);
+        }
+    }
+
+    assert!(!written_by_the_update);
+    assert!(ledger_text(&run).contains("fresh.md"));
+}
+
+#[test]
+fn a_ledger_rewrite_that_fails_keeps_every_entry() {
+    let (_home, mem, mut run) = bare_draft_after_the_store_died("ledger-rewrite-fails");
+    name_it_fresh(&mut run, &mem);
+    let before = ledger_text(&run);
+    let mut rewrite = run.db_path().into_os_string();
+    rewrite.push("-draft-ledger.rewrite");
+    std::fs::create_dir(&rewrite).expect("block the rewrite with a directory");
+
+    run.relaunch();
+
+    assert_eq!(ledger_text(&run), before);
+    assert!(run.message_log().contains("could not be settled"));
+}

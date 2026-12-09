@@ -158,6 +158,7 @@ pub(crate) fn handle_save_done(
     version: u64,
     result: Result<(), CmdError>,
     detail: crate::runtime::SaveOutcomeDetail,
+    effects: &mut Effects,
 ) {
     if app.doc(id).and_then(Document::save_ticket) != Some(ticket) {
         return;
@@ -168,7 +169,7 @@ pub(crate) fn handle_save_done(
             if let Some(doc) = app.doc_mut(id) {
                 doc.finish_save_ok(version);
             }
-            super::ledger_draft_row_outliving_publish(app, id);
+            super::ledger_draft_row_outliving_publish(app, id, effects);
             if !detail.durable {
                 messages::warn(app, super::DURABILITY_UNCONFIRMED_WARNING);
             }

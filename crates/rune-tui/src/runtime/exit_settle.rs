@@ -230,7 +230,15 @@ fn react(app: &mut App, msg: Msg, tx: &LoopTx, publishers: &PublishThreads) -> W
             result,
             detail,
         } => {
-            crate::materialize_ack::handle_save_done(app, id, ticket, version, result, detail);
+            crate::materialize_ack::handle_save_done(
+                app,
+                id,
+                ticket,
+                version,
+                result,
+                detail,
+                &mut effects,
+            );
             Wake::Redraw
         }
         Msg::RenameDone { generation, result } => {

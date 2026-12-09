@@ -39,7 +39,7 @@ pub(crate) fn update_inner(app: &mut App, msg: Msg, effects: &mut Effects) {
             version,
             result,
             detail,
-        } => materialize_ack::handle_save_done(app, id, ticket, version, result, detail),
+        } => materialize_ack::handle_save_done(app, id, ticket, version, result, detail, effects),
         Msg::Timer { key, generation } => match key {
             TimerMsgKey::QuitConfirm => {
                 let generation = crate::generation::QuitGen::from_raw(generation);

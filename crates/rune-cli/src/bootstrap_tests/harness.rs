@@ -2,34 +2,23 @@ use super::dead_session_recovery::{db_path_under, mark_every_session_dead};
 use super::*;
 use rune_tui::app::update;
 use rune_tui::keymap::{KeyCode, KeyInput, Mods};
-use rune_tui::runtime::{Effects, Msg};
+use rune_tui::runtime::{Cmd, CmdKind, Effects, Msg};
 
 const CTRL: Mods = Mods {
-    shift: false,
-    alt: false,
     ctrl: true,
-    sup: false,
+    ..Mods::NONE
 };
-
 const SUP: Mods = Mods {
-    shift: false,
-    alt: false,
-    ctrl: false,
     sup: true,
+    ..Mods::NONE
 };
-
 const ALT: Mods = Mods {
-    shift: false,
     alt: true,
-    ctrl: false,
-    sup: false,
+    ..Mods::NONE
 };
-
 const SHIFT: Mods = Mods {
     shift: true,
-    alt: false,
-    ctrl: false,
-    sup: false,
+    ..Mods::NONE
 };
 
 const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(20);
@@ -122,7 +111,7 @@ impl Launch {
             .expect("delete the document rows");
     }
 
-    fn send(&mut self, msg: Msg) {
+    pub(super) fn send(&mut self, msg: Msg) {
         let mut effects = std::mem::take(&mut self.effects);
         update(self.app(), msg, &mut effects);
         self.effects = effects;
@@ -306,10 +295,14 @@ impl Launch {
     }
 
     pub(super) fn name_draft(&mut self, name: &str) {
+        self.name_draft_holding(name, None);
+    }
+
+    pub(super) fn name_draft_holding(&mut self, name: &str, held: Option<CmdKind>) -> Vec<Cmd> {
         self.press(KeyCode::F2, Mods::NONE);
         self.type_text(name);
         self.press(KeyCode::Enter, Mods::NONE);
-        self.run_cmds();
+        self.run_cmds_holding(held)
     }
 
     pub(super) fn kill_store(&mut self) {
@@ -353,13 +346,20 @@ impl Launch {
     }
 
     fn run_cmds(&mut self) {
+        self.run_cmds_holding(None);
+    }
+
+    pub(super) fn run_cmds_holding(&mut self, held: Option<CmdKind>) -> Vec<Cmd> {
+        let mut kept = Vec::new();
         loop {
             let cmds = std::mem::take(&mut self.effects.cmds);
             if cmds.is_empty() {
-                break;
+                return kept;
             }
             for cmd in cmds {
-                if let Some(msg) = cmd.run() {
+                if Some(cmd.kind()) == held {
+                    kept.push(cmd);
+                } else if let Some(msg) = cmd.run() {
                     self.send(msg);
                 }
             }

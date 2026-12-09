@@ -1,5 +1,5 @@
 use std::fs::{File, OpenOptions};
-use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
+use std::io::{ErrorKind, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -14,12 +14,22 @@ use crate::observation::hash_bytes;
 use crate::scratch::{Published, PublishedRow};
 
 pub(crate) const LEDGER_SUFFIX: &str = "-draft-ledger";
+pub(crate) const LOCK_SUFFIX: &str = "-draft-ledger.lock";
+pub(crate) const REWRITE_SUFFIX: &str = "-draft-ledger.rewrite";
 const LEDGER_MODE: u32 = 0o600;
 const NEWLINE: u8 = b'\n';
 
 #[derive(Clone, Debug)]
 pub(crate) struct DraftLedger {
     path: PathBuf,
+    lock: PathBuf,
+    rewrite: PathBuf,
+}
+
+#[derive(Debug)]
+pub struct DraftLedgerEntry {
+    ledger: DraftLedger,
+    line: Vec<u8>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -35,14 +45,40 @@ enum Verdict {
     Failed(String),
 }
 
+impl DraftLedgerEntry {
+    pub fn record(self) -> Result<(), Error> {
+        let ledger = &self.ledger;
+        let _lock = ledger.lock()?;
+        let mut file = OpenOptions::new()
+            .read(true)
+            .append(true)
+            .create(true)
+            .mode(LEDGER_MODE)
+            .open(&ledger.path)?;
+        if ends_mid_line(&file)? {
+            file.write_all(&[NEWLINE])?;
+        }
+        file.write_all(&self.line)?;
+        file.sync_all()?;
+        ledger.sync_dir()
+    }
+}
+
 impl DraftLedger {
     pub(crate) fn beside(db_path: &Path) -> DraftLedger {
         DraftLedger {
             path: crate::versioning::sidecar_path(db_path, LEDGER_SUFFIX),
+            lock: crate::versioning::sidecar_path(db_path, LOCK_SUFFIX),
+            rewrite: crate::versioning::sidecar_path(db_path, REWRITE_SUFFIX),
         }
     }
 
-    pub(crate) fn record(&self, row: DocId, named: &Path, published: &[u8]) -> Result<(), Error> {
+    pub(crate) fn entry(
+        &self,
+        row: DocId,
+        named: &Path,
+        published: &[u8],
+    ) -> Result<DraftLedgerEntry, Error> {
         let entry = Entry {
             row: row.0,
             path: crate::paths::to_db_string(named)?,
@@ -51,22 +87,44 @@ impl DraftLedger {
         let mut line = serde_json::to_vec(&entry)
             .map_err(|e| Error::Invalid(format!("draft ledger entry: {e}")))?;
         line.push(NEWLINE);
-        let mut file = OpenOptions::new()
-            .read(true)
-            .append(true)
+        Ok(DraftLedgerEntry {
+            ledger: self.clone(),
+            line,
+        })
+    }
+
+    fn lock(&self) -> Result<File, Error> {
+        let file = OpenOptions::new()
+            .write(true)
             .create(true)
+            .truncate(false)
             .mode(LEDGER_MODE)
-            .open(&self.path)?;
+            .open(&self.lock)?;
         lock_exclusive(&file)?;
-        if ends_mid_line(&file)? {
-            file.write_all(&[NEWLINE])?;
-        }
-        file.write_all(&line)?;
-        file.sync_all()?;
+        Ok(file)
+    }
+
+    fn sync_dir(&self) -> Result<(), Error> {
         if let Some(dir) = self.path.parent() {
             File::open(dir)?.sync_all()?;
         }
         Ok(())
+    }
+
+    fn rewrite_with(&self, kept: &[&[u8]]) -> Result<(), Error> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(LEDGER_MODE)
+            .open(&self.rewrite)?;
+        for line in kept {
+            file.write_all(line)?;
+            file.write_all(&[NEWLINE])?;
+        }
+        file.sync_all()?;
+        std::fs::rename(&self.rewrite, &self.path)?;
+        self.sync_dir()
     }
 
     pub(crate) fn settle(
@@ -94,14 +152,12 @@ impl DraftLedger {
         own_session: SessionId,
         notices: &mut Vec<String>,
     ) -> Result<(), Error> {
-        let mut file = match OpenOptions::new().read(true).write(true).open(&self.path) {
-            Ok(file) => file,
+        let _lock = self.lock()?;
+        let raw = match std::fs::read(&self.path) {
+            Ok(raw) => raw,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(e.into()),
         };
-        lock_exclusive(&file)?;
-        let mut raw = Vec::new();
-        file.read_to_end(&mut raw)?;
         if raw.is_empty() {
             return Ok(());
         }
@@ -130,14 +186,7 @@ impl DraftLedger {
                 }
             }
         }
-        file.set_len(0)?;
-        file.seek(SeekFrom::Start(0))?;
-        for line in kept {
-            file.write_all(line)?;
-            file.write_all(&[NEWLINE])?;
-        }
-        file.sync_all()?;
-        Ok(())
+        self.rewrite_with(&kept)
     }
 }
 

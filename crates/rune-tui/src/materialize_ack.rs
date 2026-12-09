@@ -6,8 +6,8 @@ use crate::app::App;
 use crate::db_failure::{Reach, degrade_if_store_wide};
 use crate::document::{DocumentId, SavePhase};
 use crate::guard::{self, GuardKind, GuardPrompt};
-use crate::messages;
-use crate::runtime::Effects;
+use crate::messages::{self, Severity};
+use crate::runtime::{Cmd, Effects, Msg};
 
 mod publish;
 mod reactions;
@@ -19,28 +19,44 @@ pub(crate) use reactions::{handle_materialize_ack, handle_save_done, retire_quit
 pub(crate) const DURABILITY_UNCONFIRMED_WARNING: &str =
     "saved \u{2014} durability unconfirmed; prior content kept at the sibling temp";
 
-pub(crate) fn ledger_draft_row_outliving_publish(app: &mut App, id: DocumentId) {
-    let Some(Err(e)) = record_outliving_draft_row(app, id) else {
-        return;
-    };
-    messages::warn(
-        app,
-        format!(
-            "recovery is off and the draft ledger failed ({e}) \u{2014} the unsaved draft may reappear as an Untitled draft after restart; close it then"
-        ),
-    );
+pub(crate) fn ledger_draft_row_outliving_publish(
+    app: &mut App,
+    id: DocumentId,
+    effects: &mut Effects,
+) {
+    match outliving_draft_entry(app, id) {
+        Ok(None) => {}
+        Ok(Some(entry)) => effects.cmds.push(Cmd::draft_ledger(move || {
+            entry.record().err().map(|e| Msg::Posted {
+                severity: Severity::Warn,
+                text: ledger_failed_warning(&e),
+            })
+        })),
+        Err(e) => messages::warn(app, ledger_failed_warning(&e)),
+    }
 }
 
-fn record_outliving_draft_row(app: &App, id: DocumentId) -> Option<Result<(), rune_db::Error>> {
-    let doc = app.doc(id)?;
-    let row = doc.replica.outliving_draft_row()?;
-    let named = doc.path()?;
-    let db = app.db.as_ref()?;
-    let published = rune_core::codec::encode(&doc.saved_content);
-    Some(
-        db.store
-            .ledger_published_draft(rune_db::DocId(row.db_id()), named, &published),
+fn ledger_failed_warning(e: &rune_db::Error) -> String {
+    format!(
+        "recovery is off and the draft ledger failed ({e}) \u{2014} the unsaved draft may reappear as an Untitled draft after restart; close it then"
     )
+}
+
+fn outliving_draft_entry(
+    app: &App,
+    id: DocumentId,
+) -> Result<Option<rune_db::DraftLedgerEntry>, rune_db::Error> {
+    let Some(doc) = app.doc(id) else {
+        return Ok(None);
+    };
+    let (Some(row), Some(named), Some(db)) =
+        (doc.replica.outliving_draft_row(), doc.path(), app.db.as_ref())
+    else {
+        return Ok(None);
+    };
+    let published = rune_core::codec::encode(&doc.saved_content);
+    db.store
+        .draft_ledger_entry(rune_db::DocId(row.db_id()), named, &published)
 }
 
 pub(crate) fn stray_temp_warning(temp: &Path) -> String {

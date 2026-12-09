@@ -106,6 +106,7 @@ pub use conn::{
     fresh_memory_uri_for_test, open_raw_connection_at_path_for_test,
     open_recovery_store_at_path_for_test, open_recovery_store_in_memory_for_test,
 };
+pub use draft_ledger::DraftLedgerEntry;
 pub use error::Error;
 pub use exit_reports::ExitReport;
 pub use failure::{DbFailure, FailureKind};

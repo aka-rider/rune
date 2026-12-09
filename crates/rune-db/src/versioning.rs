@@ -118,15 +118,19 @@ fn delete_old_version_files(path: &Path, name: &str) {
             background_note(&format!("gc: failed to delete stale {name}: {e}"));
         }
     }
-    // Sidecars are best-effort cleanup only, ignored deliberately: the main
-    // db file above is the one the frozen-contract query and every future
-    // open actually depend on; a lingering `-wal`/`-shm` after it's gone is
-    // disk-space untidiness, never a correctness or re-open hazard (SQLite
-    // recreates them fresh the next time anything opens a file at this
-    // path).
-    let _ = std::fs::remove_file(sidecar_path(path, "-wal"));
-    let _ = std::fs::remove_file(sidecar_path(path, "-shm"));
-    let _ = std::fs::remove_file(sidecar_path(path, crate::draft_ledger::LEDGER_SUFFIX));
+    for suffix in [
+        "-wal",
+        "-shm",
+        crate::draft_ledger::LEDGER_SUFFIX,
+        crate::draft_ledger::LOCK_SUFFIX,
+        crate::draft_ledger::REWRITE_SUFFIX,
+    ] {
+        match std::fs::remove_file(sidecar_path(path, suffix)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => background_note(&format!("gc: failed to delete stale {name}{suffix}: {e}")),
+        }
+    }
 }
 
 /// SQLite's WAL/SHM sidecar naming: the suffix is appended to the FULL

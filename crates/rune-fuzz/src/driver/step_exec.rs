@@ -212,7 +212,8 @@ pub(super) fn step_and_check(
             CmdKind::ImageDecode
             | CmdKind::ImageEncode
             | CmdKind::SearchHistory
-            | CmdKind::BootstrapView => {
+            | CmdKind::BootstrapView
+            | CmdKind::DraftLedger => {
                 state.pending_replies.push_back(cmd);
             }
         }

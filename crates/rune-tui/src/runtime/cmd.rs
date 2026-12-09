@@ -16,11 +16,15 @@ pub enum CmdKind {
     BootstrapView,
     ProjectIndex,
     ProjectQuery,
+    DraftLedger,
 }
 
 impl CmdKind {
     pub(crate) fn must_finish_before_exit(self) -> bool {
-        matches!(self, CmdKind::Save | CmdKind::Rename | CmdKind::Trash)
+        matches!(
+            self,
+            CmdKind::Save | CmdKind::Rename | CmdKind::Trash | CmdKind::DraftLedger
+        )
     }
 }
 
@@ -99,5 +103,9 @@ impl Cmd {
 
     pub fn project_query(run: impl FnOnce() -> Option<Msg> + Send + 'static) -> Cmd {
         Self::of(CmdKind::ProjectQuery, run)
+    }
+
+    pub fn draft_ledger(run: impl FnOnce() -> Option<Msg> + Send + 'static) -> Cmd {
+        Self::of(CmdKind::DraftLedger, run)
     }
 }

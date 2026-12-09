@@ -23,7 +23,7 @@ use std::time::SystemTime;
 use rune_vfs::Vfs;
 
 use crate::conn::{self, RecoveryTarget};
-use crate::draft_ledger::DraftLedger;
+use crate::draft_ledger::{DraftLedger, DraftLedgerEntry};
 use crate::ids::{DocId, SessionId};
 use crate::open_ladder::{LadderResult, open_ladder};
 use crate::writer::{OnEvent, OpKind, WriteOp};
@@ -196,16 +196,16 @@ impl Store {
         &self.open_notices
     }
 
-    pub fn ledger_published_draft(
+    pub fn draft_ledger_entry(
         &self,
         row: DocId,
         named: &Path,
         published: &[u8],
-    ) -> Result<(), Error> {
-        match &self.ledger {
-            Some(ledger) => ledger.record(row, named, published),
-            None => Ok(()),
-        }
+    ) -> Result<Option<DraftLedgerEntry>, Error> {
+        self.ledger
+            .as_ref()
+            .map(|ledger| ledger.entry(row, named, published))
+            .transpose()
     }
 
     /// This process's own row in `sessions` — established once at
