@@ -97,3 +97,13 @@ Today a human merges to `main` on the forge and `cut-release.yml` runs on GitHub
 
 
 
+
+## A named draft returns as Untitled when the store died before its last edits
+
+The draft ledger forgets a named draft's recovery row at the next launch only when the row's recovered
+content hashes the same as the file on disk (`forget_published` in `crates/rune-db/src/scratch.rs`). When
+the writer thread died mid-session, the edits typed after that never reach the journal, so the row's content
+never matches the saved file. The draft then comes back as an Untitled tab next to the saved file. No words
+are lost, but this is the most common way the store dies. Fix candidate: when a materialize lands while the
+store is dead, record the published hash with the row's last durable hash too, so the next launch can tell
+"the file is newer than the row" from "the row holds words the file lacks".

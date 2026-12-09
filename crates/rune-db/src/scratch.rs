@@ -159,21 +159,11 @@ pub fn forget_scratch(
     liveness_check: &dyn Fn(i64, &str) -> bool,
 ) -> Result<ForgetOutcome, Error> {
     retry::with_retry(conn, |tx| {
-        let scratch_row: Option<i64> = tx
-            .query_row(
-                "SELECT 1 FROM documents WHERE id=?1 AND path='' AND inode IS NULL",
-                params![doc_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if scratch_row.is_none() {
-            return Ok(ForgetOutcome::NotScratch);
+        match kept_from_forgetting(tx, liveness_check, own_session, doc_id)? {
+            Some(Kept::NotScratch) => return Ok(ForgetOutcome::NotScratch),
+            Some(Kept::ClaimedByLiveSession) => return Ok(ForgetOutcome::ClaimedByLiveSession),
+            None => {}
         }
-
-        if has_live_claimant(tx, liveness_check, doc_id, Some(own_session))? {
-            return Ok(ForgetOutcome::ClaimedByLiveSession);
-        }
-
         tx.execute("DELETE FROM documents WHERE id=?1", params![doc_id])?;
         Ok(ForgetOutcome::Forgotten)
     })
@@ -197,18 +187,10 @@ pub(crate) fn forget_published(
 ) -> Result<PublishedRow, Error> {
     let doc_id = published.row;
     retry::with_retry(conn, |tx| {
-        let scratch_row: Option<i64> = tx
-            .query_row(
-                "SELECT 1 FROM documents WHERE id=?1 AND path='' AND inode IS NULL",
-                params![doc_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if scratch_row.is_none() {
-            return Ok(PublishedRow::Settled);
-        }
-        if has_live_claimant(tx, liveness_check, doc_id, Some(own_session))? {
-            return Ok(PublishedRow::ClaimedByLiveSession);
+        match kept_from_forgetting(tx, liveness_check, own_session, doc_id)? {
+            Some(Kept::ClaimedByLiveSession) => return Ok(PublishedRow::ClaimedByLiveSession),
+            Some(Kept::NotScratch) => return Ok(PublishedRow::Settled),
+            None => {}
         }
         let Some(last_writer) = most_recent_session_for_doc(tx, doc_id)? else {
             return Ok(PublishedRow::Settled);
@@ -221,6 +203,33 @@ pub(crate) fn forget_published(
         }
         Ok(PublishedRow::Settled)
     })
+}
+
+enum Kept {
+    NotScratch,
+    ClaimedByLiveSession,
+}
+
+fn kept_from_forgetting(
+    tx: &Transaction<'_>,
+    liveness_check: &dyn Fn(i64, &str) -> bool,
+    own_session: SessionId,
+    doc_id: DocId,
+) -> Result<Option<Kept>, Error> {
+    let scratch_row: Option<i64> = tx
+        .query_row(
+            "SELECT 1 FROM documents WHERE id=?1 AND path='' AND inode IS NULL",
+            params![doc_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if scratch_row.is_none() {
+        return Ok(Some(Kept::NotScratch));
+    }
+    if has_live_claimant(tx, liveness_check, doc_id, Some(own_session))? {
+        return Ok(Some(Kept::ClaimedByLiveSession));
+    }
+    Ok(None)
 }
 
 /// Lists genuine untitled scratch rows carrying history (events or
