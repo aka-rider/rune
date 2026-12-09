@@ -229,6 +229,7 @@ fn handle_put_outcome(
                 stat: rune_db::stat_facts_from(sighted.stat()),
             };
             if live {
+                adopt_published_text(app, id, content);
                 record_outcome(app, id, target, outcome, true);
             } else {
                 record_orphan_outcome(app, db_id, seq, resolved_path, outcome);
@@ -255,10 +256,19 @@ fn handle_put_outcome(
                 displaced: displaced.bytes,
             };
             if live {
+                adopt_published_text(app, id, content);
                 record_outcome(app, id, target, outcome, true);
             } else {
                 record_orphan_outcome(app, db_id, seq, resolved_path, outcome);
             }
         }
+    }
+}
+
+/// The file holds the published text from the moment the put lands, so the
+/// document's notion of "what is on disk" moves then, not at the later ack.
+fn adopt_published_text(app: &mut App, id: DocumentId, content: &str) {
+    if let Some(doc) = app.doc_mut(id) {
+        doc.adopt_disk_text(content);
     }
 }

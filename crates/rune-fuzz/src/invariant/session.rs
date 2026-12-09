@@ -46,6 +46,11 @@ use crate::step::{MsgTag, StepCtx};
 /// be any tighter, since arming still only ever follows a genuine
 /// `trigger_save` call in production regardless of which modal was up.
 ///
+/// The palette arm exists because activating the `save` row — Enter or a
+/// click — runs the command from the palette's own key and mouse handlers,
+/// so the tag carries no `Command::Save`; it requires the palette open on
+/// the PREVIOUS snapshot and closed on this one.
+///
 /// `save_in_flight` is doc-scoped (`Document::save_in_flight`, read off
 /// `app.active_doc()` at capture time), so it is only meaningful across two
 /// snapshots of the SAME active document. Scoped to `prev.active ==
@@ -80,11 +85,15 @@ pub fn save_inflight_sm(prev: &Snapshot, next: &Snapshot, ctx: &StepCtx) -> Opti
         let armed_by_title_commit_key = prev.focus == Pane::Title
             && next.focus != Pane::Title
             && matches!(ctx.msg, MsgTag::Key { .. });
+        let armed_by_palette_command = prev.palette_query.is_some()
+            && next.palette_query.is_none()
+            && matches!(ctx.msg, MsgTag::Key { .. } | MsgTag::Mouse(_));
         let armed_by_bind_ack = prev.rename_awaits_bind == Some(next.active)
             && matches!(ctx.msg, MsgTag::Db { doc, .. } if doc == Some(next.active));
         if !armed_by_save_key
             && !armed_by_guard_save_key
             && !armed_by_title_commit_key
+            && !armed_by_palette_command
             && !armed_by_bind_ack
         {
             return Some(Violation::new(
@@ -92,7 +101,8 @@ pub fn save_inflight_sm(prev: &Snapshot, next: &Snapshot, ctx: &StepCtx) -> Opti
                 format!(
                     "save_in_flight went false->true on {:?}, not a save key in either the \
                      editor or the global chord table, no modal was up for a Guard save key, \
-                     and the title didn't hold focus for a bind_new_now commit either",
+                     and the title didn't hold focus for a bind_new_now commit either, and no palette \
+                     closed on it to run a command",
                     ctx.msg
                 ),
             ));

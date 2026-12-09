@@ -6,6 +6,7 @@
 use rune_fuzz::invariant::save_inflight_sm;
 use rune_fuzz::step::MsgTag;
 use rune_tui::keymap::{Command, KeyCode, Mods};
+use rune_tui::pointer::{MouseButton, MouseInput, MouseKind};
 
 use crate::support::{base_active_id, base_ctx, base_snapshot, key, other_doc_id, sup};
 
@@ -254,5 +255,53 @@ fn save_inflight_sm_detects_clearing_on_an_unrelated_db_ack() {
         "a Db ack naming an unrelated document with no failure evidence must still trip \
          SAVE-INFLIGHT-SM",
     );
+    assert_eq!(v.id, "SAVE-INFLIGHT-SM");
+}
+
+fn left_click() -> MsgTag {
+    MsgTag::Mouse(MouseInput {
+        kind: MouseKind::Down(MouseButton::Left),
+        column: 2,
+        row: 8,
+        shift: false,
+        alt: false,
+        ctrl: false,
+    })
+}
+
+#[test]
+fn save_inflight_sm_accepts_arming_on_a_click_that_closes_the_palette() {
+    let mut prev = base_snapshot("abc");
+    prev.palette_query = Some(String::new());
+    let mut next = base_snapshot("abc");
+    next.save_in_flight = true;
+    let mut ctx = base_ctx();
+    ctx.msg = left_click();
+    assert_eq!(save_inflight_sm(&prev, &next, &ctx), None);
+}
+
+#[test]
+fn save_inflight_sm_detects_a_click_arming_with_no_palette_up() {
+    let prev = base_snapshot("abc");
+    let mut next = base_snapshot("abc");
+    next.save_in_flight = true;
+    let mut ctx = base_ctx();
+    ctx.msg = left_click();
+    let v = save_inflight_sm(&prev, &next, &ctx)
+        .expect("a click arming save_in_flight with no palette up must trip SAVE-INFLIGHT-SM");
+    assert_eq!(v.id, "SAVE-INFLIGHT-SM");
+}
+
+#[test]
+fn save_inflight_sm_detects_arming_while_the_palette_stays_open() {
+    let mut prev = base_snapshot("abc");
+    prev.palette_query = Some(String::new());
+    let mut next = base_snapshot("abc");
+    next.palette_query = Some(String::new());
+    next.save_in_flight = true;
+    let mut ctx = base_ctx();
+    ctx.msg = left_click();
+    let v = save_inflight_sm(&prev, &next, &ctx)
+        .expect("arming that leaves the palette open was not a palette command");
     assert_eq!(v.id, "SAVE-INFLIGHT-SM");
 }

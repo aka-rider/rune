@@ -1,0 +1,5 @@
+content 
+type hello world
+key char:p --c-
+key end ----
+mouse down:left 2 8 ---

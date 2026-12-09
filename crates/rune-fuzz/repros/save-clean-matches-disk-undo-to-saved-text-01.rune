@@ -1,0 +1,8 @@
+content 
+type hello world
+key char:s ---u
+restart
+key char:d ----
+key char:s ---u
+key char:z ---u
+deliver
